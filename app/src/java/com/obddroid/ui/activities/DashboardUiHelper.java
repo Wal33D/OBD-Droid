@@ -209,23 +209,6 @@ final class DashboardUiHelper {
         } else {
             log.warning("CoPilot card NOT found!");
         }
-
-        // Full Scan card
-        View fullScanCard = activity.findViewById(R.id.card_full_scan);
-        if (fullScanCard != null) {
-            addCardPressAnimation(fullScanCard);
-            fullScanCard.setOnClickListener(v -> {
-                log.info("Full Scan card clicked!");
-                activity.launchFullScanActivity();
-            });
-            fullScanCard.setOnLongClickListener(v -> showCardInfoDialog(
-                activity,
-                "Full Vehicle Scan",
-                "Perform a comprehensive scan of all vehicle systems. Reads live data, fault codes, test results, and vehicle information in one operation."
-            ));
-        } else {
-            log.warning("Full Scan card NOT found!");
-        }
     }
 
     private static void addCardPressAnimation(View card) {
@@ -251,6 +234,50 @@ final class DashboardUiHelper {
             }
             return false;
         });
+    }
+
+    /**
+     * Enable or disable all dashboard cards based on connection state
+     * @param activity MainActivity instance
+     * @param enabled true to enable cards, false to disable
+     */
+    static void setDashboardCardsEnabled(MainActivity activity, boolean enabled) {
+        int[] cardIds = {
+            R.id.card_live_data,
+            R.id.card_test_control,
+            R.id.card_fault_codes,
+            R.id.card_fuel_economy,
+            R.id.card_emissions,
+            R.id.card_vehicle_history,
+            R.id.card_vehicle_recalls,
+            R.id.card_ecu_list,
+            R.id.card_vehicle_info,
+            R.id.card_copilot
+        };
+
+        for (int cardId : cardIds) {
+            View card = activity.findViewById(cardId);
+            if (card != null) {
+                card.setEnabled(enabled);
+                card.setClickable(enabled);
+                card.setAlpha(enabled ? 1.0f : 0.4f);  // Visual feedback for disabled state
+
+                // Update icon and text alpha for better visual feedback
+                ViewGroup container = (ViewGroup) card;
+                if (container.getChildCount() > 0) {
+                    View child = container.getChildAt(0);
+                    if (child instanceof ViewGroup) {
+                        ViewGroup innerContainer = (ViewGroup) child;
+                        for (int i = 0; i < innerContainer.getChildCount(); i++) {
+                            View innerChild = innerContainer.getChildAt(i);
+                            innerChild.setAlpha(enabled ? 1.0f : 0.5f);
+                        }
+                    }
+                }
+            }
+        }
+
+        log.info("Dashboard cards " + (enabled ? "ENABLED" : "DISABLED"));
     }
 
     private static boolean showCardInfoDialog(MainActivity activity, String title, String message) {

@@ -100,6 +100,7 @@ import com.obddroid.utils.SnackbarHelper;
 import com.obddroid.ui.helpers.StateCleanupDialog;
 import com.obddroid.features.copilot.data.CoPilotController;
 import com.obddroid.services.VehicleManager;
+import com.obddroid.utils.VehicleData;
 import com.obddroid.services.discovery.DiscoveryManager;
 import com.obddroid.R;
 
@@ -362,6 +363,9 @@ public class MainActivity extends AppCompatActivity
     private TextView connectionLoadingText;
     private TextView connectionLoadingSubtext;
 
+    // === VIN Decoding Listener ===
+    private VehicleManager.VehicleChangeListener vehicleListener;
+
     ElmProt.STAT getEcuConnectionState() {
         return ecuConnectionState;
     }
@@ -406,7 +410,9 @@ public class MainActivity extends AppCompatActivity
                         switch ((CommService.STATE) msg.obj)
                         {
                             case CONNECTED:
-                                hideConnectionLoadingOverlay();
+                                // Don't hide overlay yet - wait for VIN to be decoded
+                                // Update text to show we're getting vehicle info
+                                showConnectionLoadingOverlay("Getting vehicle info...", "Almost ready");
                                 onConnect();
                                 break;
 
@@ -838,6 +844,12 @@ public class MainActivity extends AppCompatActivity
         // Set up dashboard cards and related UI components
         DashboardUiHelper.setupDashboardCards(this);
         log.info("Dashboard cards set up in onCreate()");
+
+        // Disable cards initially until connected
+        DashboardUiHelper.setDashboardCardsEnabled(this, false);
+
+        // Setup VehicleManager listener for VIN decoding
+        setupVehicleListener();
 
         // override comm medium with USB connect intent
         if ("android.hardware.usb.action.USB_DEVICE_ATTACHED".equals(getIntent().getAction()))
@@ -2846,6 +2858,50 @@ public class MainActivity extends AppCompatActivity
         autoReconnectCountdownBar.setOnClickListener(v -> cancelAutoReconnect());
 
         log.info("Auto-reconnect countdown bar initialized");
+    }
+
+    /**
+     * Setup VehicleManager listener to track VIN decoding
+     */
+    private void setupVehicleListener() {
+        vehicleListener = new VehicleManager.SimpleVehicleChangeListener() {
+            @Override
+            public void onVehicleDecoded(VehicleData vehicleData) {
+                log.info("VIN decoded successfully: " + vehicleData);
+                // Hide loading overlay when VIN is ready
+                hideConnectionLoadingOverlay();
+                // Enable dashboard cards
+                DashboardUiHelper.setDashboardCardsEnabled(MainActivity.this, true);
+            }
+
+            @Override
+            public void onVINRetrievalFailed() {
+                log.warning("VIN retrieval failed - still enabling UI");
+                // Still hide overlay but show warning
+                hideConnectionLoadingOverlay();
+                // Enable cards anyway - user can still use features
+                DashboardUiHelper.setDashboardCardsEnabled(MainActivity.this, true);
+                SnackbarHelper.showWarning(MainActivity.this, "Could not retrieve VIN");
+            }
+
+            @Override
+            public void onDecodingStarted() {
+                log.info("VIN decoding started");
+                // Update loading text to show VIN decoding
+                showConnectionLoadingOverlay("Decoding vehicle info...", "Please wait");
+            }
+
+            @Override
+            public void onVehicleDisconnected() {
+                log.info("Vehicle disconnected - disabling cards");
+                // Disable dashboard cards when disconnected
+                DashboardUiHelper.setDashboardCardsEnabled(MainActivity.this, false);
+            }
+        };
+
+        // Register the listener
+        VehicleManager.getInstance(this).addListener(vehicleListener);
+        log.info("VehicleManager listener registered");
     }
 
     /**

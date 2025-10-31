@@ -41,6 +41,15 @@ public class VehicleInfoFooter extends LinearLayout implements PvChangeListener
 {
     private static final String TAG = "VehicleInfoFooter";
 
+    /**
+     * Callback interface for when vehicle info is displayed
+     */
+    public interface VehicleDisplayListener {
+        void onVehicleDisplayed(String vin, VehicleData data);
+    }
+
+    private VehicleDisplayListener displayListener;
+
     private TextView manufacturerIcon;
     private ImageView manufacturerLogo;
     private LinearLayout iconContainer;
@@ -77,6 +86,13 @@ public class VehicleInfoFooter extends LinearLayout implements PvChangeListener
     {
         super(context, attrs, defStyleAttr);
         init();
+    }
+
+    /**
+     * Set the listener for vehicle display events
+     */
+    public void setVehicleDisplayListener(VehicleDisplayListener listener) {
+        this.displayListener = listener;
     }
 
     private void init()
@@ -1860,6 +1876,12 @@ public class VehicleInfoFooter extends LinearLayout implements PvChangeListener
 
             vehicleInfo.setText(info.toString());
             vehicleInfo.setTextColor(Color.parseColor("#FFFFFF"));
+
+            // Notify listener that vehicle is now displayed
+            if (displayListener != null) {
+                displayListener.onVehicleDisplayed(vin, vehicleData);
+                Log.d(TAG, "Notified listener that vehicle is displayed: " + info.toString());
+            }
 
             // Update status with engine info or VIN
             String engineDesc = vehicleData.getEngineDescription();

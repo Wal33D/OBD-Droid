@@ -846,9 +846,8 @@ public class MainActivity extends AppCompatActivity
         // Setup VehicleManager listener for VIN decoding FIRST
         setupVehicleListener();
 
-        // Disable cards initially and show loading overlay
+        // Disable cards initially but DON'T show loading overlay yet
         DashboardUiHelper.setDashboardCardsEnabled(this, false);
-        showConnectionLoadingOverlay("Waiting for connection", "Please connect to vehicle");
 
         // override comm medium with USB connect intent
         if ("android.hardware.usb.action.USB_DEVICE_ATTACHED".equals(getIntent().getAction()))
@@ -2867,9 +2866,8 @@ public class MainActivity extends AppCompatActivity
             @Override
             public void onVehicleDecoded(VehicleData vehicleData) {
                 log.info("VIN decoded successfully: " + vehicleData);
-                // Finally ready - hide loading and enable cards
-                hideConnectionLoadingOverlay();
-                DashboardUiHelper.setDashboardCardsEnabled(MainActivity.this, true);
+                // Don't hide loading here - wait for footer to display it
+                // The footer will notify us when it's actually displayed
             }
 
             @Override
@@ -2884,19 +2882,23 @@ public class MainActivity extends AppCompatActivity
             @Override
             public void onVehicleDisconnected() {
                 log.info("Vehicle disconnected");
-                // Show loading overlay and disable cards
-                showConnectionLoadingOverlay("Not connected", "Please connect to vehicle");
+                // Just disable cards, don't show loading overlay
                 DashboardUiHelper.setDashboardCardsEnabled(MainActivity.this, false);
+                // Hide loading if it was showing
+                hideConnectionLoadingOverlay();
             }
 
             @Override
             public void onECUConnectionChanged(ElmProt.STAT state) {
                 if (state == ElmProt.STAT.CONNECTING) {
-                    // Update loading text when connecting
+                    // SHOW loading overlay when connecting starts
                     showConnectionLoadingOverlay("Connecting to vehicle...", "Please wait");
-                } else if (state == ElmProt.STAT.CONNECTED || state == ElmProt.STAT.ECU_DETECTED) {
-                    // Update loading text when getting VIN
-                    showConnectionLoadingOverlay("Reading vehicle info...", "Almost ready");
+                } else if (state == ElmProt.STAT.CONNECTED) {
+                    // Just UPDATE text when connected (don't hide/show)
+                    updateLoadingOverlayText("Reading vehicle info...", "Almost ready");
+                } else if (state == ElmProt.STAT.ECU_DETECTED) {
+                    // Just UPDATE text when ECU detected (don't hide/show)
+                    updateLoadingOverlayText("Decoding vehicle data...", "Almost ready");
                 }
             }
         };
@@ -3273,6 +3275,15 @@ public class MainActivity extends AppCompatActivity
 
         if (vehicleInfoFooter != null && overlay != null) {
             vehicleInfoFooter.setOverlayView(overlay);
+
+            // Set the listener for when vehicle info is displayed
+            vehicleInfoFooter.setVehicleDisplayListener((vin, vehicleData) -> {
+                log.info("Footer displayed vehicle: " + vehicleData);
+                // NOW the footer is showing the VIN - hide loading and enable cards
+                hideConnectionLoadingOverlay();
+                DashboardUiHelper.setDashboardCardsEnabled(this, true);
+            });
+
             log.info("Footer overlay wired up successfully");
         } else {
             log.warning("Could not find footer or overlay view");
@@ -3313,6 +3324,23 @@ public class MainActivity extends AppCompatActivity
                 }
                 connectionLoadingOverlay.setVisibility(View.VISIBLE);
                 log.info("Showing connection loading overlay: " + text);
+            }
+        });
+    }
+
+    /**
+     * Update loading overlay text without hiding/showing (prevents flicker)
+     */
+    private void updateLoadingOverlayText(String text, String subtext) {
+        runOnUiThread(() -> {
+            if (connectionLoadingOverlay != null && connectionLoadingOverlay.getVisibility() == View.VISIBLE) {
+                if (connectionLoadingText != null && text != null) {
+                    connectionLoadingText.setText(text);
+                }
+                if (connectionLoadingSubtext != null) {
+                    connectionLoadingSubtext.setText(subtext != null ? subtext : "Please wait");
+                }
+                log.info("Updated loading overlay text: " + text);
             }
         });
     }

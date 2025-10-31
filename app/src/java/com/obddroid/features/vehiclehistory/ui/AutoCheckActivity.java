@@ -1995,4 +1995,15 @@ public class AutoCheckActivity extends AppCompatActivity {
             autoCheckService.shutdown();
         }
     }
+
+    @Override
+    public void onBackPressed() {
+        // If vehicle info footer is expanded, collapse it first instead of going back
+        if (vehicleInfoFooter != null && vehicleInfoFooter.isExpanded()) {
+            vehicleInfoFooter.collapse();
+            return;
+        }
+        // Otherwise, proceed with normal back navigation
+        super.onBackPressed();
+    }
 }

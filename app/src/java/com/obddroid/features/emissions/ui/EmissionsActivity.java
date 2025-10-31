@@ -974,4 +974,15 @@ public class EmissionsActivity extends AppCompatActivity implements PvChangeList
 
         monitorsContainer.addView(cardView);
     }
+
+    @Override
+    public void onBackPressed() {
+        // If vehicle info footer is expanded, collapse it first instead of going back
+        if (vehicleInfoFooter != null && vehicleInfoFooter.isExpanded()) {
+            vehicleInfoFooter.collapse();
+            return;
+        }
+        // Otherwise, proceed with normal back navigation
+        super.onBackPressed();
+    }
 }

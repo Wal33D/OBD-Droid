@@ -143,8 +143,8 @@ public class LiveDataActivity extends AppCompatActivity
         CommService.elm.setService(ObdProt.OBD_SVC_DATA);
         log.info("Set OBD service to OBD_SVC_DATA (Live Data mode)");
 
-        // Show streaming notification (LONG duration for better visibility)
-        SnackbarHelper.showInfo(this, "Streaming live data, hang tight!", SnackbarHelper.Duration.LONG);
+        // Show streaming notification (EXTRA_LONG duration for better visibility - 5 seconds)
+        SnackbarHelper.showInfo(this, "Streaming live data, hang tight!", SnackbarHelper.Duration.EXTRA_LONG);
 
         // Refresh adapter with current PIDs (in case new ones were added while paused)
         if (recyclerAdapter != null && !ObdProt.PidPvs.isEmpty()) {

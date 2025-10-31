@@ -38,6 +38,7 @@ public class SnackbarHelper {
     public enum Duration {
         SHORT(Snackbar.LENGTH_SHORT),
         LONG(Snackbar.LENGTH_LONG),
+        EXTRA_LONG(5000), // 5 seconds for important messages
         INDEFINITE(Snackbar.LENGTH_INDEFINITE);
 
         private final int value;

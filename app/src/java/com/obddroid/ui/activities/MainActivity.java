@@ -410,19 +410,17 @@ public class MainActivity extends AppCompatActivity
                         switch ((CommService.STATE) msg.obj)
                         {
                             case CONNECTED:
-                                // Don't hide overlay yet - wait for VIN to be decoded
-                                // Update text to show we're getting vehicle info
-                                showConnectionLoadingOverlay("Getting vehicle info...", "Almost ready");
+                                // Don't manage loading here - VehicleManager listener handles it
                                 onConnect();
                                 break;
 
                             case CONNECTING:
                                 setStatus(R.string.title_connecting);
-                                showConnectionLoadingOverlay("Connecting to adapter...", "Please wait");
+                                // Loading overlay managed by VehicleManager listener
                                 break;
 
                             default:
-                                hideConnectionLoadingOverlay();
+                                // Loading overlay managed by VehicleManager listener
                                 onDisconnect();
                                 break;
                         }
@@ -845,11 +843,12 @@ public class MainActivity extends AppCompatActivity
         DashboardUiHelper.setupDashboardCards(this);
         log.info("Dashboard cards set up in onCreate()");
 
-        // Disable cards initially until connected
-        DashboardUiHelper.setDashboardCardsEnabled(this, false);
-
-        // Setup VehicleManager listener for VIN decoding
+        // Setup VehicleManager listener for VIN decoding FIRST
         setupVehicleListener();
+
+        // Disable cards initially and show loading overlay
+        DashboardUiHelper.setDashboardCardsEnabled(this, false);
+        showConnectionLoadingOverlay("Waiting for connection", "Please connect to vehicle");
 
         // override comm medium with USB connect intent
         if ("android.hardware.usb.action.USB_DEVICE_ATTACHED".equals(getIntent().getAction()))
@@ -2868,34 +2867,37 @@ public class MainActivity extends AppCompatActivity
             @Override
             public void onVehicleDecoded(VehicleData vehicleData) {
                 log.info("VIN decoded successfully: " + vehicleData);
-                // Hide loading overlay when VIN is ready
+                // Finally ready - hide loading and enable cards
                 hideConnectionLoadingOverlay();
-                // Enable dashboard cards
                 DashboardUiHelper.setDashboardCardsEnabled(MainActivity.this, true);
             }
 
             @Override
             public void onVINRetrievalFailed() {
-                log.warning("VIN retrieval failed - still enabling UI");
-                // Still hide overlay but show warning
+                log.warning("VIN retrieval failed - enabling UI anyway");
+                // Even if VIN fails, let user proceed
                 hideConnectionLoadingOverlay();
-                // Enable cards anyway - user can still use features
                 DashboardUiHelper.setDashboardCardsEnabled(MainActivity.this, true);
-                SnackbarHelper.showWarning(MainActivity.this, "Could not retrieve VIN");
-            }
-
-            @Override
-            public void onDecodingStarted() {
-                log.info("VIN decoding started");
-                // Update loading text to show VIN decoding
-                showConnectionLoadingOverlay("Decoding vehicle info...", "Please wait");
+                SnackbarHelper.showWarning(MainActivity.this, "Vehicle info not available");
             }
 
             @Override
             public void onVehicleDisconnected() {
-                log.info("Vehicle disconnected - disabling cards");
-                // Disable dashboard cards when disconnected
+                log.info("Vehicle disconnected");
+                // Show loading overlay and disable cards
+                showConnectionLoadingOverlay("Not connected", "Please connect to vehicle");
                 DashboardUiHelper.setDashboardCardsEnabled(MainActivity.this, false);
+            }
+
+            @Override
+            public void onECUConnectionChanged(ElmProt.STAT state) {
+                if (state == ElmProt.STAT.CONNECTING) {
+                    // Update loading text when connecting
+                    showConnectionLoadingOverlay("Connecting to vehicle...", "Please wait");
+                } else if (state == ElmProt.STAT.CONNECTED || state == ElmProt.STAT.ECU_DETECTED) {
+                    // Update loading text when getting VIN
+                    showConnectionLoadingOverlay("Reading vehicle info...", "Almost ready");
+                }
             }
         };
 

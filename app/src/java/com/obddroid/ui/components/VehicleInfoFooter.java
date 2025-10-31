@@ -83,7 +83,7 @@ public class VehicleInfoFooter extends LinearLayout implements PvChangeListener
     {
         // Set up the layout
         setOrientation(LinearLayout.VERTICAL);
-        setBackgroundColor(Color.parseColor("#2C2C2C")); // Match background_secondary
+        setBackgroundColor(Color.parseColor("#212121")); // Match navbar dark grey
 
         // Set elevation higher than snackbars so they slide from behind
         setElevation(8f);
@@ -204,7 +204,7 @@ public class VehicleInfoFooter extends LinearLayout implements PvChangeListener
 
         // Add bottom divider for header separation
         View headerDivider = new View(getContext());
-        headerDivider.setBackgroundColor(Color.parseColor("#252525")); // Subtle dark line
+        headerDivider.setBackgroundColor(Color.parseColor("#1A1A1A")); // Subtle dark line
         LinearLayout.LayoutParams headerDividerParams = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             dpToPx(1)
@@ -215,12 +215,12 @@ public class VehicleInfoFooter extends LinearLayout implements PvChangeListener
         expandedContainer = new LinearLayout(getContext());
         expandedContainer.setOrientation(LinearLayout.VERTICAL);
         expandedContainer.setVisibility(View.GONE);
-        expandedContainer.setBackgroundColor(Color.parseColor("#252525")); // Slightly lighter than footer
+        expandedContainer.setBackgroundColor(Color.parseColor("#1A1A1A")); // Slightly lighter than footer
 
         // Create ScrollView for expanded content
         expandedScrollView = new ScrollView(getContext());
         expandedScrollView.setFillViewport(false);
-        expandedScrollView.setBackgroundColor(Color.parseColor("#252525"));
+        expandedScrollView.setBackgroundColor(Color.parseColor("#1A1A1A"));
         LinearLayout.LayoutParams scrollParams = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             dpToPx(500) // Optimal height for viewing

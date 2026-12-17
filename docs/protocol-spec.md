@@ -35,6 +35,10 @@ repository while writing new code (PLAN.md section 5).
   sites must move; it does not describe how those classes work.
 - **Wording of formulas.** Formulas are the published ones. Each row cites the PID in
   SAE J1979-DA / ISO 15031-5 and is written in this document's own words and notation.
+- **Enumerated labels (obd-7ba.19).** The values of the enumerated PIDs are the J1979-DA
+  ones, tabled in 6.2.1 with the PID each set comes from. The labels are this document's
+  own words; only standard names (OBD-II, EOBD, JOBD, CARB, EPA, LPG, CNG) are kept as
+  they are.
 - **Not a strict clean room.** The same agent also produced `rewrite/PROVENANCE.md` and so has
   seen file names and statistics of the derived code. See rewrite/PROVENANCE.md question 4.
 - **Second editor (obd-43g).** The editor who moved this file and added section 4.7 and
@@ -441,7 +445,7 @@ are those implied by the byte widths.
 | 00, 20, 40, 60, 80, A0, C0, E0 | PIDs supported (next 32) | 4 | bitmap, 5.1 | — |
 | 01 | Monitor status since DTCs cleared | 4 | A7 = MIL; A6..A0 = DTC count; B3 = 1 compression / 0 spark ignition; B0–B2 supported & B4–B6 incomplete for misfire, fuel, components; C = supported, D = incomplete for the ignition-type-specific monitors, bits 0–7 (spark: catalyst, heated catalyst, EVAP, secondary air, —, O2 sensor, O2 heater, EGR/VVT; compression: NMHC catalyst, NOx/SCR aftertreatment, —, boost pressure, —, exhaust gas sensor, PM filter, EGR/VVT) | — |
 | 02 | DTC that stored freeze frame (Service 02 only) | 2 | DTC (7.1); 0000 = none | — |
-| 03 | Fuel system status | 2 | A = system 1, B = system 2: 1 open loop (not ready), 2 closed loop, 4 open loop (load/decel), 8 open loop (fault), 16 closed loop (feedback fault) | enum |
+| 03 | Fuel system status | 2 | A = system 1, B = system 2, each a `fuel_system` value (6.2.1) | enum |
 | 04 | Calculated engine load | 1 | A·100/255 | % |
 | 05 | Engine coolant temperature | 1 | A − 40 | °C |
 | 06–09 | Short/long term fuel trim, bank 1/2 | 1 | A·100/128 − 100 | % |
@@ -453,10 +457,10 @@ are those implied by the byte widths.
 | 0F | Intake air temperature | 1 | A − 40 | °C |
 | 10 | MAF air flow rate | 2 | AB / 100 | g/s |
 | 11 | Absolute throttle position | 1 | A·100/255 | % |
-| 12 | Commanded secondary air status | 1 | enum (1 upstream, 2 downstream, 4 atmosphere/off, 8 diagnostics) | enum |
+| 12 | Commanded secondary air status | 1 | A = a `secondary_air` value (6.2.1) | enum |
 | 13 | O2 sensors present (2 banks) | 1 | bits 0–3 bank 1 S1–S4, bits 4–7 bank 2 S1–S4 | bitmap |
 | 14–1B | O2 sensor 1–8 voltage + short-term trim | 2 | V = A / 200; trim = B·100/128 − 100; B = FF → sensor not used for trim | V, % |
-| 1C | OBD standard this vehicle conforms to | 1 | enum (1 OBD-II CARB, 2 OBD EPA, 3 OBD + OBD-II, 6 EOBD, …) | enum |
+| 1C | OBD standard this vehicle conforms to | 1 | A = an `obd_standard` value (6.2.1) | enum |
 | 1D | O2 sensors present (4 banks) | 1 | 2 bits per bank | bitmap |
 | 1E | Auxiliary input status | 1 | A0 = PTO active | flag |
 | 1F | Run time since engine start | 2 | AB | s |
@@ -486,7 +490,7 @@ are those implied by the byte widths.
 | 4E | Time since codes cleared | 2 | AB | min |
 | 4F | Max equivalence ratio, O2 voltage, O2 current, MAP | 4 | A; B V; C mA; D·10 kPa | mixed |
 | 50 | Max MAF | 4 | A·10 (B–D reserved) | g/s |
-| 51 | Fuel type | 1 | enum (1 gasoline, 2 methanol, 3 ethanol, 4 diesel, 5 LPG, 6 CNG, 8 electric, …) | enum |
+| 51 | Fuel type | 1 | A = a `fuel_type` value (6.2.1) | enum |
 | 52 | Ethanol fuel % | 1 | A·100/255 | % |
 | 53 | Absolute EVAP system vapour pressure | 2 | AB / 200 | kPa |
 | 54 | EVAP system vapour pressure (wide range) | 2 | s(AB) | Pa |
@@ -497,7 +501,7 @@ are those implied by the byte widths.
 | 5C | Engine oil temperature | 1 | A − 40 | °C |
 | 5D | Fuel injection timing | 2 | AB/128 − 210 | ° |
 | 5E | Engine fuel rate | 2 | AB / 20 | L/h |
-| 5F | Emission requirements | 1 | enum | enum |
+| 5F | Emission requirements | 1 | A, shown as raw bits: no labels typed yet (6.2.1, question 8) | bitmap |
 | 61 | Driver's demand engine torque | 1 | A − 125 | % |
 | 62 | Actual engine torque | 1 | A − 125 | % |
 | 63 | Engine reference torque | 2 | AB | N·m |
@@ -507,6 +511,80 @@ PIDs not in this table are decoded as **raw hex** and listed by number. Adding a
 a data change, not a code change. The table ships as OBD-Droid's own file (format to be
 chosen in step 2), typed from J1979-DA. It is **not** derived from the current
 `pids.csv`.
+
+### 6.2.1 Enumerated values
+
+*Added by obd-7ba.19 (review R1-4).* The `enum:<set>` fields of the PID table take their
+labels from this table, and `app/src/resources/com/obddroid/link/j1979-enums.tsv` holds
+exactly these rows (`EnumTableSpecTest` checks it). A value with no row is shown as
+`code xx`.
+
+- **Values.** Every value is the J1979-DA one for the PID named below (equivalent ISO
+  15031-5 definitions). The citation is by PID because the J1979-DA table numbers differ
+  between editions; question 8 asks for the edition and table numbers to be recorded.
+- **Labels.** The labels are OBD-Droid's own wording. They are not the standard's text
+  and not any other program's or website's text. Only the standard names of standards,
+  agencies and fuels (OBD-II, EOBD, JOBD, CARB, EPA, LPG, CNG) are kept as they are.
+- **The sets.**
+  - `fuel_system`: J1979-DA PID 03, one value per fuel system. 00 means the system is
+    not present.
+  - `secondary_air`: J1979-DA PID 12.
+  - `obd_standard`: J1979-DA PID 1C, values 01–0D. Later editions add values from 0E
+    (heavy-duty and regional standards). They are not typed yet and show as `code xx`
+    (question 8).
+  - `fuel_type`: J1979-DA PID 51, values 00–17.
+- **PID 5F (emission requirements)** has no set. Its value is shown as raw bits until its
+  definition is typed from J1979-DA (question 8).
+
+| Set | Value | Label |
+|---|---|---|
+| fuel_system | 00 | not present |
+| fuel_system | 01 | open loop (not yet ready for closed loop) |
+| fuel_system | 02 | closed loop (O2 feedback) |
+| fuel_system | 04 | open loop (engine load or deceleration) |
+| fuel_system | 08 | open loop (system fault) |
+| fuel_system | 10 | closed loop (O2 feedback fault) |
+| secondary_air | 01 | upstream of the first catalytic converter |
+| secondary_air | 02 | downstream of the catalytic converter |
+| secondary_air | 04 | from outside air, or off |
+| secondary_air | 08 | pump on for a diagnostic test |
+| obd_standard | 01 | OBD-II (CARB) |
+| obd_standard | 02 | OBD (EPA) |
+| obd_standard | 03 | OBD and OBD-II |
+| obd_standard | 04 | OBD-I |
+| obd_standard | 05 | not OBD compliant |
+| obd_standard | 06 | EOBD (Europe) |
+| obd_standard | 07 | EOBD and OBD-II |
+| obd_standard | 08 | EOBD and OBD |
+| obd_standard | 09 | EOBD, OBD and OBD-II |
+| obd_standard | 0A | JOBD (Japan) |
+| obd_standard | 0B | JOBD and OBD-II |
+| obd_standard | 0C | JOBD and EOBD |
+| obd_standard | 0D | JOBD, EOBD and OBD-II |
+| fuel_type | 00 | not available |
+| fuel_type | 01 | gasoline |
+| fuel_type | 02 | methanol |
+| fuel_type | 03 | ethanol |
+| fuel_type | 04 | diesel |
+| fuel_type | 05 | LPG |
+| fuel_type | 06 | CNG |
+| fuel_type | 07 | propane |
+| fuel_type | 08 | electric |
+| fuel_type | 09 | bi-fuel (gasoline in use) |
+| fuel_type | 0A | bi-fuel (methanol in use) |
+| fuel_type | 0B | bi-fuel (ethanol in use) |
+| fuel_type | 0C | bi-fuel (LPG in use) |
+| fuel_type | 0D | bi-fuel (CNG in use) |
+| fuel_type | 0E | bi-fuel (propane in use) |
+| fuel_type | 0F | bi-fuel (electric in use) |
+| fuel_type | 10 | bi-fuel (electric and combustion together) |
+| fuel_type | 11 | hybrid (gasoline) |
+| fuel_type | 12 | hybrid (ethanol) |
+| fuel_type | 13 | hybrid (diesel) |
+| fuel_type | 14 | hybrid (electric) |
+| fuel_type | 15 | hybrid (electric and combustion together) |
+| fuel_type | 16 | hybrid (regenerating) |
+| fuel_type | 17 | bi-fuel (diesel in use) |
 
 ### 6.3 Units
 
@@ -698,6 +776,10 @@ This table names current derived classes only to show which call sites must move
 - **Rounding.** Expected values are computed from the formulas in section 6, not
   copied from any existing decoder. Values are rounded for display; tests should
   compare within ±0.01 of the last shown digit.
+- **Coverage.** Every vector needs a `@Test` method that asserts it. The method claims it
+  by spelling the ID in its name (`m01_25_…`, `sim03_…`) or by listing it in a
+  `@Vector("M01-07")` annotation. A comment that mentions the ID does not count.
+  `SpecVectorCoverageTest` checks this (obd-7ba.19, review R1-7).
 
 ### 14.2 Simulator rows (SIM-xx)
 
@@ -754,7 +836,7 @@ This table names current derived classes only to show which call sites must move
 | M01-40 | 01 14 | 41 14 5A 80 | O2 B1S1: 0.450 V; short-term trim 0.00 % | J1979-DA PID 14 (A×0.005 V; B×100/128−100 %) |
 | M01-41 | 01 24 | 41 24 80 00 66 66 | O2 S1 wide-range: equivalence ratio 1.000; voltage 3.200 V | J1979-DA PID 24 |
 | M01-42 | 01 34 | 41 34 80 00 80 00 | O2 S1 wide-range: equivalence ratio 1.000; current 0.00 mA | J1979-DA PID 34 |
-| M01-43 | 01 1C | 41 1C 01 | OBD standard: OBD-II as defined by CARB | J1979-DA PID 1C (enumerated) |
+| M01-43 | 01 1C | 41 1C 01 | OBD standard: OBD-II (CARB) | J1979-DA PID 1C (enumerated) |
 | M01-44 | 01 51 | 41 51 01 | Fuel type: gasoline | J1979-DA PID 51 (enumerated) |
 | M01-45 | 01 A6 | 41 A6 00 01 E2 40 | Odometer: 12345.6 km | J1979-DA PID A6 (32-bit ÷10) |
 | M01-46 | 01 0C 0D (multi-PID, CAN only) | 41 0C 1A F8 0D 3C | rpm 1726.00; speed 60 km/h (one response carries both PIDs) | J1979 (CAN allows up to 6 PIDs per Service 01 request) |
@@ -863,3 +945,7 @@ Total: 109 vectors.
 7. **Quirk confirmation.** The [field] rows in 4.7 need one bench session by the owner
    with at least one Bluetooth Classic clone, one Wi-Fi clone and one USB adapter against
    the obdsim simulator. Record which quirks each adapter showed, using the vector IDs.
+8. **J1979-DA edition (obd-7ba.19).** Check the enumerated values of 6.2.1 against a
+   bought copy of SAE J1979-DA. Record its edition and the table number of each set
+   there. Then type the PID 1C values from 0E on and the PID 5F definition, as rows in
+   6.2.1 and `j1979-enums.tsv`.

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Debug-only engine switch (rewrite PLAN.md P3). Not translated: release builds hide it. -->
+<!-- Debug-only engine switch (rewrite PLAN.md P3). The new engine is the default (R5); the
+     legacy entry stays until the owner's bench run passes. Not translated: release builds hide it. -->
 <resources>
     <string name="protocol_engine_title" translatable="false">Protocol engine (debug)</string>
     <string name="protocol_engine_summary" translatable="false">%s. Takes effect at the next connection.</string>

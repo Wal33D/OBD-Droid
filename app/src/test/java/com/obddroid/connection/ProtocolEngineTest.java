@@ -9,20 +9,30 @@ public class ProtocolEngineTest {
     @Test
     public void debugBuildsFollowTheSetting() {
         assertEquals(ProtocolEngine.NEW, ProtocolEngine.fromPreference("new", true));
-        assertEquals(ProtocolEngine.NEW, ProtocolEngine.fromPreference(" NEW ", true));
         assertEquals(ProtocolEngine.LEGACY, ProtocolEngine.fromPreference("legacy", true));
+        assertEquals(ProtocolEngine.LEGACY, ProtocolEngine.fromPreference(" LEGACY ", true));
     }
 
     @Test
-    public void legacyIsTheDefault() {
-        assertEquals(ProtocolEngine.LEGACY, ProtocolEngine.fromPreference(null, true));
-        assertEquals(ProtocolEngine.LEGACY, ProtocolEngine.fromPreference("", true));
-        assertEquals(ProtocolEngine.LEGACY, ProtocolEngine.fromPreference("other", true));
+    public void newIsTheDefault() {
+        assertEquals(ProtocolEngine.NEW, ProtocolEngine.fromPreference(null, true));
+        assertEquals(ProtocolEngine.NEW, ProtocolEngine.fromPreference("", true));
+        assertEquals(ProtocolEngine.NEW, ProtocolEngine.fromPreference("other", true));
+        assertEquals(ProtocolEngine.NEW, ProtocolEngine.fromPreference(null, false));
     }
 
     @Test
-    public void releaseBuildsIgnoreTheSetting() {
-        assertEquals(ProtocolEngine.LEGACY, ProtocolEngine.fromPreference("new", false));
+    public void releaseBuildsNeverRunTheLegacyEngine() {
+        assertEquals(ProtocolEngine.NEW, ProtocolEngine.fromPreference("legacy", false));
+        assertEquals(ProtocolEngine.NEW, ProtocolEngine.fromPreference("new", false));
+        assertEquals(ProtocolEngine.NEW, ProtocolEngine.forBuild(ProtocolEngine.LEGACY, false));
+        assertEquals(ProtocolEngine.LEGACY, ProtocolEngine.forBuild(ProtocolEngine.LEGACY, true));
+    }
+
+    @Test
+    public void settingUsesTheNewKey() {
+        // the old key holds a "legacy" the preference framework wrote on debug installs
+        assertEquals("protocol_engine_debug", ProtocolEngine.PREF_KEY);
     }
 
     @Test

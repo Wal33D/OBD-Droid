@@ -27,9 +27,9 @@ import java.util.logging.Logger;
 
 /**
  * Holds the app's active {@link ObdLink} for the whole process, so a connection outlives the
- * activity that opened it. The engine comes from the debug-only setting
- * {@link ProtocolEngine#PREF_KEY}; a change takes effect at the next connection, never in the
- * middle of one.
+ * activity that opened it. The engine is {@link ProtocolEngine#NEW}; debug builds can pick the
+ * old one with the setting {@link ProtocolEngine#PREF_KEY}, and a change takes effect at the
+ * next connection, never in the middle of one. Release builds never build the old engine.
  *
  * <p>Screens register their listeners here rather than on a link: the service forwards the
  * active link's events, so listeners survive an engine switch. Events arrive on the main thread.
@@ -134,7 +134,7 @@ public final class LinkService {
     /** The engine the setting asks for now. */
     public ProtocolEngine selectedEngine() {
         if (context == null) {
-            return ProtocolEngine.LEGACY;
+            return ProtocolEngine.NEW;
         }
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
         return ProtocolEngine.fromPreference(prefs.getString(ProtocolEngine.PREF_KEY, null), BuildConfig.DEBUG);
@@ -231,7 +231,10 @@ public final class LinkService {
 
     private AbstractObdLink create(ProtocolEngine engine) {
         AbstractObdLink link;
-        if (engine == ProtocolEngine.NEW) {
+        // BuildConfig.DEBUG is false in release, so R8 drops the legacy branch there.
+        if (BuildConfig.DEBUG && engine == ProtocolEngine.LEGACY) {
+            link = new LegacyEngineLink(context, mainThread, values);
+        } else {
             link = new NewEngineLink(context, mainThread, values, new NewEngineLink.Messages() {
                 @Override
                 public String unableToConnect() {
@@ -245,8 +248,6 @@ public final class LinkService {
             });
             ((NewEngineLink) link).setOptions(() -> LinkSettings.fromPreferences(
                     PreferenceManager.getDefaultSharedPreferences(context)));
-        } else {
-            link = new LegacyEngineLink(context, mainThread, values);
         }
         link.addListener(forwarder);
         if (!customValues.isEmpty()) {

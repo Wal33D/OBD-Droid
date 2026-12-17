@@ -38,14 +38,15 @@
             android:defaultValue="true"
             android:layout="@layout/preference_indented" />
 
-        <!-- Debug builds only: SettingsActivity shows it when BuildConfig.DEBUG. -->
+        <!-- Debug builds only: SettingsActivity shows it when BuildConfig.DEBUG. The key is
+             ProtocolEngine.PREF_KEY; release builds always run the new engine. -->
         <ListPreference
-            android:key="protocol_engine"
+            android:key="protocol_engine_debug"
             android:title="@string/protocol_engine_title"
             android:summary="@string/protocol_engine_summary"
             android:entries="@array/protocol_engine_entries"
             android:entryValues="@array/protocol_engine_values"
-            android:defaultValue="legacy"
+            android:defaultValue="new"
             app:isPreferenceVisible="false"
             android:layout="@layout/preference_indented" />
 

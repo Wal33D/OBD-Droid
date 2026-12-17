@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Blame gate (docs/rewrite/PLAN.md section 3.8).
 
-Runs ``git blame -w -C -C -M`` over every file in the new packages. A line fails when
+Runs ``git blame -w -C -C -M`` over every file in the new packages, and with
+--integrator or --extra-files over the files an integrator branch adds elsewhere
+(path_check.py ADDED lines; --base names the target branch). A line fails when
 git traces it to:
 
 - a path that docs/rewrite/derived-paths.txt lists, in any version of that file, or
@@ -33,6 +35,7 @@ from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import path_check  # noqa: E402
 import provenance_common as pc  # noqa: E402
 
 FORBIDDEN_COMMITS = ("f104466", "e094e2a")
@@ -99,11 +102,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--repo", default=".", help="repository to check (default: current directory)")
     ap.add_argument("--rev", default="HEAD", help="revision to blame (default HEAD)")
+    ap.add_argument("--base", default="origin/main", help="target branch, for --integrator (default origin/main)")
     ap.add_argument("--show", action="store_true", help="print each failing line with its origin")
     ap.add_argument("--forbidden-commit", action="append", help="commit (prefix) whose lines fail (repeatable; default f104466 and e094e2a)")
     ap.add_argument("--roots", help="file listing the new-package roots (default tools/provenance/new-packages.txt at --rev)")
     ap.add_argument("--allowlist", default=pc.ALLOWLIST_FILE, help="boilerplate allowlist file")
     ap.add_argument("--all-lines", action="store_true", help="also count blank, import, package, brace-only, short, allowlisted and idiom lines")
+    path_check.add_extra_arguments(ap)
     args = ap.parse_args(argv)
 
     try:
@@ -121,7 +126,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             )
         roots = pc.new_package_roots(repo, rev_sha, args.roots)
         entries, former = derived_history(repo, rev_sha)
-        files = sorted(p for _, p in pc.files_under(repo, rev_sha, roots))
+        extra: List[str] = []
+        if args.integrator or args.extra_files:
+            base_sha = pc.merge_base(repo, rev_sha, args.base) if args.integrator else rev_sha
+            extra = [p for p in path_check.extra_files(repo, base_sha, rev_sha, args) if pc.is_text_path(p)]
+        files = sorted(set(p for _, p in pc.files_under(repo, rev_sha, roots)) | set(extra))
         allow = pc.load_allowlist(args.allowlist)
 
         bad: Dict[str, List[Tuple[int, Dict[str, object], str]]] = {}
@@ -148,9 +157,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return pc.EXIT_ERROR
 
     print(
-        "blame: %d file(s) in the new packages; %d derived path entries, %d earlier names; "
-        "%d blank, import, boilerplate or idiom line(s) not counted"
-        % (len(files), len(entries), len(former), skipped)
+        "blame: %d file(s) in the new packages or integrator-added (%d); %d derived path "
+        "entries, %d earlier names; %d blank, import, boilerplate or idiom line(s) not counted"
+        % (len(files), len(extra), len(entries), len(former), skipped)
     )
     for path in sorted(bad):
         print("FAIL %s: %d line(s) trace to derived code" % (path, len(bad[path])))

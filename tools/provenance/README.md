@@ -42,6 +42,16 @@ python3 tools/provenance/overlap_check.py --base origin/main --refresh
 python3 tools/provenance/blame_check.py
 ```
 
+For an `(integrator)` bead, add `--integrator` to the overlap and blame runs. They then
+also check every file that the path gate prints as `ADDED` (see Roles below):
+
+```bash
+python3 tools/provenance/overlap_check.py --base origin/main --refresh --integrator
+python3 tools/provenance/blame_check.py   --base origin/main --integrator
+```
+
+`--extra-files <list>` (one path per line) adds files by hand instead.
+
 - The first overlap run mirrors https://github.com/fr3ts0n/AndrOBD into the cache.
   `--refresh` fetches it again so `master` is current; if the fetch fails, the run warns
   and uses the cached refs. `--offline` never touches the network and fails if a ref is
@@ -67,9 +77,14 @@ python3 tools/provenance/blame_check.py
   - clean: only the new packages, `docs/`, `tools/provenance/`, and build-file lines that
     name the new packages or their source sets. Never `derived-paths.txt` or a path it
     lists.
-  - integrator: new `.java`/`.kt` files only under a `legacybridge` package; call-site
-    edits, moves, deletions, build files, `docs/` and `derived-paths.txt` are fine. Never
-    the new packages.
+  - integrator: call-site edits, moves, deletions, build files, `docs/`,
+    `derived-paths.txt` and new files under a `legacybridge` package are fine. Any other
+    new file is allowed if no `derived-paths.txt` entry covers it. Such a file is
+    printed as `ADDED`, and `--integrator` makes the overlap and blame gates check it
+    like a file in a new package (obd-it2). New files under `app/src/test/` and
+    `app/src/androidTest/` are not counted. A file at a derived path fails. The new
+    packages at the merge base are never edited. A root the branch adds to
+    `new-packages.txt` is flagged `REVIEW`, and its files are integrator-added.
   - spec: `docs/` only.
   - Any role: a file copied from a derived path fails.
 

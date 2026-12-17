@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Overlap gate (docs/rewrite/PLAN.md section 3.8).
 
-Compares every file in the new packages with AndrOBD (at 02871bfe and master) and with
+Compares every file in the new packages (and, with --integrator or --extra-files, the
+files an integrator branch adds elsewhere) with AndrOBD (at 02871bfe and master) and with
 the files listed in docs/rewrite/derived-paths.txt at the merge base. A file fails when
 3 or more of its distinct normalised lines of at least 14 characters also appear in the
 reference text, not counting lines on boilerplate-allowlist.txt or one-line idioms
@@ -33,6 +34,7 @@ from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import path_check  # noqa: E402
 import provenance_common as pc  # noqa: E402
 
 UPSTREAM_URL = "https://github.com/fr3ts0n/AndrOBD"
@@ -210,6 +212,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--allowlist", default=pc.ALLOWLIST_FILE, help="boilerplate allowlist file")
     ap.add_argument("--count-idioms", action="store_true", help="also count one-line idioms (this.x = x;, catch clauses, ...)")
     ap.add_argument("--roots", help="file listing the new-package roots (default tools/provenance/new-packages.txt at --rev)")
+    path_check.add_extra_arguments(ap)
     args = ap.parse_args(argv)
 
     try:
@@ -220,8 +223,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         base_sha = pc.merge_base(repo, rev_sha, args.base)
         roots = pc.new_package_roots(repo, rev_sha, args.roots)
 
-        files = [(b, p) for b, p in pc.files_under(repo, rev_sha, roots) if pc.is_text_path(p)]
         only: Optional[Dict[str, Optional[Set[int]]]] = None
+        extra = set(path_check.extra_files(repo, base_sha, rev_sha, args))
+        files = [
+            (b, p)
+            for b, p in pc.ls_tree(repo, rev_sha)
+            if (pc.matches_any(p, roots) or p in extra) and pc.is_text_path(p)
+        ]
         if args.changed_only:
             only = added_lines(repo, base_sha, rev_sha, roots)
             files = [(b, p) for b, p in files if p in only]
@@ -250,8 +258,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     scope = "added lines of " if only is not None else ""
     print(
-        "overlap: %s%d file(s) checked against %d upstream and %d derived file(s); merge base %s"
-        % (scope, len(files), n_upstream, n_derived, base_sha[:10])
+        "overlap: %s%d file(s) checked (%d integrator-added or extra) against %d upstream "
+        "and %d derived file(s); merge base %s"
+        % (scope, len(files), len(extra), n_upstream, n_derived, base_sha[:10])
     )
     failed = 0
     for path, hits, bad in results:

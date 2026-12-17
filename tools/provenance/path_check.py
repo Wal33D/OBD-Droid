@@ -6,9 +6,14 @@ Checks which paths a merge request touches, by the role of its bead:
 - clean: only the new packages (with their tests and transcripts), docs/, the gate
   tooling in tools/provenance/, and build-file lines that add the new packages. Never
   docs/rewrite/derived-paths.txt and never a path it lists.
-- integrator: new code files (.java, .kt) only under a legacybridge package. Call-site
-  edits, deletions, build files, docs/ and derived-paths.txt are allowed. The new
-  packages are not edited.
+- integrator: call-site edits, moves, deletions, build files, docs/ and derived-paths.txt
+  are allowed, and so are new files under a legacybridge package (temporary adapters
+  that phase 5 deletes). Any other new file is allowed when no derived-paths.txt entry
+  covers it; it is an "integrator-added file", printed as ADDED, and the overlap and
+  blame gates hold it to the new-package standard (--integrator). Test files
+  (app/src/test/, app/src/androidTest/) are not logic files and are not counted. The
+  new packages at the merge base are not edited; a root the branch adds to
+  new-packages.txt is flagged for review and its files are integrator-added.
 - spec: docs/ only.
 
 The role comes from --role, or from a bead title passed with --title: "(clean)",
@@ -37,8 +42,8 @@ BUILD_FILES = (
     "*.gradle.kts",
     "gradle/libs.versions.toml",
 )
-CODE_EXTENSIONS = {".java", ".kt"}
 GATE_DIR = "tools/provenance/"
+TEST_ROOTS = ("app/src/test/", "app/src/androidTest/")
 ROLES = ("clean", "integrator", "spec")
 
 # A changed build-file line is fine for a clean bead when it is blank, a brace, a
@@ -56,6 +61,10 @@ def role_from_title(title: str) -> Optional[str]:
 
 def is_build_file(path: str) -> bool:
     return pc.matches_any(path, BUILD_FILES)
+
+
+def is_test_path(path: str) -> bool:
+    return path.startswith(TEST_ROOTS)
 
 
 def is_new_package(path: str, roots: Sequence[str]) -> bool:
@@ -105,9 +114,10 @@ def build_lines_ok(repo: str, base: str, rev: str, path: str, roots: Sequence[st
 
 
 def check(role: str, items, roots, derived, repo, base, rev):
-    """Return (violations, review notes)."""
+    """Return (violations, review notes, integrator-added files)."""
     violations: List[str] = []
     review: List[str] = []
+    added: List[str] = []
     for status, path, old in items:
         letter = status[0]
         touched = [path] + ([old] if old and letter == "R" else [])
@@ -145,13 +155,68 @@ def check(role: str, items, roots, derived, repo, base, rev):
             violations.append("%s %s: integrators never edit the new packages" % (letter, path))
         elif not is_new_file or letter == "D":
             pass  # call-site edits, moves and deletions
+        elif is_test_path(path):
+            pass  # tests are not logic files
         elif path.startswith("docs/") or is_build_file(path) or "/legacybridge/" in "/" + path:
             pass
-        elif pc.extension(path) in CODE_EXTENSIONS:
-            violations.append("%s %s: new code files go only under a legacybridge package" % (letter, path))
+        elif pc.matches_any(path, derived):
+            violations.append("%s %s: a new file at a derived path" % (letter, path))
         else:
-            violations.append("%s %s: new file outside docs/, build files and legacybridge" % (letter, path))
-    return violations, review
+            added.append(path)
+    return violations, review, added
+
+
+def roots_for(
+    repo: str, base_sha: str, rev_sha: str, override: Optional[str] = None, role: Optional[str] = None
+) -> List[str]:
+    """The roots at the merge base, plus roots this branch adds (unless overridden).
+
+    For an integrator only the merge base counts: a root the branch adds holds the
+    branch's own new files, which are integrator-added, not edits to a new package.
+    """
+    roots = pc.new_package_roots(repo, base_sha, override)
+    if not override and role != "integrator":
+        for r in pc.new_package_roots(repo, rev_sha):
+            if r not in roots:
+                roots.append(r)
+    return roots
+
+
+def integrator_added(repo: str, base_sha: str, rev_sha: str, override: Optional[str] = None) -> List[str]:
+    """New files an integrator branch adds outside legacybridge, tests, docs/, build files
+    and the new packages at the merge base."""
+    roots = roots_for(repo, base_sha, rev_sha, override, "integrator")
+    derived = pc.derived_paths_at(repo, base_sha)
+    items = changes(repo, base_sha, rev_sha)
+    return sorted(check("integrator", items, roots, derived, repo, base_sha, rev_sha)[2])
+
+
+def add_extra_arguments(ap: argparse.ArgumentParser) -> None:
+    """The overlap and blame gates' options for files outside the new packages."""
+    ap.add_argument(
+        "--integrator",
+        action="store_true",
+        help="also check the files this branch adds as an integrator (path_check.py ADDED lines)",
+    )
+    ap.add_argument("--extra-files", help="file listing more paths to check, one per line, as if in a new package")
+
+
+def extra_files(repo: str, base_sha: str, rev_sha: str, args: argparse.Namespace) -> List[str]:
+    """Paths outside the new packages that --integrator and --extra-files add to a gate run."""
+    extra: List[str] = []
+    if args.integrator:
+        extra.extend(integrator_added(repo, base_sha, rev_sha, args.roots))
+    if args.extra_files:
+        try:
+            with open(args.extra_files, encoding="utf-8") as fh:
+                extra.extend(pc.parse_path_list(fh.read()))
+        except OSError as exc:
+            raise pc.GateError("cannot read --extra-files: %s" % exc)
+    present = {p for _, p in pc.ls_tree(repo, rev_sha)}
+    missing = [p for p in extra if p not in present]
+    if missing:
+        raise pc.GateError("extra file(s) not in %s: %s" % (rev_sha[:10], ", ".join(missing)))
+    return sorted(set(extra))
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -176,14 +241,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         base_sha = pc.merge_base(repo, rev_sha, args.base)
         # The roots and derived list at the merge base decide; roots added by this branch
         # count too, but changing the list is flagged for review.
-        roots = pc.new_package_roots(repo, base_sha, args.roots)
-        if not args.roots:
-            for r in pc.new_package_roots(repo, rev_sha):
-                if r not in roots:
-                    roots.append(r)
+        roots = roots_for(repo, base_sha, rev_sha, args.roots, role)
         derived = pc.derived_paths_at(repo, base_sha)
         items = changes(repo, base_sha, rev_sha)
-        violations, review = check(role, items, roots, derived, repo, base_sha, rev_sha)
+        violations, review, added = check(role, items, roots, derived, repo, base_sha, rev_sha)
     except pc.GateError as exc:
         pc.eprint("path: ERROR: %s" % exc)
         return pc.EXIT_ERROR
@@ -191,6 +252,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     print("path: role %s, %d path(s) changed since %s" % (role, len(items), base_sha[:10]))
     for note in review:
         print("REVIEW %s" % note)
+    for path in sorted(added):
+        print("ADDED %s (integrator-added: overlap and blame gates check it with --integrator)" % path)
     for v in violations:
         print("FAIL %s" % v)
     if violations:

@@ -656,8 +656,33 @@ class PathGateTest(GateTestCase):
         write(self.repo, "app/src/java/own/NewLogic.java", "class NewLogic {}\n")
         commit(self.repo, "logic")
         code, out = self.path("integrator")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("ADDED app/src/java/own/NewLogic.java", out)
+        self.assertNotIn("ADDED app/src/java/com/obddroid/legacybridge/", out)
+
+        write(self.repo, "app/src/main/res/layout/panel.xml", "<LinearLayout/>\n")
+        commit(self.repo, "resource")
+        code, out = self.path("integrator")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("ADDED app/src/main/res/layout/panel.xml", out)
+
+    def test_integrator_adding_a_root_adds_files(self):
+        write(self.repo, pc.NEW_PACKAGES_FILE, NEW_PACKAGES + "app/src/java/com/obddroid/ui2/\n")
+        write(self.repo, "app/src/java/com/obddroid/ui2/Screen.java", "class Screen {}\n")
+        commit(self.repo, "integrator with a new root")
+        code, out = self.path("integrator")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("REVIEW M tools/provenance/new-packages.txt", out)
+        self.assertIn("ADDED app/src/java/com/obddroid/ui2/Screen.java", out)
+        # A clean bead adding the same root writes into a new package: nothing ADDED.
+        self.assertNotIn("ADDED", self.path("clean")[1])
+
+    def test_integrator_new_file_at_derived_path_fails(self):
+        write(self.repo, "app/src/java/oldui/Helper.java", CLEAN_SRC)
+        commit(self.repo, "helper in a derived directory")
+        code, out = self.path("integrator")
         self.assertEqual(code, pc.EXIT_FAIL, out)
-        self.assertIn("new code files go only under a legacybridge package", out)
+        self.assertIn("app/src/java/oldui/Helper.java: a new file at a derived path", out)
 
     def test_integrator_editing_new_package_fails(self):
         write(self.repo, "app/src/java/com/obddroid/link/Clean.java", CLEAN_SRC)
@@ -673,6 +698,80 @@ class PathGateTest(GateTestCase):
         write(self.repo, "app/src/java/own/CallSite.java", "class CallSite { }\n")
         commit(self.repo, "code")
         self.assertEqual(self.path("spec")[0], pc.EXIT_FAIL)
+
+
+# ------------------------------------------------------------ integrator-added
+
+
+class IntegratorAddedTest(GateTestCase):
+    """obd-it2: integrators may add logic files outside legacybridge; the overlap and
+    blame gates hold each one to the new-package standard."""
+
+    HELPER = "app/src/java/own/LinkHelper.java"
+
+    def gates(self, *extra):
+        path = call(path_check.main, "--repo", self.repo, "--base", "main", "--role", "integrator")
+        overlap = call(
+            overlap_check.main, "--repo", self.repo, "--base", "main", "--no-upstream", *extra
+        )
+        blame = call(blame_check.main, "--repo", self.repo, "--base", "main", *extra)
+        return path, overlap, blame
+
+    def test_clean_helper_passes(self):
+        write(self.repo, self.HELPER, CLEAN_SRC.replace("com.obddroid.link", "own"))
+        commit(self.repo, "helper")
+        self.assertEqual(path_check.integrator_added(self.repo, self.base, run_git(self.repo, "rev-parse", "HEAD")), [self.HELPER])
+        (pcode, pout), (ocode, oout), (bcode, bout) = self.gates("--integrator")
+        self.assertEqual(pcode, pc.EXIT_PASS, pout)
+        self.assertIn("ADDED " + self.HELPER, pout)
+        self.assertEqual(ocode, pc.EXIT_PASS, oout)
+        self.assertIn("(1 integrator-added or extra)", oout)
+        self.assertEqual(bcode, pc.EXIT_PASS, bout)
+        self.assertIn("integrator-added (1)", bout)
+
+    def planted_helper(self):
+        """Mostly fresh code, so the path gate's copy detection does not see a copy,
+        with the derived frobnicateWidget method carried in."""
+        method = "\n".join(DERIVED_SRC.splitlines()[7:12])
+        return CLEAN_SRC.replace("com.obddroid.link", "own").replace(
+            "    @Override", method + "\n\n    @Override"
+        )
+
+    def test_helper_with_planted_derived_lines_fails(self):
+        write(self.repo, self.HELPER, self.planted_helper())
+        commit(self.repo, "helper carrying derived text")
+        (pcode, pout), (ocode, oout), (bcode, bout) = self.gates("--integrator")
+        self.assertEqual(pcode, pc.EXIT_PASS, pout)  # the path is allowed ...
+        self.assertEqual(ocode, pc.EXIT_FAIL, oout)  # ... the text is not
+        self.assertIn("FAIL " + self.HELPER, oout)
+        self.assertEqual(bcode, pc.EXIT_FAIL, bout)
+        self.assertIn("FAIL " + self.HELPER, bout)
+        # Without --integrator the helper is outside the gates' reach.
+        _, (ocode, _), (bcode, _) = self.gates()
+        self.assertEqual((ocode, bcode), (pc.EXIT_PASS, pc.EXIT_PASS))
+
+    def test_test_files_are_not_counted(self):
+        write(self.repo, "app/src/test/java/own/CallSiteTest.java", "class CallSiteTest { void t() {} }\n")
+        write(self.repo, "app/src/androidTest/java/own/CallSiteUiTest.java", "class CallSiteUiTest {}\n")
+        commit(self.repo, "tests")
+        (pcode, pout), (ocode, oout), (bcode, bout) = self.gates("--integrator")
+        self.assertEqual(pcode, pc.EXIT_PASS, pout)
+        self.assertNotIn("ADDED", pout)
+        self.assertIn("(0 integrator-added or extra)", oout)
+        self.assertEqual(bcode, pc.EXIT_PASS, bout)
+
+    def test_extra_files_list(self):
+        write(self.repo, self.HELPER, self.planted_helper())
+        commit(self.repo, "helper")
+        listing = os.path.join(self.tmp, "added.txt")
+        write(self.tmp, "added.txt", "# from path_check ADDED lines\n" + self.HELPER + "\n")
+        _, (ocode, oout), (bcode, bout) = self.gates("--extra-files", listing)
+        self.assertEqual(ocode, pc.EXIT_FAIL, oout)
+        self.assertEqual(bcode, pc.EXIT_FAIL, bout)
+        write(self.tmp, "added.txt", "app/src/java/own/Missing.java\n")
+        _, (ocode, oout), (bcode, bout) = self.gates("--extra-files", listing)
+        self.assertEqual((ocode, bcode), (pc.EXIT_ERROR, pc.EXIT_ERROR), oout + bout)
+        self.assertIn("not in", oout)
 
 
 if __name__ == "__main__":

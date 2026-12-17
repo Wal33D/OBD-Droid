@@ -444,8 +444,16 @@ the rewrite.
   - **Clean beads.** The diff may touch only the new packages, their tests and
     transcripts, `docs/`, the gate tooling in `tools/provenance/` (flagged for the
     mayor's review), and build-file lines that add the new packages.
-  - **Integrator beads.** New logic files may appear only under `legacybridge`. Call-site
-    edits, deletions and build files are also allowed.
+  - **Integrator beads.** Call-site edits, deletions and build files are allowed.
+    `legacybridge` stays the home for temporary adapters that P5 deletes. An integrator
+    may also add new logic files in the app packages, provided no entry in
+    `derived-paths.txt` covers the file. The path gate lists each such file as
+    integrator-added, and the overlap and blame gates hold it to the new-package
+    standard, as if it were in a new package (`--integrator`). So an integrator cannot
+    carry derived text out of a derived file. Test files (`app/src/test/`,
+    `app/src/androidTest/`) are not logic files and are not counted. The new packages
+    at the merge base are never edited. (Mayor, 2026-12-17, obd-it2: the helpers
+    already merged outside `legacybridge` stay where they are.)
 
 The gates live in [`tools/provenance/`](../../tools/provenance/README.md) (obd-7ba.2),
 with the land-bot commands, the new-package roots (`new-packages.txt`) and the

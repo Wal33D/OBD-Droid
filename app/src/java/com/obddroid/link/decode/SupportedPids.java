@@ -45,6 +45,19 @@ public final class SupportedPids {
         }
     }
 
+    /** Marks one number as supported by an ECU; used to restore a cached discovery (spec 5.1). */
+    public synchronized void set(int ecu, int number) {
+        if (number < 0 || number > 0xFF) {
+            throw new IllegalArgumentException("number out of range: " + number);
+        }
+        BitSet bits = perEcu.get(ecu);
+        if (bits == null) {
+            bits = new BitSet(256);
+            perEcu.put(ecu, bits);
+        }
+        bits.set(number);
+    }
+
     /** True if any ECU supports the number (the union drives the PID list). */
     public synchronized boolean isSupported(int pid) {
         for (BitSet bits : perEcu.values()) {

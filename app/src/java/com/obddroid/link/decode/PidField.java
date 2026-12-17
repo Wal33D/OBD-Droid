@@ -123,6 +123,27 @@ public final class PidField {
         return v;
     }
 
+    /**
+     * The smallest value the formula can give over the field's raw range (spec C18), or NaN for
+     * fields that are not {@link Kind#LINEAR}. The "not available" raw value is not excluded.
+     */
+    public double minValue() {
+        return kind == Kind.LINEAR ? Math.min(scale(rawMin()), scale(rawMax())) : Double.NaN;
+    }
+
+    /** The largest value the formula can give, or NaN for fields that are not linear. */
+    public double maxValue() {
+        return kind == Kind.LINEAR ? Math.max(scale(rawMin()), scale(rawMax())) : Double.NaN;
+    }
+
+    private long rawMin() {
+        return signed ? -(1L << (8 * length - 1)) : 0L;
+    }
+
+    private long rawMax() {
+        return signed ? (1L << (8 * length - 1)) - 1 : (1L << (8 * length)) - 1;
+    }
+
     /** Applies the linear formula. */
     double scale(long raw) {
         return raw * mul / div + add;

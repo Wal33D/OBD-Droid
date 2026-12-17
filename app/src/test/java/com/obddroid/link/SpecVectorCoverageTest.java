@@ -38,7 +38,7 @@ public class SpecVectorCoverageTest {
         while (m.find()) {
             ids.add(m.group(1));
         }
-        assertEquals("vector rows in the spec (109 in 14.3, 17 in 4.7)", 126, ids.size());
+        assertEquals("vector rows in the spec (121 in 14.3, 17 in 4.7)", 138, ids.size());
 
         File dir = TestSupport.file("src/test/java/com/obddroid/link");
         StringBuilder sources = new StringBuilder();

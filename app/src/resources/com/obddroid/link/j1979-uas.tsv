@@ -1,0 +1,98 @@
+# Service 06 unit-and-scaling IDs (UASID) for OBD-Droid's link layer (obd-7ba.1). Values from
+# SAE J1979-DA / ISO 15031-5, "Unit and Scaling ID definitions for Service $06", as cited by
+# docs/protocol-spec.md section 5; wording OBD-Droid's own. Each test value and limit is a
+# 16-bit number: value = raw * mul + add, where raw is two's complement when sign is "s".
+# Tab separated: uasid (hex), sign (u or s), mul, add, unit ("-" for none), decimals, name.
+# A UASID with no row decodes as the raw number with no unit (MonitorTest.isScaled() false).
+uasid	sign	mul	add	unit	decimals	name
+01	u	1	0	-	0	raw value
+02	u	0.1	0	-	1	raw value, 0.1 per bit
+03	u	0.01	0	-	2	raw value, 0.01 per bit
+04	u	0.001	0	-	3	raw value, 0.001 per bit
+05	u	0.0000305	0	-	5	raw value, 0.0000305 per bit
+06	u	0.000305	0	-	4	raw value, 0.000305 per bit
+07	u	0.25	0	rpm	2	rotational frequency
+08	u	0.01	0	km/h	2	speed
+09	u	1	0	km/h	0	speed
+0A	u	0.122	0	mV	1	voltage
+0B	u	0.001	0	V	3	voltage
+0C	u	0.01	0	V	2	voltage
+0D	u	0.00390625	0	mA	3	current
+0E	u	0.001	0	A	3	current
+0F	u	0.01	0	A	2	current
+10	u	1	0	ms	0	time
+11	u	100	0	ms	0	time
+12	u	1	0	s	0	time
+13	u	1	0	mΩ	0	resistance
+14	u	1	0	Ω	0	resistance
+15	u	1	0	kΩ	0	resistance
+16	u	0.1	-40	°C	1	temperature
+17	u	0.01	0	kPa	2	pressure (gauge)
+18	u	0.0117	0	kPa	3	pressure (air pressure)
+19	u	0.079	0	kPa	2	pressure (fuel pressure)
+1A	u	1	0	kPa	0	pressure (gauge)
+1B	u	10	0	kPa	0	pressure (diesel pressure)
+1C	u	0.01	0	°	2	angle
+1D	u	0.5	0	°	1	angle
+1E	u	0.0000305	0	-	4	equivalence ratio (lambda)
+1F	u	0.05	0	-	2	air/fuel ratio
+20	u	0.00390625	0	-	3	ratio
+21	u	1	0	mHz	0	frequency
+22	u	1	0	Hz	0	frequency
+23	u	1	0	kHz	0	frequency
+24	u	1	0	counts	0	counts
+25	u	1	0	km	0	distance
+26	u	0.1	0	mV/ms	1	voltage per time
+27	u	0.01	0	g/s	2	mass per time
+28	u	1	0	g/s	0	mass per time
+29	u	0.25	0	Pa/s	2	pressure per time
+2A	u	0.001	0	kg/h	3	mass per time
+2B	u	1	0	switches	0	switches
+2C	u	0.01	0	g/cyl	2	mass per cylinder
+2D	u	0.01	0	mg/stroke	2	mass per stroke
+2E	u	1	0	-	0	true/false
+2F	u	0.01	0	%	2	percent
+30	u	0.001526	0	%	3	percent
+31	u	0.001	0	L	3	volume
+32	u	0.0000305	0	in	5	length
+33	u	0.00024414	0	-	4	equivalence ratio (lambda)
+34	u	1	0	min	0	time
+35	u	10	0	ms	0	time
+36	u	0.01	0	g	2	weight
+37	u	0.1	0	g	1	weight
+38	u	1	0	g	0	weight
+39	u	0.01	-327.68	%	2	percent
+3A	u	0.001	0	g	3	weight
+3B	u	0.0001	0	g	4	weight
+3C	u	0.1	0	µs	1	time
+3D	u	0.01	0	mA	2	current
+3E	u	0.00006103516	0	mm²	4	area
+3F	u	0.01	0	L	2	volume
+40	u	1	0	ppm	0	concentration
+41	u	0.01	0	µA	2	current
+81	s	1	0	-	0	raw value, signed
+82	s	0.1	0	-	1	raw value, signed, 0.1 per bit
+83	s	0.01	0	-	2	raw value, signed, 0.01 per bit
+84	s	0.001	0	-	3	raw value, signed, 0.001 per bit
+85	s	0.0000305	0	-	5	raw value, signed, 0.0000305 per bit
+86	s	0.000305	0	-	4	raw value, signed, 0.000305 per bit
+8A	s	0.122	0	mV	1	voltage
+8B	s	0.001	0	V	3	voltage
+8C	s	0.01	0	V	2	voltage
+8D	s	0.00390625	0	mA	3	current
+8E	s	0.001	0	A	3	current
+90	s	1	0	ms	0	time
+96	s	0.1	0	°C	1	temperature
+99	s	0.1	0	kPa	1	pressure
+9C	s	0.01	0	°	2	angle
+9D	s	0.5	0	°	1	angle
+A8	s	1	0	g/s	0	mass per time
+A9	s	0.25	0	Pa/s	2	pressure per time
+AD	s	0.01	0	mg/stroke	2	mass per stroke
+AE	s	0.1	0	mg/stroke	1	mass per stroke
+AF	s	0.01	0	%	2	percent
+B0	s	0.003052	0	%	3	percent
+B1	s	2	0	mV/s	0	voltage per time
+FC	s	0.01	0	kPa	2	pressure
+FD	s	0.001	0	kPa	3	pressure
+FE	s	0.25	0	Pa	2	pressure

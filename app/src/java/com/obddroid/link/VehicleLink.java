@@ -1,7 +1,9 @@
 package com.obddroid.link;
 
+import com.obddroid.link.decode.ControlTestId;
 import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.decode.Dtc;
+import com.obddroid.link.decode.MonitorTest;
 import com.obddroid.link.decode.PidTable;
 import com.obddroid.link.decode.SupportedPids;
 import com.obddroid.link.decode.VehicleInfo;
@@ -342,6 +344,21 @@ public final class VehicleLink {
     /** Snapshots a freeze frame (C10). */
     public LinkCall<ObdResult<FreezeFrame>> freezeFrame(int frame) {
         return submitObd("freeze frame", c -> c.snapshotFreezeFrame(frame));
+    }
+
+    /** Service 06 results of one OBDMID (CAN) or TID (K-line, J1850) (C11). */
+    public LinkCall<ObdResult<List<MonitorTest>>> monitorTests(int number, boolean identifyEcus) {
+        return submitObd("monitor tests", c -> c.readMonitorTests(number, identifyEcus));
+    }
+
+    /** Every supported Service 06 MID (or TID) and its results (C11). */
+    public LinkCall<ObdResult<List<MonitorTest>>> allMonitorTests(boolean identifyEcus) {
+        return submitObd("all monitor tests", c -> c.readAllMonitorTests(identifyEcus));
+    }
+
+    /** The Service 08 test IDs each ECU supports; listing only, no test is started (C11). */
+    public LinkCall<ObdResult<List<ControlTestId>>> supportedControlTests() {
+        return submitObd("control test listing", ObdClient::readSupportedControlTests);
     }
 
     /** One Service 09 INFOTYPE (C12). */

@@ -2,7 +2,8 @@
 
 Beads: obd-4nc (first version, as `docs/rewrite/SPEC.md`), obd-43g (moved here, adapter
 quirks section 4.7 and open questions 5–7 added), obd-7it (points settled while building
-the protocol core, obd-5hk: 4.2 steps 2 and 5, 4.4, 4.5, 6.2 PID 01/41, question 4).
+the protocol core, obd-5hk: 4.2 steps 2 and 5, 4.4, 4.5, 6.2 PID 01/41, question 4),
+obd-7ba.1 (Services 06 and 08: section 5.4, vectors M06-xx and M08-xx).
 Written 2026-11-16. No code changes go
 with this spec. It describes **what** the new protocol layer must do. It is the input for
 the rewrite phases in [`docs/rewrite/PLAN.md`](rewrite/PLAN.md): an implementation owned
@@ -351,9 +352,9 @@ Request = service byte + parameters. Positive response = service + 0x40 [J1979].
 | 03 stored DTCs | `03` | CAN: `43 count dtc…`; K-line/J1850: `43 dtc dtc dtc` per message, `00 00` = fill | 7.1 |
 | 04 clear | `04` | `44`, or `7F 04 nrc` | 7.3 |
 | 05 O2 monitor results | `05 tid sensor` | `45 …` | non-CAN only; low priority |
-| 06 monitor results | `06 mid` (CAN), `06 tid` (non-CAN) | CAN: `46 mid tid uasid value min max` (repeated) | MID/TID and unit-and-scaling IDs from J1979-DA; supported-MID bitmaps at `00`, `20`, … |
+| 06 monitor results | `06 mid` (CAN), `06 tid` (non-CAN) | CAN: `46` then 9-byte records `mid tid uasid value(2) min(2) max(2)`, one per test of the MID; non-CAN: `46 tid type/component value(2) limit(2)`, one test per message | section 5.4 |
 | 07 pending DTCs | `07` | as 03, with `47` | |
-| 08 control operation | `08 tid data` | `48 …` | the scan's component-test stage reads the supported TIDs only (`08 00`, bitmap as in 5.1). The layer never starts a control test on its own: a test changes vehicle state (for example, sealing the EVAP system) and needs explicit user action |
+| 08 control operation | `08 tid data` | `48 …` | the scan's component-test stage reads the supported TIDs only (`08 00` on CAN, `08 00 00 00 00 00 00` on K-line/J1850; bitmap as in 5.1, non-CAN fill byte after it). The layer never starts a control test on its own: a test changes vehicle state (for example, sealing the EVAP system) and needs explicit user action |
 | 09 vehicle info | `09 infotype` | CAN: `49 infotype count data…` | section 8 |
 | 0A permanent DTCs | `0A` | as 03, with `4A` | CAN only |
 
@@ -396,6 +397,30 @@ Request = service byte + parameters. Positive response = service + 0x40 [J1979].
   - If it is 3 + data length, byte 3 is the frame.
   - Otherwise the reply is **malformed**.
 - **Caching.** Cache the last full snapshot with its timestamp.
+
+### 5.4 Monitor test results (Service 06) and control-test listing (Service 08) (C11)
+
+*Added by obd-7ba.1.* Vectors M06-01 to M06-10, M08-01, M08-02.
+
+- **Discovery.** Supported MIDs (CAN) or TIDs (non-CAN) come from the bitmaps at `06 00`,
+  `06 20`, … as in 5.1. A bitmap number is never requested as a test.
+- **CAN results** [J1979, J1979-DA]. One request per MID. Each 9-byte record is
+  `MID TID UASID value min max` with 16-bit big-endian numbers. The unit-and-scaling ID
+  gives `value = raw × mul + add`, with `raw` read as two's complement for the signed IDs
+  (80–FF). The table is data, `app/src/resources/com/obddroid/link/j1979-uas.tsv`; MID and
+  TID names are in `j1979-test-ids.tsv`. An unlisted UASID is shown raw, with no unit.
+- **Pass or fail.** Passed when `min ≤ value ≤ max`, compared on the raw numbers. Value
+  and both limits zero means the test has not completed since the last clear [J1979].
+- **Non-CAN results** [J1979]. One 7-byte message per test: `46 TID byte3 value limit`.
+  Bit 7 of byte 3 gives the limit type (0: the limit is a maximum; 1: a minimum); bits 0–6
+  are the component ID. Scaling is the manufacturer's: values stay raw.
+- **Non-CAN supported TIDs, Service 06.** A 7-byte `46 00 …` reply is read as one byte
+  before the bitmap (the type/component position), the same rule as 02 and non-CAN 09.
+  *Not yet confirmed on a vehicle* (question 7's bench session should record one).
+- **Partial records.** Bytes left after the last whole record make the ECU's failure list
+  carry a **malformed response**; the whole records are still returned.
+- **Service 08.** Listing only (question 6): supported TIDs per ECU from the bitmaps, with
+  names from `j1979-test-ids.tsv`. The layer never sends `08` with a non-bitmap TID.
 
 ## 6. Decoding values
 
@@ -650,7 +675,7 @@ This table names current derived classes only to show which call sites must move
 |---|---|
 | `CommService.elm` singleton; `setService` / `getService` | `VehicleLink` + `poll()` / `request()` (C6, C7) |
 | `ElmProt.STAT.*` checks in 20 files | `LinkState` (section 10) |
-| `ObdProt.PidPvs` / `VidPvs` / `TidPvs` / `tCodes` listeners | `ValueStore.observe(service…)`, `readDtcs()` |
+| `ObdProt.PidPvs` / `VidPvs` / `TidPvs` / `tCodes` listeners | `ValueStore.observe(service…)`, `readDtcs()`; Service 06/08: `readMonitorTests()`, `readAllMonitorTests()`, `readSupportedControlTests()` (5.4) |
 | `ObdProt.OBD_SVC_*` constants | service enum (section 5) |
 | `EcuDataPv.FID_*` field reads (38 files) | `DecodedValue` + `ValueDefinition` fields (C18) |
 | `EcuDataItems` / `EcuDataItem` / `Conversions` registration from `custompid/*`, `telemetry/*` | `ValueStore.register(ValueDefinition)` (C19) |
@@ -757,6 +782,18 @@ This table names current derived classes only to show which call sites must move
 | M03-02 | 03 | 43 01 33 00 00 00 00 (ISO 9141-2 / 14230-4, no count byte) | 1 DTC: P0133 (0000 pairs are fill, not codes) | J1979 Service 03 non-CAN format |
 | M07-01 | 07 | 47 01 01 71 | 1 pending DTC: P0171 | J1979 Service 07 |
 | M0A-01 | 0A | 4A 01 04 20 | 1 permanent DTC: P0420 | J1979 Service 0A |
+| M06-01 | 06 00 (CAN) | 46 00 C0 00 00 01 | Supported MIDs: 01, 02, 20 (so 06 20 is read next) | J1979-DA OBDMID 00 (bit-encoded support, as 5.1) |
+| M06-02 | 06 20 (CAN) | 46 20 80 00 00 00 | Supported MIDs: 21 | J1979-DA OBDMID 20 |
+| M06-03 | 06 01 (CAN) | 46 01 01 0B 01 C2 00 00 FF FF 01 05 10 00 64 00 00 00 96 (multi-frame: 10 13 46 01 01 0B 01 C2 / 21 00 00 FF FF 01 05 10 / 22 00 64 00 00 00 96) | Two results of MID 01 (O2 sensor monitor bank 1 sensor 1): TID 01, UASID 0B: 0.450 V, limits 0.000–65.535 V, passed; TID 05, UASID 10: 100 ms, limits 0–150 ms, passed | J1979 Service 06 (CAN 9-byte records); J1979-DA OBDMID, TID and UASID 0B, 10; ISO 15765-2 |
+| M06-04 | 06 21 (CAN) | 46 21 83 AF FF 38 FE 0C 00 C8 | MID 21 (catalyst monitor bank 1), TID 83 (manufacturer test), UASID AF (signed, 0.01 %): -2.00 %, limits -5.00 to 2.00 %, passed | J1979-DA UASID AF (signed) |
+| M06-05 | 06 41 (CAN) | 46 41 81 16 03 E8 00 00 02 58 | MID 41 (O2 sensor heater bank 1 sensor 1), UASID 16 (0.1 °C, offset -40): 60.0 °C, limits -40.0 to 20.0 °C, failed (above maximum) | J1979-DA UASID 16 |
+| M06-06 | 06 31 (CAN) | 46 31 81 0C 00 00 00 00 00 00 | MID 31 (EGR monitor bank 1): value and both limits zero = not completed since the last clear | J1979 Service 06 (test not completed) |
+| M06-07 | 06 A2 (CAN) | 46 A2 0B 7F 00 05 00 00 00 0A | MID A2 (misfire cylinder 1), TID 0B; UASID 7F unknown: raw 5, limits 0–10, unscaled, passed | J1979-DA (an unlisted UASID is shown raw) |
+| M06-08 | 06 01 (ISO 9141-2) | 46 01 81 00 64 00 32 | TID 01, component 01, limit type minimum: raw 100, minimum 50, passed; no MID and no unit (manufacturer scaling) | J1979 Service 06 non-CAN format (bit 7 of byte 3: 1 = minimum limit) |
+| M06-09 | 06 02 (ISO 9141-2) | 46 02 03 01 2C 00 C8 | TID 02, component 03, limit type maximum: raw 300, maximum 200, failed | J1979 Service 06 non-CAN format (bit 7 = 0: maximum limit) |
+| M06-10 | 06 01 (CAN) | 46 01 05 10 00 64 | Too short for one 9-byte record: **malformed response**, no results | J1979 Service 06; spec 9 malformed |
+| M08-01 | 08 00 (CAN) | 48 00 80 00 00 00 | Supported TIDs: 01 (evaporative system leak test). Listing only; no test is started | J1979 Service 08; J1979-DA TID 01 |
+| M08-02 | 08 00 00 00 00 00 00 (ISO 9141-2) | 48 00 80 00 00 00 00 | Supported TIDs: 01. On K-line and J1850 the request carries five zero data bytes and the reply's fill byte comes after the bitmap | J1979 Service 08 non-CAN format |
 | M04-01 | 04 | 44 | Clear accepted: DTCs, freeze frames, monitor status reset | J1979 Service 04; obdsim docs/MODE_04.md |
 | M04-02 | 04 | 7F 04 22 | Clear refused: conditions not correct (e.g. engine running). Report, do not retry automatically | J1979 Service 04; ISO 14229-1 NRC 22 |
 | NRC-01 | 01 0C | 7F 01 78 then 41 0C 1A F8 | 78 = response pending: keep waiting (extend timeout), then decode 1726.00 rpm | ISO 14229-1 NRC 78 / ISO 15765-4 |

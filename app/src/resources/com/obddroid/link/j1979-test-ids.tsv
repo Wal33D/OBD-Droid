@@ -1,0 +1,102 @@
+# Names of the standardised test identifiers used by Services 06 and 08 (obd-7ba.1). Numbers
+# from SAE J1979-DA / ISO 15031-5 (OBDMID, Service 06 TID and Service 08 TID definitions), as
+# cited by docs/protocol-spec.md section 5; wording OBD-Droid's own. Numbers at 00, 20, ... E0
+# are supported-number bitmaps and have no row. A number with no row is shown as
+# "MID xx" / "TID xx", or "manufacturer test xx" for Service 06 TIDs 80-FE.
+# Tab separated: kind (mid06, tid06 or tid08), number (hex), name.
+kind	number	name
+mid06	01	O2 sensor monitor bank 1 sensor 1
+mid06	02	O2 sensor monitor bank 1 sensor 2
+mid06	03	O2 sensor monitor bank 1 sensor 3
+mid06	04	O2 sensor monitor bank 1 sensor 4
+mid06	05	O2 sensor monitor bank 2 sensor 1
+mid06	06	O2 sensor monitor bank 2 sensor 2
+mid06	07	O2 sensor monitor bank 2 sensor 3
+mid06	08	O2 sensor monitor bank 2 sensor 4
+mid06	09	O2 sensor monitor bank 3 sensor 1
+mid06	0A	O2 sensor monitor bank 3 sensor 2
+mid06	0B	O2 sensor monitor bank 3 sensor 3
+mid06	0C	O2 sensor monitor bank 3 sensor 4
+mid06	0D	O2 sensor monitor bank 4 sensor 1
+mid06	0E	O2 sensor monitor bank 4 sensor 2
+mid06	0F	O2 sensor monitor bank 4 sensor 3
+mid06	10	O2 sensor monitor bank 4 sensor 4
+mid06	21	catalyst monitor bank 1
+mid06	22	catalyst monitor bank 2
+mid06	23	catalyst monitor bank 3
+mid06	24	catalyst monitor bank 4
+mid06	31	EGR monitor bank 1
+mid06	32	EGR monitor bank 2
+mid06	33	EGR monitor bank 3
+mid06	34	EGR monitor bank 4
+mid06	35	VVT monitor bank 1
+mid06	36	VVT monitor bank 2
+mid06	37	VVT monitor bank 3
+mid06	38	VVT monitor bank 4
+mid06	39	EVAP monitor (cap off / 0.150 in)
+mid06	3A	EVAP monitor (0.090 in)
+mid06	3B	EVAP monitor (0.040 in)
+mid06	3C	EVAP monitor (0.020 in)
+mid06	3D	purge flow monitor
+mid06	41	O2 sensor heater monitor bank 1 sensor 1
+mid06	42	O2 sensor heater monitor bank 1 sensor 2
+mid06	43	O2 sensor heater monitor bank 1 sensor 3
+mid06	44	O2 sensor heater monitor bank 1 sensor 4
+mid06	45	O2 sensor heater monitor bank 2 sensor 1
+mid06	46	O2 sensor heater monitor bank 2 sensor 2
+mid06	47	O2 sensor heater monitor bank 2 sensor 3
+mid06	48	O2 sensor heater monitor bank 2 sensor 4
+mid06	49	O2 sensor heater monitor bank 3 sensor 1
+mid06	4A	O2 sensor heater monitor bank 3 sensor 2
+mid06	4B	O2 sensor heater monitor bank 3 sensor 3
+mid06	4C	O2 sensor heater monitor bank 3 sensor 4
+mid06	4D	O2 sensor heater monitor bank 4 sensor 1
+mid06	4E	O2 sensor heater monitor bank 4 sensor 2
+mid06	4F	O2 sensor heater monitor bank 4 sensor 3
+mid06	50	O2 sensor heater monitor bank 4 sensor 4
+mid06	61	heated catalyst monitor bank 1
+mid06	62	heated catalyst monitor bank 2
+mid06	63	heated catalyst monitor bank 3
+mid06	64	heated catalyst monitor bank 4
+mid06	71	secondary air monitor 1
+mid06	72	secondary air monitor 2
+mid06	73	secondary air monitor 3
+mid06	74	secondary air monitor 4
+mid06	81	fuel system monitor bank 1
+mid06	82	fuel system monitor bank 2
+mid06	83	fuel system monitor bank 3
+mid06	84	fuel system monitor bank 4
+mid06	85	boost pressure control monitor bank 1
+mid06	86	boost pressure control monitor bank 2
+mid06	90	NOx adsorber monitor bank 1
+mid06	91	NOx adsorber monitor bank 2
+mid06	98	NOx/SCR catalyst monitor bank 1
+mid06	99	NOx/SCR catalyst monitor bank 2
+mid06	A1	misfire monitor, general data
+mid06	A2	misfire cylinder 1
+mid06	A3	misfire cylinder 2
+mid06	A4	misfire cylinder 3
+mid06	A5	misfire cylinder 4
+mid06	A6	misfire cylinder 5
+mid06	A7	misfire cylinder 6
+mid06	A8	misfire cylinder 7
+mid06	A9	misfire cylinder 8
+mid06	AA	misfire cylinder 9
+mid06	AB	misfire cylinder 10
+mid06	AC	misfire cylinder 11
+mid06	AD	misfire cylinder 12
+mid06	B0	PM filter monitor bank 1
+mid06	B1	PM filter monitor bank 2
+tid06	01	rich to lean sensor threshold voltage
+tid06	02	lean to rich sensor threshold voltage
+tid06	03	low sensor voltage for switch time calculation
+tid06	04	high sensor voltage for switch time calculation
+tid06	05	rich to lean sensor switch time
+tid06	06	lean to rich sensor switch time
+tid06	07	minimum sensor voltage for test cycle
+tid06	08	maximum sensor voltage for test cycle
+tid06	09	time between sensor transitions
+tid06	0A	sensor period
+tid06	0B	misfire counts, average of the last 10 driving cycles
+tid06	0C	misfire counts, last or current driving cycle
+tid08	01	evaporative system leak test

@@ -1,8 +1,12 @@
 package com.obddroid.link;
 
+import com.obddroid.link.decode.ControlTestId;
 import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.decode.Dtc;
 import com.obddroid.link.decode.DtcDecoder;
+import com.obddroid.link.decode.MonitorTest;
+import com.obddroid.link.decode.MonitorTestDecoder;
+import com.obddroid.link.decode.MonitorTestTable;
 import com.obddroid.link.decode.PidDecoder;
 import com.obddroid.link.decode.PidTable;
 import com.obddroid.link.decode.SupportedPids;
@@ -31,7 +35,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * The OBD-II layer over one ELM327 adapter connection: initialisation and protocol
- * detection (spec 4.2), OBD services 01, 02, 03, 04, 07, 09 and 0A (section 5), error
+ * detection (spec 4.2), OBD services 01, 02, 03, 04, 06, 07, 09 and 0A, the supported-TID
+ * listing of 08 (section 5), error
  * handling (section 9) and link states (section 10).
  *
  * <p>Every method blocks until the adapter has answered and must run on a background
@@ -53,6 +58,8 @@ public final class ObdClient {
     static final long CUSTOM_TIMEOUT_MILLIS = 2_000;
     static final long DRAIN_SILENCE_MILLIS = 200;
     static final long DRAIN_MAX_MILLIS = 2_000;
+    /** The five zero data bytes of a K-line / J1850 Service 08 request [J1979]. */
+    static final String NON_CAN_SERVICE_08_DATA = "0000000000";
     /** Timeouts in a row after which the link counts as lost (spec 9). */
     public static final int MAX_CONSECUTIVE_TIMEOUTS = 3;
     /** Service 01 PIDs per request on CAN [J1979]. */
@@ -63,6 +70,7 @@ public final class ObdClient {
     private final Clock clock;
     private final LinkOptions options;
     private final PidDecoder decoder;
+    private MonitorTestTable testTable;
     private final LinkLogger log;
     private final List<LinkListener> listeners = new CopyOnWriteArrayList<>();
 
@@ -92,7 +100,17 @@ public final class ObdClient {
     private String cacheAdapterId;
 
     public ObdClient(Transport transport, Clock clock, LinkOptions options, PidTable table, LinkLogger log) {
+        this(transport, clock, options, table, null, log);
+    }
+
+    /**
+     * @param testTable the Service 06/08 tables; null loads {@link MonitorTestTable#standard()}
+     *                  when first needed
+     */
+    public ObdClient(Transport transport, Clock clock, LinkOptions options, PidTable table,
+            MonitorTestTable testTable, LinkLogger log) {
         this.transport = transport;
+        this.testTable = testTable;
         this.clock = clock;
         this.options = options == null ? LinkOptions.defaults() : options;
         this.decoder = new PidDecoder(table);
@@ -294,7 +312,7 @@ public final class ObdClient {
             return new InitResult(LinkState.NO_VEHICLE_DATA, first.error, adapterInfo(), null, null);
         }
         SupportedPids sp = new SupportedPids();
-        addBitmaps(sp, first.positives, 0x00);
+        addBitmaps(sp, first.positives, 0x01, 0x00);
         List<VehicleInfo> vinInfo = null;
         boolean vinRead = false;
         String cacheKey = null;
@@ -514,7 +532,7 @@ public final class ObdClient {
             countOutcome(c.error);
             return ObdResult.failure(c.error, c.nrc, failures);
         }
-        addBitmaps(sp, c.positives, 0x00);
+        addBitmaps(sp, c.positives, service, 0x00);
         walk(service, frame, sp, 0x00, failures);
         if (sp.isEmpty()) {
             return ObdResult.failure(ObdError.MALFORMED_RESPONSE, -1, failures);
@@ -534,30 +552,41 @@ public final class ObdClient {
             ObdResponse r = exchange(rangeRequest(service, base, frame), normalTimeout(), true);
             Classified c = classify(r, service);
             failures.addAll(c.failures);
-            if (c.error != null || !addBitmaps(sp, c.positives, base)) {
+            if (c.error != null || !addBitmaps(sp, c.positives, service, base)) {
                 return false;
             }
         }
         return true;
     }
 
-    private static String rangeRequest(int service, int base, int frame) {
+    /**
+     * {@code 01 base}; {@code 02 base frame}; on K-line and J1850 Service 08 carries five data
+     * bytes, zero here ({@code 08 00 00 00 00 00 00}) [J1979].
+     */
+    private String rangeRequest(int service, int base, int frame) {
         String s = Hex.byteHex(service) + Hex.byteHex(base);
-        return service == 0x02 ? s + Hex.byteHex(Math.max(0, frame)) : s;
+        if (service == 0x02) {
+            return s + Hex.byteHex(Math.max(0, frame));
+        }
+        if (service == 0x08 && protocol != null && !protocol.isCan()) {
+            return s + NON_CAN_SERVICE_08_DATA;
+        }
+        return s;
     }
 
     /**
      * Adds every {@code 4x base bitmap} message. A 6-byte message holds the bitmap at bytes
-     * 2–5; a 7-byte one has a frame or message-number byte first (Service 02, non-CAN 09).
+     * 2–5; a 7-byte one has a frame, message-number or component byte first (Service 02,
+     * non-CAN 06 and 09). Service 08 on K-line and J1850 has its fill byte last [J1979].
      */
-    private static boolean addBitmaps(SupportedPids sp, List<EcuMessage> positives, int base) {
+    private static boolean addBitmaps(SupportedPids sp, List<EcuMessage> positives, int service, int base) {
         boolean any = false;
         for (EcuMessage m : positives) {
             int[] p = m.payload();
             if (p.length < 6 || p[1] != base) {
                 continue;
             }
-            int[] bitmap = p.length >= 7 ? Hex.slice(p, 3, 7) : Hex.slice(p, 2, 6);
+            int[] bitmap = p.length >= 7 && service != 0x08 ? Hex.slice(p, 3, 7) : Hex.slice(p, 2, 6);
             sp.add(m.ecu(), base, bitmap);
             any = true;
         }
@@ -711,6 +740,117 @@ public final class ObdClient {
         ObdResult<List<DecodedValue>> monitor = readCurrent(0x01);
         return new ClearResult(ClearResult.Outcome.ACCEPTED, -1, null, remaining,
                 monitor.isOk() ? monitor.value() : null);
+    }
+
+    // ---- Service 06 --------------------------------------------------------------------------
+
+    /** Reads the results of one OBDMID (CAN) or TID (K-line, J1850), headers as they are. */
+    public ObdResult<List<MonitorTest>> readMonitorTests(int number) {
+        return readMonitorTests(number, false);
+    }
+
+    /**
+     * Reads on-board monitor test results (Service 06, spec 5, C11): {@code 06 mid} on CAN,
+     * where one MID answers with every test of that monitor; {@code 06 tid} on K-line and
+     * J1850. With {@code identifyEcus} headers are on for the request, so each result carries
+     * its ECU address, and off again afterwards.
+     *
+     * @param number the OBDMID on CAN, the TID otherwise; not a bitmap number (00, 20, ... E0),
+     *               which {@link #discoverSupported(int) discoverSupported(0x06)} reads
+     */
+    public synchronized ObdResult<List<MonitorTest>> readMonitorTests(int number, boolean identifyEcus) {
+        if (number <= 0 || number > 0xFF || number % 0x20 == 0) {
+            throw new IllegalArgumentException("MID/TID must be 01-FF and not a bitmap number (00, 20, ... E0)");
+        }
+        String request = "06" + Hex.byteHex(number);
+        ObdResponse r = identifyEcus ? withHeaders(request) : exchange(request, normalTimeout(), true);
+        Classified c = classify(r, 0x06);
+        if (c.error != null) {
+            countOutcome(c.error);
+            return ObdResult.failure(c.error, c.nrc, c.failures);
+        }
+        Boolean can = protocol == null ? null : protocol.isCan();
+        MonitorTestTable table = testTable();
+        List<MonitorTest> tests = new ArrayList<>();
+        List<EcuFailure> failures = new ArrayList<>(c.failures);
+        for (EcuMessage m : c.positives) {
+            if (m.length() < 2 || m.byteAt(1) != number) {
+                log.debug("ignoring a Service 06 reply for another MID/TID: " + m);
+                continue;
+            }
+            MonitorTestDecoder.Result d = MonitorTestDecoder.decode(m, can, table);
+            if (d.isMalformed()) {
+                failures.add(new EcuFailure(m.ecu(), ObdError.MALFORMED_RESPONSE, -1, -1, d.malformedReason()));
+            }
+            tests.addAll(d.tests());
+        }
+        if (tests.isEmpty()) {
+            countOutcome(ObdError.MALFORMED_RESPONSE);
+            return ObdResult.failure(ObdError.MALFORMED_RESPONSE, -1, failures);
+        }
+        countOutcome(null);
+        return ObdResult.ok(tests, failures);
+    }
+
+    /**
+     * Discovers the supported MIDs (TIDs on K-line and J1850) and reads each one's results
+     * (C11). A number that fails is reported in {@link ObdResult#ecuFailures()} and the rest
+     * are still read; discovery failing, or the link being lost, fails the whole call.
+     */
+    public synchronized ObdResult<List<MonitorTest>> readAllMonitorTests(boolean identifyEcus) {
+        ObdResult<SupportedPids> sp = discover(0x06, -1);
+        if (!sp.isOk()) {
+            return ObdResult.failure(sp.error(), sp.nrc(), sp.ecuFailures());
+        }
+        List<MonitorTest> tests = new ArrayList<>();
+        List<EcuFailure> failures = new ArrayList<>(sp.ecuFailures());
+        for (int number : sp.value().all()) {
+            if (number % 0x20 == 0) {
+                continue;
+            }
+            ObdResult<List<MonitorTest>> r = readMonitorTests(number, identifyEcus);
+            failures.addAll(r.ecuFailures());
+            if (r.isOk()) {
+                tests.addAll(r.value());
+            } else if (r.error() == ObdError.LINK_LOST) {
+                return ObdResult.failure(ObdError.LINK_LOST, -1, failures);
+            } else if (r.ecuFailures().isEmpty()) {
+                failures.add(new EcuFailure(EcuMessage.UNKNOWN_ECU, r.error(), 0x06, r.nrc(),
+                        "06 " + Hex.byteHex(number) + ": " + r.error()));
+            }
+        }
+        return ObdResult.ok(tests, failures);
+    }
+
+    // ---- Service 08 (listing only) -----------------------------------------------------------
+
+    /**
+     * Lists the Service 08 test IDs each ECU supports (C11): the bitmaps at {@code 08 00},
+     * {@code 08 20}, ... (spec 5.1), without the bitmap numbers themselves. Listing only: no
+     * control test is ever started (spec 5, open question 6).
+     */
+    public synchronized ObdResult<List<ControlTestId>> readSupportedControlTests() {
+        ObdResult<SupportedPids> sp = discover(0x08, -1);
+        if (!sp.isOk()) {
+            return ObdResult.failure(sp.error(), sp.nrc(), sp.ecuFailures());
+        }
+        MonitorTestTable table = testTable();
+        List<ControlTestId> out = new ArrayList<>();
+        for (int ecu : sp.value().ecus()) {
+            for (int tid : sp.value().forEcu(ecu)) {
+                if (tid % 0x20 != 0) {
+                    out.add(new ControlTestId(ecu, tid, table.controlTestName(tid)));
+                }
+            }
+        }
+        return ObdResult.ok(out, sp.ecuFailures());
+    }
+
+    private MonitorTestTable testTable() {
+        if (testTable == null) {
+            testTable = MonitorTestTable.standard();
+        }
+        return testTable;
     }
 
     // ---- Service 09 --------------------------------------------------------------------------

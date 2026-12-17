@@ -5,6 +5,9 @@ import com.obddroid.connection.ConnectionState;
 import com.obddroid.connection.VehicleStatus;
 import com.obddroid.ui.model.OperatingMode;
 
+import java.util.EnumMap;
+import java.util.Map;
+
 /**
  * The connection line under the main screen's title (docs/ui-spec.md 3.1), from the mode, the
  * adapter connection and the vehicle status the link reports.
@@ -26,6 +29,24 @@ final class HomeStatus {
         Line(int textRes) {
             this.textRes = textRes;
         }
+    }
+
+    /**
+     * The line for each vehicle status once the adapter is connected. A status missing here
+     * (stopped, error) keeps the line already shown.
+     */
+    private static final Map<VehicleStatus, Line> BY_VEHICLE = new EnumMap<>(VehicleStatus.class);
+
+    static {
+        BY_VEHICLE.put(VehicleStatus.NONE, Line.CONNECTING);
+        BY_VEHICLE.put(VehicleStatus.INITIALIZING, Line.CONNECTING);
+        BY_VEHICLE.put(VehicleStatus.ADAPTER_READY, Line.ADAPTER_READY);
+        BY_VEHICLE.put(VehicleStatus.SEARCHING, Line.ADAPTER_READY);
+        BY_VEHICLE.put(VehicleStatus.ECUS_DETECTED, Line.VEHICLE_CONNECTED);
+        BY_VEHICLE.put(VehicleStatus.CONNECTED, Line.VEHICLE_CONNECTED);
+        BY_VEHICLE.put(VehicleStatus.ECU_SELECTED, Line.ECU_SELECTED);
+        BY_VEHICLE.put(VehicleStatus.NO_DATA, Line.NO_VEHICLE_DATA);
+        BY_VEHICLE.put(VehicleStatus.DISCONNECTED, Line.LINK_LOST);
     }
 
     private HomeStatus() {
@@ -56,27 +77,11 @@ final class HomeStatus {
         if (adapter != ConnectionState.CONNECTED) {
             return Line.CONNECTING;
         }
-        switch (vehicle != null ? vehicle : VehicleStatus.NONE) {
-            case NONE:
-            case INITIALIZING:
-                return Line.CONNECTING;
-            case ADAPTER_READY:
-            case SEARCHING:
-                return Line.ADAPTER_READY;
-            case ECUS_DETECTED:
-            case CONNECTED:
-                // A chosen ECU stays on screen when the vehicle reports in again.
-                return ecuUserSelected ? Line.ECU_SELECTED : Line.VEHICLE_CONNECTED;
-            case ECU_SELECTED:
-                return Line.ECU_SELECTED;
-            case NO_DATA:
-                return Line.NO_VEHICLE_DATA;
-            case DISCONNECTED:
-                return Line.LINK_LOST;
-            case STOPPED:
-            case ERROR:
-            default:
-                return null;
+        Line line = BY_VEHICLE.get(vehicle != null ? vehicle : VehicleStatus.NONE);
+        if (line == Line.VEHICLE_CONNECTED && ecuUserSelected) {
+            // A chosen ECU stays on screen when the vehicle reports in again.
+            return Line.ECU_SELECTED;
         }
+        return line;
     }
 }

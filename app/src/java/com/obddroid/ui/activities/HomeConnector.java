@@ -129,35 +129,33 @@ final class HomeConnector {
         if (adapterType == null) {
             return Picked.INVALID;
         }
-        switch (adapterType) {
-            case MainConnectionState.ADAPTER_BLUETOOTH:
-                if (isBlank(btAddress)) {
-                    return Picked.INVALID;
-                }
-                settings.putString(KEY_LAST_ADAPTER_TYPE, adapterType);
-                settings.putString(KEY_LAST_BT_ADDRESS, btAddress);
-                connectBluetooth(btAddress);
-                return Picked.CONNECTING;
-            case MainConnectionState.ADAPTER_USB:
-                settings.putString(KEY_LAST_ADAPTER_TYPE, adapterType);
-                return connectUsb() ? Picked.CONNECTING : Picked.INVALID;
-            case MainConnectionState.ADAPTER_NETWORK:
-                if (isBlank(networkIp)) {
-                    return Picked.INVALID;
-                }
-                int port = networkPort > 0 ? networkPort : DEFAULT_NETWORK_PORT;
-                settings.putString(KEY_LAST_ADAPTER_TYPE, adapterType);
-                settings.putString(KEY_NETWORK_ADDRESS, networkIp);
-                settings.putInt(KEY_NETWORK_PORT, port);
-                connectNetwork(networkIp, port);
-                return Picked.CONNECTING;
-            case PICKED_DEMO:
-                session.startConnection(OperatingMode.DEMO);
-                link.startDemo();
-                return Picked.DEMO;
-            default:
-                return Picked.INVALID;
+        if (PICKED_DEMO.equals(adapterType)) {
+            session.startConnection(OperatingMode.DEMO);
+            link.startDemo();
+            return Picked.DEMO;
         }
+        if (MainConnectionState.ADAPTER_USB.equals(adapterType)) {
+            settings.putString(KEY_LAST_ADAPTER_TYPE, adapterType);
+            return connectUsb() ? Picked.CONNECTING : Picked.INVALID;
+        }
+        boolean viaBluetooth = MainConnectionState.ADAPTER_BLUETOOTH.equals(adapterType);
+        boolean viaNetwork = MainConnectionState.ADAPTER_NETWORK.equals(adapterType);
+        if (viaBluetooth && !isBlank(btAddress)) {
+            settings.putString(KEY_LAST_ADAPTER_TYPE, adapterType);
+            settings.putString(KEY_LAST_BT_ADDRESS, btAddress);
+            connectBluetooth(btAddress);
+            return Picked.CONNECTING;
+        }
+        if (viaNetwork && !isBlank(networkIp)) {
+            int port = networkPort > 0 ? networkPort : DEFAULT_NETWORK_PORT;
+            settings.putString(KEY_LAST_ADAPTER_TYPE, adapterType);
+            settings.putString(KEY_NETWORK_ADDRESS, networkIp);
+            settings.putInt(KEY_NETWORK_PORT, port);
+            connectNetwork(networkIp, port);
+            return Picked.CONNECTING;
+        }
+        // An unknown type, or a Bluetooth or network pick without its address.
+        return Picked.INVALID;
     }
 
     /** True while an adapter connection is open or opening, or the demo runs. */
@@ -270,25 +268,22 @@ final class HomeConnector {
         }
         String btAddress = settings.getString(KEY_LAST_BT_ADDRESS);
         String networkIp = settings.getString(KEY_NETWORK_ADDRESS);
-        switch (MainConnectionState.planReconnect(
-                settings.getString(KEY_LAST_ADAPTER_TYPE), btAddress, networkIp)) {
-            case BLUETOOTH:
-                guard.markReconnectAttempt(now);
-                connectBluetooth(btAddress);
-                return Reconnect.of(Reconnect.Kind.CONNECTING);
-            case NETWORK:
-                guard.markReconnectAttempt(now);
-                connectNetwork(networkIp, settings.getInt(KEY_NETWORK_PORT, DEFAULT_NETWORK_PORT));
-                return Reconnect.of(Reconnect.Kind.CONNECTING);
-            case BLUETOOTH_NO_ADDRESS:
-            case NETWORK_NO_ADDRESS:
-                return Reconnect.of(Reconnect.Kind.MISSING_ADDRESS);
-            case USB_MANUAL:
-            case NO_ADAPTER:
-            case UNKNOWN_TYPE:
-            default:
-                return Reconnect.of(Reconnect.Kind.OPEN_PICKER);
+        MainConnectionState.ReconnectPlan plan = MainConnectionState.planReconnect(
+                settings.getString(KEY_LAST_ADAPTER_TYPE), btAddress, networkIp);
+        if (plan == MainConnectionState.ReconnectPlan.BLUETOOTH) {
+            guard.markReconnectAttempt(now);
+            connectBluetooth(btAddress);
+            return Reconnect.of(Reconnect.Kind.CONNECTING);
         }
+        if (plan == MainConnectionState.ReconnectPlan.NETWORK) {
+            guard.markReconnectAttempt(now);
+            connectNetwork(networkIp, settings.getInt(KEY_NETWORK_PORT, DEFAULT_NETWORK_PORT));
+            return Reconnect.of(Reconnect.Kind.CONNECTING);
+        }
+        boolean addressMissing = plan == MainConnectionState.ReconnectPlan.BLUETOOTH_NO_ADDRESS
+                || plan == MainConnectionState.ReconnectPlan.NETWORK_NO_ADDRESS;
+        // USB needs the user's permission, and with no usable adapter the user picks one.
+        return Reconnect.of(addressMissing ? Reconnect.Kind.MISSING_ADDRESS : Reconnect.Kind.OPEN_PICKER);
     }
 
     private void connectBluetooth(String address) {

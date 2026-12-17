@@ -170,6 +170,11 @@ def matches_any(path: str, entries: Sequence[str]) -> bool:
     return any(path_matches(path, e) for e in entries)
 
 
+def is_glue_path(path: str) -> bool:
+    """A file of a ``legacybridge`` package: integrator glue that P5 deletes (PLAN.md 5.3)."""
+    return "/legacybridge/" in "/" + path
+
+
 def derived_paths_at(repo: str, rev: str) -> List[str]:
     return parse_path_list(show_file(repo, rev, DERIVED_PATHS_FILE))
 

@@ -372,6 +372,80 @@ class OverlapGateTest(GateTestCase):
         self.assertEqual(code, pc.EXIT_FAIL, out)
         self.assertIn("FAIL app/src/java/com/obddroid/link/Staged.java: 4 matching line(s)", out)
 
+    # Invented clean-API lines that integrators later repeat in derived files (obd-7uu).
+    API_USE = (
+        "        GadgetResult result = gadgetPort.requestSprocket(sprocketId);\n"
+        "        if (sprocketId < 0 || sprocketId > 0x3FF) {\n"
+        "        return GadgetResult.refused(GadgetFault.NOT_OFFERED);\n"
+    )
+
+    def land_on_main(self, message):
+        sha = commit(self.repo, message)
+        run_git(self.repo, "branch", "-f", "main")
+        return sha
+
+    def test_derived_line_written_after_the_clean_code_is_set_aside(self):
+        path = "app/src/java/com/obddroid/link/Gadgets.java"
+        write(self.repo, path, CLEAN_SRC + "class G {\nvoid g(int sprocketId) {\n" + self.API_USE + "}\n}\n")
+        self.land_on_main("clean API")
+        # An integrator edits a call site in a derived file against the clean API.
+        write(
+            self.repo, "app/src/java/oldui/Screen.java",
+            "public class Screen {\nvoid wire(int sprocketId) {\n" + self.API_USE + "}\n}\n",
+        )
+        self.land_on_main("integrator call site")
+        code, out = self.overlap()
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("3 derived-file match(es) set aside", out)
+        code, out = self.overlap("--count-later-derived")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("FAIL %s: 3 matching line(s)" % path, out)
+
+    def test_clean_line_written_after_the_derived_file_still_counts(self):
+        # The derived file held these lines first; the copy landed on main earlier.
+        path = "app/src/java/com/obddroid/link/Late.java"
+        write(self.repo, path, CLEAN_SRC + "class G {\n" + self.PLANT + "}\n")
+        self.land_on_main("copied earlier")
+        code, out = self.overlap()
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("FAIL %s: 4 matching line(s)" % path, out)
+        self.assertNotIn("set aside", out)
+
+    def test_branch_line_matching_a_later_derived_line_counts(self):
+        # The derived file took the lines from main; the branch writes them again elsewhere.
+        write(self.repo, "app/src/java/com/obddroid/link/Gadgets.java", CLEAN_SRC + "class G {\n" + self.API_USE + "}\n")
+        self.land_on_main("clean API")
+        write(self.repo, "app/src/java/oldui/Screen.java", "public class Screen {\n" + self.API_USE + "}\n")
+        self.land_on_main("integrator call site")
+        write(self.repo, "app/src/java/com/obddroid/link/More.java", CLEAN_SRC + "class M {\n" + self.API_USE + "}\n")
+        commit(self.repo, "branch")
+        code, out = self.overlap()
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("FAIL app/src/java/com/obddroid/link/More.java: 3 matching line(s)", out)
+        self.assertNotIn("Gadgets.java", out)
+
+    def test_legacybridge_glue_is_not_reference_text(self):
+        write(self.repo, pc.DERIVED_PATHS_FILE, DERIVED_LIST + "app/src/java/com/obddroid/legacybridge/\n")
+        write(
+            self.repo, "app/src/java/com/obddroid/legacybridge/Glue.java",
+            "class Glue {\nvoid forward(int sprocketId) {\n" + self.API_USE + "}\n}\n",
+        )
+        self.land_on_main("glue")
+        path = "app/src/java/com/obddroid/link/Gadgets.java"
+        write(self.repo, path, CLEAN_SRC + "class G {\nvoid g(int sprocketId) {\n" + self.API_USE + "}\n}\n")
+        commit(self.repo, "clean")
+        code, out = self.overlap()
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("(legacybridge glue left out)", out)
+        code, out = self.overlap("--include-glue")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("FAIL %s: 3 matching line(s)" % path, out)
+        # Derived text the glue repeats still matches at its source.
+        write(self.repo, path, CLEAN_SRC + "class G {\n" + self.PLANT + "}\n")
+        commit(self.repo, "copy")
+        code, out = self.overlap()
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+
     def test_files_outside_new_packages_are_ignored(self):
         write(self.repo, "app/src/java/own/Copy.java", DERIVED_SRC)
         commit(self.repo, "copy outside")

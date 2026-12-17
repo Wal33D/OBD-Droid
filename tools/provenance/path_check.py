@@ -157,7 +157,7 @@ def check(role: str, items, roots, derived, repo, base, rev):
             pass  # call-site edits, moves and deletions
         elif is_test_path(path):
             pass  # tests are not logic files
-        elif path.startswith("docs/") or is_build_file(path) or "/legacybridge/" in "/" + path:
+        elif path.startswith("docs/") or is_build_file(path) or pc.is_glue_path(path):
             pass
         elif pc.matches_any(path, derived):
             violations.append("%s %s: a new file at a derived path" % (letter, path))

@@ -10,6 +10,22 @@ reference text, not counting lines on boilerplate-allowlist.txt or one-line idio
 declarations, null and flag checks, argument-free calls and signatures, simple
 annotations and asserts, and so on; --count-idioms counts them).
 
+Derived files can take lines from the new packages: integrators write the legacybridge
+glue and the call sites in derived files against the clean API, so they repeat the new
+packages' own vocabulary (obd-7uu). Two rules keep that vocabulary from counting:
+
+- The legacybridge glue is not reference text. It holds only type conversion and event
+  forwarding written by integrators (PLAN.md 5.3); any AndrOBD or old-engine text in it
+  is matched at its source, which stays in the reference. It stays in derived-paths.txt
+  (never opened by clean implementers; the blame gate still traces lines to it).
+  --include-glue compares it too.
+- A match whose only source is a derived file (not AndrOBD) is set aside when the line
+  was written before any derived file held it: ``git blame -w`` names the commit that
+  wrote the line in the checked file, and if that commit is in the target branch and the
+  derived files at its parent do not hold the line, the clean code cannot have taken it
+  from them. A line written on the branch, or blamed on a boundary, still counts.
+  --count-later-derived counts them all.
+
 With --changed-only the gate checks only the lines the branch added since the merge
 base, in the files it changed: lines that were already in a file were gated when they
 landed. A file added by the branch, or moved into the new packages from elsewhere, is
@@ -103,11 +119,22 @@ def upstream_reference(ref: Reference, cache: str, resolved: Dict[str, str]) -> 
     return count
 
 
-def derived_reference(ref: Reference, repo: str, base_sha: str) -> int:
-    derived = pc.derived_paths_at(repo, base_sha)
+def derived_reference(
+    ref: Reference, repo: str, base_sha: str, derived: Optional[List[str]] = None, glue: bool = False
+) -> int:
+    """Add the derived files at ``base_sha`` (the list at ``base_sha`` unless given).
+
+    The legacybridge glue is left out unless ``glue`` is set.
+    """
+    if derived is None:
+        derived = pc.derived_paths_at(repo, base_sha)
     if not derived:
         return 0
-    entries = [(b, p) for b, p in pc.ls_tree(repo, base_sha) if pc.matches_any(p, derived)]
+    entries = [
+        (b, p)
+        for b, p in pc.ls_tree(repo, base_sha)
+        if pc.matches_any(p, derived) and (glue or not pc.is_glue_path(p))
+    ]
     blobs = pc.read_blobs(repo, [b for b, _ in entries])
     count = 0
     for blob_sha, path in entries:
@@ -116,6 +143,96 @@ def derived_reference(ref: Reference, repo: str, base_sha: str) -> int:
             add_reference(ref, "derived@merge-base", path, text)
             count += 1
     return count
+
+
+def blame_commits(repo: str, rev: str, path: str) -> Dict[int, Optional[str]]:
+    """Line number -> the commit that wrote it (``git blame -w``); None on a shallow boundary.
+
+    No -C: a line copied from another file must be dated by the copy, not by its source.
+    """
+    out = pc.git(repo, "blame", "-w", "--line-porcelain", rev, "--", path)
+    result: Dict[int, Optional[str]] = {}
+    sha = ""
+    line_no = 0
+    boundary = False
+    for line in out.split("\n"):
+        if line.startswith("\t"):
+            result[line_no] = None if boundary else sha
+            continue
+        parts = line.split(" ")
+        if len(parts) >= 3 and len(parts[0]) == 40 and all(c in "0123456789abcdef" for c in parts[0]):
+            sha, line_no, boundary = parts[0], int(parts[2]), False
+        elif line == "boundary":
+            boundary = True
+    return result
+
+
+class History:
+    """Answers: did the derived files hold a line before the checked code wrote it?"""
+
+    def __init__(self, repo: str, base_sha: str, derived: List[str], glue: bool = False):
+        self.repo = repo
+        self.base_sha = base_sha
+        self.derived = derived
+        self.glue = glue
+        self._in_base: Dict[str, bool] = {}
+        self._before: Dict[str, Set[str]] = {}
+
+    def in_base(self, sha: str) -> bool:
+        if sha not in self._in_base:
+            self._in_base[sha] = pc.git_ok(self.repo, "merge-base", "--is-ancestor", sha, self.base_sha)
+        return self._in_base[sha]
+
+    def derived_before(self, sha: str) -> Set[str]:
+        """Normalised lines of the derived files at the parent of ``sha``."""
+        if sha not in self._before:
+            lines: Set[str] = set()
+            parent = pc.resolve_commit(self.repo, sha + "^")
+            if parent is not None:
+                ref: Reference = {}
+                derived_reference(ref, self.repo, parent, self.derived, self.glue)
+                lines = set(ref)
+            self._before[sha] = lines
+        return self._before[sha]
+
+    def came_later(self, line: str, commits: List[Optional[str]]) -> bool:
+        """True if every occurrence was written in the target branch before a derived file held it."""
+        for sha in commits:
+            if sha is None or not self.in_base(sha) or line in self.derived_before(sha):
+                return False
+        return bool(commits)
+
+
+def set_aside_later_derived(
+    repo: str,
+    rev_sha: str,
+    results: List[Tuple[str, List[str], bool]],
+    files: List[Tuple[str, str]],
+    derived_only: Set[str],
+    history: History,
+    min_lines: int,
+) -> Tuple[List[Tuple[str, List[str], bool]], int]:
+    """Drop derived-only matches the new packages wrote first; return (results, lines dropped)."""
+    blobs = pc.read_blobs(repo, [b for b, p in files])
+    by_path = dict((p, b) for b, p in files)
+    kept_results = []
+    dropped = 0
+    for path, hits, _ in results:
+        candidates = [h for h in hits if h in derived_only]
+        later: Set[str] = set()
+        if candidates:
+            text = pc.decode(blobs.get(by_path[path], b"")) or ""
+            commits = blame_commits(repo, rev_sha, path)
+            where: Dict[str, List[Optional[str]]] = {}
+            for lineno, norm in pc.normalise_numbered(text, path):
+                if norm in candidates:
+                    where.setdefault(norm, []).append(commits.get(lineno))
+            later = set(h for h in candidates if history.came_later(h, where.get(h, [])))
+        kept = [h for h in hits if h not in later]
+        dropped += len(later)
+        if kept:
+            kept_results.append((path, kept, len(kept) >= min_lines))
+    return kept_results, dropped
 
 
 _HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
@@ -211,6 +328,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--min-lines", type=int, default=3, help="matching lines that fail a file (default 3)")
     ap.add_argument("--allowlist", default=pc.ALLOWLIST_FILE, help="boilerplate allowlist file")
     ap.add_argument("--count-idioms", action="store_true", help="also count one-line idioms (this.x = x;, catch clauses, ...)")
+    ap.add_argument(
+        "--include-glue", action="store_true",
+        help="also compare with the legacybridge glue (integrator text written against the new packages)",
+    )
+    ap.add_argument(
+        "--count-later-derived", action="store_true",
+        help="also count derived-file lines the new packages wrote before any derived file held them",
+    )
     ap.add_argument("--roots", help="file listing the new-package roots (default tools/provenance/new-packages.txt at --rev)")
     path_check.add_extra_arguments(ap)
     args = ap.parse_args(argv)
@@ -234,8 +359,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             only = added_lines(repo, base_sha, rev_sha, roots)
             files = [(b, p) for b, p in files if p in only]
 
+        derived = pc.derived_paths_at(repo, base_sha)
         ref: Reference = {}
-        n_derived = derived_reference(ref, repo, base_sha)
+        n_derived = derived_reference(ref, repo, base_sha, derived, args.include_glue)
+        upstream_ref: Reference = {}
         n_upstream = 0
         if not args.no_upstream:
             cache = cache_path(args.cache)
@@ -246,12 +373,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 )
             refs = args.upstream_ref or list(UPSTREAM_REFS)
             resolved = ensure_upstream(cache, args.upstream_url, refs, args.refresh, args.offline)
-            n_upstream = upstream_reference(ref, cache, resolved)
+            n_upstream = upstream_reference(upstream_ref, cache, resolved)
+        derived_only = set(ref) - set(upstream_ref)
+        for line, source in upstream_ref.items():
+            ref.setdefault(line, source)
 
         allow = pc.load_allowlist(args.allowlist)
         results = check_files(
             repo, rev_sha, files, ref, allow, args.min_lines, only, not args.count_idioms
         )
+        set_aside = 0
+        if not args.count_later_derived:
+            results, set_aside = set_aside_later_derived(
+                repo, rev_sha, results, files, derived_only,
+                History(repo, base_sha, derived, args.include_glue), args.min_lines,
+            )
     except pc.GateError as exc:
         pc.eprint("overlap: ERROR: %s" % exc)
         return pc.EXIT_ERROR
@@ -259,9 +395,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     scope = "added lines of " if only is not None else ""
     print(
         "overlap: %s%d file(s) checked (%d integrator-added or extra) against %d upstream "
-        "and %d derived file(s); merge base %s"
-        % (scope, len(files), len(extra), n_upstream, n_derived, base_sha[:10])
+        "and %d derived file(s)%s; merge base %s"
+        % (
+            scope, len(files), len(extra), n_upstream, n_derived,
+            "" if args.include_glue else " (legacybridge glue left out)", base_sha[:10],
+        )
     )
+    if set_aside:
+        print(
+            "overlap: %d derived-file match(es) set aside: the new packages wrote the line "
+            "before any derived file held it (--count-later-derived counts them)" % set_aside
+        )
     failed = 0
     for path, hits, bad in results:
         verdict = "FAIL" if bad else "ok  "

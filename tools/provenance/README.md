@@ -133,6 +133,21 @@ python3 tools/provenance/blame_check.py   --base origin/main --integrator
   asserts whose arguments are only literals and argument-free accessors. The patterns
   are `IDIOMS` in `provenance_common.py`. A copied block still fails on the lines
   around them. `overlap_check.py --count-idioms` counts them again.
+- **The clean API's own vocabulary** (obd-7uu). Integrators write the `legacybridge`
+  glue and the call sites in derived files against the new packages, so derived files
+  repeat lines the clean code wrote first. Two rules keep those lines from counting in
+  the overlap gate:
+  - The `legacybridge` glue (main and test) is not reference text. It holds only type
+    conversion and event forwarding (PLAN.md section 5.3); any AndrOBD or old-engine text
+    in it is matched at its source, which stays in the reference. It stays in
+    `derived-paths.txt`: clean implementers never open it, and the blame gate still
+    traces lines to it. `--include-glue` compares it too.
+  - A match found only in a derived file (not in AndrOBD) is set aside when the line was
+    written before any derived file held it: `git blame -w` (no `-C`, so a copy is dated
+    by the copy) names the commit that wrote it in the checked file, that commit is on
+    the target branch, and the derived files at its parent do not hold the line. A line
+    the branch writes, or one blamed on a shallow boundary, still counts. The run prints
+    how many it set aside; `--count-later-derived` counts them.
 - **Derived paths for blame.** Every version of `derived-paths.txt` in the history
   counts, so a path stays covered after the integrator deletes it and its entry. Each
   listed file's earlier names (`git log --follow`) count too.

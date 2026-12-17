@@ -431,7 +431,10 @@ the rewrite.
     repository.
   - **Comparison.** It normalises as in PROVENANCE.md section 2 and compares every file
     in the new packages with AndrOBD and with the files in `derived-paths.txt` at the
-    merge base.
+    merge base. Two exceptions keep the clean API's own vocabulary from counting
+    (obd-7uu): the `legacybridge` glue is not compared (its derived text is matched at
+    its source), and a line that the new packages wrote before any derived file held it
+    is set aside.
   - **Failure.** Any new file with 3 or more matching lines of at least 14 characters
     fails, unless the line is on a short allowlist of Java and Android boilerplate kept
     beside the script.

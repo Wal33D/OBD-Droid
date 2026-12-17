@@ -47,9 +47,10 @@ public class RemoteTelemetryManager {
     private static final String TAG = "RemoteTelemetry";
 
     public static final String PREF_ENABLED_STATE = "remote_telemetry_enabled_state";
-    public static final String PREF_PROTOCOL = "remote_telemetry_protocol";
     public static final String PREF_HOST = "remote_telemetry_host";
     public static final String PREF_PORT = "remote_telemetry_port";
+    /** MQTT over TLS (IANA port 8883). Remote Telemetry only connects over TLS. */
+    public static final String DEFAULT_TLS_PORT = "8883";
     public static final String PREF_PREFIX = "remote_telemetry_prefix";
     public static final String PREF_USERNAME = "remote_telemetry_username";
     public static final String PREF_PASSWORD = "remote_telemetry_password";
@@ -109,7 +110,6 @@ public class RemoteTelemetryManager {
     private ScheduledFuture<?> publishTask;
     private boolean active = false;
 
-    private boolean useSsl;
     private String host;
     private int port;
     private String topicPrefix;
@@ -202,9 +202,6 @@ public class RemoteTelemetryManager {
     }
 
     private boolean loadConfiguration() {
-        String protocolValue = preferences.getString(PREF_PROTOCOL, "tcp");
-        useSsl = "ssl".equalsIgnoreCase(protocolValue);
-
         host = preferences.getString(PREF_HOST, "");
         if (host == null || host.trim().isEmpty()) {
             Log.w(TAG, "Remote Telemetry host not configured");
@@ -212,11 +209,11 @@ public class RemoteTelemetryManager {
         }
         host = host.trim();
 
-        String portString = preferences.getString(PREF_PORT, "1883");
+        String portString = preferences.getString(PREF_PORT, DEFAULT_TLS_PORT);
         try {
             port = Integer.parseInt(portString);
         } catch (NumberFormatException ex) {
-            port = 1883;
+            port = Integer.parseInt(DEFAULT_TLS_PORT);
         }
 
         topicPrefix = preferences.getString(PREF_PREFIX, "obddroid/");
@@ -343,10 +340,9 @@ public class RemoteTelemetryManager {
             MqttClientBuilder baseBuilder = MqttClient.builder()
                 .identifier(clientId)
                 .serverHost(host)
-                .serverPort(port);
-            if (useSsl) {
-                baseBuilder.sslWithDefaultConfig();
-            }
+                .serverPort(port)
+                // TLS only: telemetry can carry GPS position, so it never goes out in plaintext.
+                .sslWithDefaultConfig();
             return baseBuilder.useMqttVersion3().buildBlocking();
         } catch (Exception ex) {
             Log.e(TAG, "Unable to create Remote Telemetry client", ex);

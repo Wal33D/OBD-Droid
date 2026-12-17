@@ -147,4 +147,27 @@ public class ManifestPolicyTest {
     private static void assertNull(String what, Object value) {
         org.junit.Assert.assertNull(what + " must not be declared", value);
     }
+
+    /**
+     * Review P-16 (obd-jln.15): every intent filter on an exported component names an action and
+     * either a category or data, so no bare filter (like the old empty VIEW one on MainActivity)
+     * lets other apps start the activity for nothing. The USB-attach filter is matched by its
+     * device_filter meta-data instead and is the one allowed exception.
+     */
+    @Test
+    public void noBareIntentFilters() {
+        NodeList filters = manifest.getElementsByTagName("intent-filter");
+        for (int i = 0; i < filters.getLength(); i++) {
+            Element filter = (Element) filters.item(i);
+            NodeList actions = filter.getElementsByTagName("action");
+            assertTrue("intent-filter without an action", actions.getLength() > 0);
+            String action = ((Element) actions.item(0)).getAttributeNS(ANDROID_NS, "name");
+            if ("android.hardware.usb.action.USB_DEVICE_ATTACHED".equals(action)) {
+                continue;
+            }
+            int qualifiers = filter.getElementsByTagName("category").getLength()
+                + filter.getElementsByTagName("data").getLength();
+            assertTrue("bare intent-filter for " + action, qualifiers > 0);
+        }
+    }
 }

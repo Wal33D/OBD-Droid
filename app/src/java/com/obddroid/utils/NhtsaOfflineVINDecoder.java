@@ -152,7 +152,7 @@ public class NhtsaOfflineVINDecoder {
         if (!validateVIN(vin)) {
             info.valid = false;
             info.errorMessage = "Invalid VIN format";
-            Log.w(TAG, "✗ Invalid VIN format: " + vin);
+            Log.w(TAG, "✗ Invalid VIN format: " + VinMask.mask(vin));
             return info;
         }
 
@@ -195,7 +195,7 @@ public class NhtsaOfflineVINDecoder {
             }
 
             } catch (Exception e) {
-                Log.e(TAG, "Error decoding VIN: " + vin, e);
+                Log.e(TAG, "Error decoding VIN: " + VinMask.mask(vin), e);
                 info.valid = false;
                 info.errorMessage = "Decode error: " + e.getMessage();
             }

@@ -1,5 +1,6 @@
 package com.obddroid.ecu;
 
+import com.obddroid.utils.VinMask;
 import android.content.Context;
 import android.util.Log;
 
@@ -161,7 +162,7 @@ public class EcuScanHistoryManager {
                         Log.w(TAG, "Failed to delete scan file: " + file.getName());
                     }
                 }
-                Log.i(TAG, "Cleared " + files.length + " scans for VIN: " + vin);
+                Log.i(TAG, "Cleared " + files.length + " scans for VIN: " + VinMask.mask(vin));
             }
 
             return allDeleted;

@@ -1,5 +1,6 @@
 package com.obddroid.ui.components;
 
+import com.obddroid.utils.VinMask;
 import android.content.Context;
 import android.graphics.Color;
 import android.util.AttributeSet;
@@ -308,7 +309,7 @@ public class VehicleInfoFooter extends LinearLayout implements PvChangeListener
                     String currentVin = vm.getCurrentVIN();
                     // Only set VIN if not already set (prevents duplicate calls)
                     if (currentVin == null || !currentVin.equals(vin)) {
-                        Log.i(TAG, "VIN DETECTED in VehicleInfoFooter (backup path): " + vin);
+                        Log.i(TAG, "VIN DETECTED in VehicleInfoFooter (backup path): " + VinMask.mask(vin));
                         vm.setVIN(vin);
                     }
                 }

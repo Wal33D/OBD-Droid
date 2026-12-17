@@ -66,17 +66,8 @@
             android:key="remote_telemetry_port"
             android:title="@string/remote_telemetry_port_title"
             android:summary="@string/remote_telemetry_port_summary"
-            android:defaultValue="1883"
+            android:defaultValue="8883"
             android:inputType="number"
-            app:useSimpleSummaryProvider="true"
-            android:layout="@layout/preference_indented" />
-
-        <ListPreference
-            android:key="remote_telemetry_protocol"
-            android:title="@string/remote_telemetry_protocol_title"
-            android:entries="@array/remote_telemetry_protocol_options"
-            android:entryValues="@array/remote_telemetry_protocol_values"
-            android:defaultValue="tcp"
             app:useSimpleSummaryProvider="true"
             android:layout="@layout/preference_indented" />
 

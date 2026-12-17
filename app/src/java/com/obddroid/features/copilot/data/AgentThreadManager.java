@@ -1,5 +1,6 @@
 package com.obddroid.features.copilot.data;
 
+import com.obddroid.utils.VinMask;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.util.Log;
@@ -63,7 +64,7 @@ public class AgentThreadManager {
             try {
                 // Verify thread still exists on server
                 apiClient.retrieveThread(existingThreadId);
-                Log.i(TAG, "Resuming existing thread " + existingThreadId + " for VIN " + vin);
+                Log.i(TAG, "Resuming existing thread " + existingThreadId + " for VIN " + VinMask.mask(vin));
                 return existingThreadId;
             } catch (Exception e) {
                 Log.w(TAG, "Existing thread " + existingThreadId + " not found, creating new", e);
@@ -75,7 +76,7 @@ public class AgentThreadManager {
         AgentApiClient.Thread thread = apiClient.createThread(metadata);
         saveThreadMapping(vin, thread.id, metadata);
 
-        Log.i(TAG, "Created new thread " + thread.id + " for VIN " + vin);
+        Log.i(TAG, "Created new thread " + thread.id + " for VIN " + VinMask.mask(vin));
         return thread.id;
     }
 
@@ -95,7 +96,7 @@ public class AgentThreadManager {
             try {
                 return new JSONObject(metadataJson);
             } catch (JSONException e) {
-                Log.w(TAG, "Failed to parse metadata for VIN " + vin, e);
+                Log.w(TAG, "Failed to parse metadata for VIN " + VinMask.mask(vin), e);
             }
         }
         return null;
@@ -116,7 +117,7 @@ public class AgentThreadManager {
             editor.remove(KEY_METADATA_PREFIX + vin);
             editor.apply();
 
-            Log.i(TAG, "Deleted thread " + threadId + " for VIN " + vin);
+            Log.i(TAG, "Deleted thread " + threadId + " for VIN " + VinMask.mask(vin));
         }
     }
 
@@ -151,7 +152,7 @@ public class AgentThreadManager {
             try {
                 deleteThread(vin);
             } catch (Exception e) {
-                Log.e(TAG, "Failed to delete thread for VIN " + vin, e);
+                Log.e(TAG, "Failed to delete thread for VIN " + VinMask.mask(vin), e);
                 // Continue deleting others
             }
         }

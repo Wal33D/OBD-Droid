@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Strings of the settings screen (obd-7ba.15, docs/ui-spec.md 3.2). Written for this screen. -->
+<resources>
+    <string name="appset_title">Settings</string>
+
+    <!-- Sections -->
+    <string name="appset_section_general">General</string>
+    <string name="appset_section_connection">Connection</string>
+    <string name="appset_section_remote">Remote telemetry</string>
+    <string name="appset_section_csv">CSV export</string>
+    <string name="appset_section_copilot">CoPilot</string>
+    <string name="appset_section_adapter">Adapter</string>
+    <string name="appset_section_adapter_note">Changes here apply from the next connection.</string>
+    <string name="appset_section_ai">AI analysis</string>
+    <string name="appset_section_debugging">Debugging</string>
+
+    <!-- Shared summaries -->
+    <string name="appset_not_set">Not set</string>
+    <string name="appset_none">None</string>
+    <string name="appset_secret_set">Saved securely. Tap to change or remove.</string>
+    <string name="appset_secret_not_set">Not set. Tap to enter.</string>
+    <string name="appset_secret_dialog_message">Leave the field empty and confirm to remove it.</string>
+    <string name="appset_secret_saved">Saved securely</string>
+    <string name="appset_secret_removed">Removed</string>
+    <string name="appset_number_rejected">Enter a whole number from %1$d to %2$d.</string>
+    <string name="appset_described_value">%1$s\n%2$s</string>
+    <string name="appset_values_all">All values</string>
+    <string name="appset_values_some">%1$d of %2$d values</string>
+    <string name="appset_lines">%1$d commands: %2$s</string>
+
+    <!-- General -->
+    <string name="appset_measure_system">Units</string>
+    <string name="appset_measure_metric">Metric (km/h, °C, kPa, km)</string>
+    <string name="appset_measure_imperial">Imperial (mph, °F, psi, miles)</string>
+    <string name="appset_immersive">Full-screen mode</string>
+    <string name="appset_immersive_descr">Hide the status and navigation bars. Swipe from an edge to see them for a moment.</string>
+
+    <!-- Connection -->
+    <string name="appset_auto_reconnect">Reconnect at start</string>
+    <string name="appset_auto_reconnect_descr">Connect to the last adapter used when the app opens.</string>
+
+    <!-- Remote telemetry -->
+    <string name="appset_remote_host">Server</string>
+    <string name="appset_remote_port">Port</string>
+    <string name="appset_remote_port_descr">The connection always uses TLS.</string>
+    <string name="appset_remote_prefix">Topic prefix</string>
+    <string name="appset_remote_username">User name</string>
+    <string name="appset_remote_password">Password</string>
+    <string name="appset_remote_status">Last attempt</string>
+    <string name="appset_remote_status_never">No attempts yet</string>
+    <string name="appset_remote_status_line">%1$s, %2$s</string>
+    <string name="appset_remote_status_line_message">%1$s, %2$s: %3$s</string>
+    <string name="appset_remote_status_idle">Waiting</string>
+    <string name="appset_remote_status_success">Sent</string>
+    <string name="appset_remote_status_failure">Failed</string>
+    <string name="appset_remote_status_stopped">Stopped</string>
+    <string name="appset_remote_client_id">Client ID</string>
+    <string name="appset_remote_qos">Delivery guarantee</string>
+    <string name="appset_remote_qos_0">At most once (QoS 0)</string>
+    <string name="appset_remote_qos_1">At least once (QoS 1)</string>
+    <string name="appset_remote_qos_2">Exactly once (QoS 2)</string>
+    <string name="appset_remote_period">Send every</string>
+    <string name="appset_seconds_5">5 seconds</string>
+    <string name="appset_seconds_10">10 seconds</string>
+    <string name="appset_seconds_30">30 seconds</string>
+    <string name="appset_seconds_60">1 minute</string>
+    <string name="appset_remote_retain">Keep last message on the server</string>
+    <string name="appset_remote_retain_descr">Ask the server to retain each value for new subscribers.</string>
+    <string name="appset_remote_items">Values to send</string>
+
+    <!-- CSV export -->
+    <string name="appset_csv_field_separator">Between fields</string>
+    <string name="appset_csv_tab">Tab</string>
+    <string name="appset_csv_comma">Comma</string>
+    <string name="appset_csv_semicolon">Semicolon</string>
+    <string name="appset_csv_line_separator">Line ending</string>
+    <string name="appset_csv_cr">CR (classic Mac)</string>
+    <string name="appset_csv_lf">LF (Linux, macOS)</string>
+    <string name="appset_csv_crlf">CR LF (Windows)</string>
+    <string name="appset_csv_quote">Put text in quotes</string>
+    <string name="appset_csv_quote_descr">Wrap text fields in double quotes.</string>
+    <string name="appset_csv_share">Offer to share</string>
+    <string name="appset_csv_share_descr">Open the share sheet when an export finishes.</string>
+
+    <!-- CoPilot -->
+    <string name="appset_copilot_enabled">CoPilot</string>
+    <string name="appset_copilot_enabled_descr">Voice and chat help with your car\'s data.</string>
+    <string name="appset_copilot_wake_word">Wake word</string>
+    <string name="appset_copilot_wake_word_descr">Listen for the wake word before starting voice mode.</string>
+    <string name="appset_copilot_history">Conversations</string>
+    <string name="appset_copilot_history_descr">See and continue earlier conversations.</string>
+    <string name="appset_copilot_delete_all">Delete all conversations</string>
+    <string name="appset_copilot_delete_all_descr">Removes them from this phone and from OpenAI.</string>
+    <string name="appset_copilot_delete_confirm_title">Delete all conversations?</string>
+    <string name="appset_copilot_delete_confirm_message">Every CoPilot conversation is deleted. This cannot be undone.</string>
+    <string name="appset_copilot_delete_confirm_yes">Delete</string>
+    <string name="appset_copilot_deleted">Conversations deleted</string>
+    <string name="appset_copilot_tts">Read replies aloud</string>
+    <string name="appset_copilot_tts_descr">Speak CoPilot\'s answers.</string>
+    <string name="appset_copilot_voice">Voice</string>
+    <string name="appset_copilot_auto_play">Read new replies at once</string>
+    <string name="appset_copilot_auto_play_descr">Start speaking as soon as a reply arrives.</string>
+
+    <!-- Adapter -->
+    <string name="appset_data_items">Values to read</string>
+    <string name="appset_data_items_descr">Shown in Live Data and polled from the car.</string>
+    <string name="appset_custom_init">Extra start-up commands</string>
+    <string name="appset_custom_init_descr">One adapter command per line, sent after the standard set-up.</string>
+    <string name="appset_adaptive_timing">Reply timing</string>
+    <string name="appset_timing_off">Fixed</string>
+    <string name="appset_timing_adapter">Adapter adjusts (mode 1)</string>
+    <string name="appset_timing_adapter_aggressive">Adapter adjusts quickly (mode 2)</string>
+    <string name="appset_timing_app">App adjusts</string>
+    <string name="appset_reset_on_errors">Restart the adapter after errors</string>
+    <string name="appset_reset_on_errors_descr">Set the adapter up again when it keeps failing.</string>
+    <string name="appset_data_disable_max">Failures before a value is paused</string>
+    <string name="appset_cmd_disable">Commands never to send</string>
+
+    <!-- AI -->
+    <string name="appset_ai_auto">Analyse scans automatically</string>
+    <string name="appset_ai_auto_descr">Send each finished scan for an AI explanation.</string>
+    <string name="appset_ai_key">OpenAI API key</string>
+    <string name="appset_ai_model">Model</string>
+    <string name="appset_ai_attach">Attach scan reports to CoPilot</string>
+    <string name="appset_ai_attach_descr">Give CoPilot the latest scan report as context.</string>
+    <string name="appset_ai_key_help">Getting an API key</string>
+    <string name="appset_ai_key_help_descr">Opens OpenAI\'s page for creating a key.</string>
+    <string name="appset_ai_key_help_url" translatable="false">https://platform.openai.com/api-keys</string>
+    <string name="appset_ai_privacy">Privacy</string>
+    <string name="appset_ai_privacy_descr">With your own key, scan data, including the VIN, goes straight from this phone to OpenAI. Nothing passes through OBD-Droid servers.</string>
+
+    <!-- Debugging -->
+    <string name="appset_logging_level">Log detail</string>
+    <string name="appset_log_off">Off</string>
+    <string name="appset_log_severe">Errors only</string>
+    <string name="appset_log_warning">Warnings</string>
+    <string name="appset_log_info">Information</string>
+    <string name="appset_log_config">Configuration</string>
+    <string name="appset_log_fine">Detailed</string>
+    <string name="appset_log_finer">More detailed</string>
+    <string name="appset_log_finest">Most detailed</string>
+    <string name="appset_log_all">Everything</string>
+</resources>

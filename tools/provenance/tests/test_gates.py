@@ -607,8 +607,8 @@ GAUGE_BOARD = textwrap.dedent(
 )
 
 
-class VocabularyGateTest(GateTestCase):
-    """Mayor's ruling on obd-7ba.14: XML layout idioms and API vocabulary (obd-1oo)."""
+class VocabularyFixture(GateTestCase):
+    """A derived layout, values and panel on main; the feature branch starts from it."""
 
     def setUp(self):
         super().setUp()
@@ -634,6 +634,10 @@ class VocabularyGateTest(GateTestCase):
         write(self.repo, "app/src/java/own/GaugeBoard.java", GAUGE_BOARD)
         commit(self.repo, "derived layout and panel")
         run_git(self.repo, "checkout", "-q", "-B", "feature", "main")
+
+
+class VocabularyGateTest(VocabularyFixture):
+    """Mayor's ruling on obd-7ba.14: XML layout idioms and API vocabulary (obd-1oo)."""
 
     def overlap(self, *extra):
         return call(overlap_check.main, "--repo", self.repo, "--base", "main", "--no-upstream", *extra)
@@ -868,6 +872,62 @@ class VocabularyUnitTest(unittest.TestCase):
 
 
 # ----------------------------------------------------------------------- blame
+
+
+class BlameXmlIdiomTest(VocabularyFixture):
+    """Mayor's ruling on obd-i33: blame skips the XML layout idioms overlap skips."""
+
+    def blame(self, *extra):
+        return call(blame_check.main, "--repo", self.repo, "--base", "main", "--no-upstream", *extra)
+
+    # Built line by line from OLD_LAYOUT, keeping only its generic attribute lines.
+    IDIOM_LAYOUT = textwrap.dedent(
+        """\
+        <?xml version="1.0" encoding="utf-8"?>
+        <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+            <TextView
+                android:id="@+id/home_banner"
+                android:layout_width="wrap_content"
+                android:textColor="@color/text_primary_dark"
+                android:text="@string/quux_gizmo_label" />
+        </LinearLayout>
+        """
+    )
+
+    def test_idiom_only_layout_passes(self):
+        write(self.repo, "app/src/main/res/layout/home_screen.xml", self.IDIOM_LAYOUT)
+        commit(self.repo, "home layout")
+        code, out = self.blame("--count-idioms", "--show")
+        self.assertEqual(code, pc.EXIT_FAIL, out)  # the lines do trace to the derived layout
+        self.assertIn("derived path app/src/main/res/layout/old_screen.xml", out)
+        code, out = self.blame()
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("res XML line(s) are layout idioms; not counted", out)
+
+    def test_layout_copied_with_derived_only_ids_fails(self):
+        # Attribute by attribute from the derived layout, its derived-only ids, dimen
+        # and custom view included.
+        write(self.repo, "app/src/main/res/layout/home_screen.xml", OLD_LAYOUT)
+        commit(self.repo, "copied layout")
+        code, out = self.blame("--show")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("FAIL app/src/main/res/layout/home_screen.xml: 5 line(s)", out)
+        for kept in ("@+id/quux_gizmo_banner", "@dimen/old_gizmo_margin", "oldui.SpindleView",
+                     "@+id/spindle_dial", "synthetic derived layout"):
+            self.assertIn(kept, out)
+        self.assertNotIn('"match_parent"', out)
+        self.assertNotIn("@color/text_primary_dark", out)
+
+    def test_idioms_count_without_the_base(self):
+        write(self.repo, "app/src/main/res/layout/home_screen.xml", self.IDIOM_LAYOUT)
+        commit(self.repo, "home layout")
+        code, out = call(blame_check.main, "--repo", self.repo, "--base", "nosuchbranch", "--no-upstream")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("base nosuchbranch not found, so XML layout idioms count", out)
+
 
 
 class BlameGateTest(GateTestCase):

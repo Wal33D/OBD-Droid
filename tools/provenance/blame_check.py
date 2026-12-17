@@ -19,6 +19,14 @@ gate drops (provenance_common.normalise_line), except that a comment is still co
 blame traces a copied comment as surely as copied code. ``--all-lines`` counts every
 line.
 
+In res XML, layout idioms are not counted either (obd-i33, the overlap gate's obd-1oo
+rule): ``-C -C`` gives a generic attribute line to whichever older layout held it first.
+provenance_common.is_xml_idiom decides, with the vocabulary the overlap gate builds at
+merge-base(rev, --base) (overlap_check.build_vocabulary), AndrOBD's declarations
+included when the upstream mirror is cached. Lines naming ids, strings, layouts or
+views that only derived files declare still count. Without --base in the history the
+vocabulary cannot be built and XML idioms count. ``--count-idioms`` counts them.
+
 Blame needs history. In a shallow clone every line older than the shallow boundary is
 blamed on the boundary commit, so the gate cannot tell where it came from: such lines
 are reported as unverifiable and the gate exits 2. Run ``git fetch --unshallow`` first.
@@ -35,6 +43,7 @@ from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import overlap_check  # noqa: E402
 import path_check  # noqa: E402
 import provenance_common as pc  # noqa: E402
 
@@ -98,6 +107,37 @@ def counts(text: str, allow: Set[str]) -> bool:
     return norm is not None and not pc.is_boilerplate(norm, allow)
 
 
+def xml_vocabulary(
+    repo: str, rev_sha: str, args: argparse.Namespace
+) -> Tuple[Optional[pc.Vocabulary], str]:
+    """The overlap gate's vocabulary at merge-base(rev, --base), and a note for the report.
+
+    Returns (None, reason) when --base is not in this history: XML idioms then count.
+    AndrOBD's declarations come from the upstream mirror if it is cached (never fetched
+    here); without it a custom view only AndrOBD declares passes as vocabulary.
+    """
+    if pc.resolve_commit(repo, args.base) is None:
+        return None, "base %s not found, so XML layout idioms count" % args.base
+    base_sha = pc.merge_base(repo, rev_sha, args.base)
+    declared: Set[str] = set()
+    note = "XML vocabulary at merge base %s" % base_sha[:10]
+    cache = overlap_check.cache_path(args.cache)
+    if args.no_upstream:
+        note += ", AndrOBD names not loaded (--no-upstream)"
+    elif not os.path.isdir(cache) or pc.is_inside(cache, repo):
+        note += ", AndrOBD names not loaded (no upstream mirror at %s)" % cache
+    else:
+        try:
+            resolved = overlap_check.ensure_upstream(
+                cache, overlap_check.UPSTREAM_URL, list(overlap_check.UPSTREAM_REFS), False, True
+            )
+        except pc.GateError as exc:
+            note += ", AndrOBD names not loaded (%s)" % exc
+        else:
+            overlap_check.upstream_reference({}, cache, resolved, None, declared)
+    return overlap_check.build_vocabulary(repo, base_sha, rev_sha, declared), note
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--repo", default=".", help="repository to check (default: current directory)")
@@ -108,6 +148,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--roots", help="file listing the new-package roots (default tools/provenance/new-packages.txt at --rev)")
     ap.add_argument("--allowlist", default=pc.ALLOWLIST_FILE, help="boilerplate allowlist file")
     ap.add_argument("--all-lines", action="store_true", help="also count blank, import, package, brace-only, short, allowlisted and idiom lines")
+    ap.add_argument("--count-idioms", action="store_true", help="also count res XML layout idioms (obd-i33)")
+    ap.add_argument("--cache", help="AndrOBD mirror for the XML vocabulary (default as overlap_check.py; read only if present)")
+    ap.add_argument("--no-upstream", action="store_true", help="build the XML vocabulary without AndrOBD's declarations")
     path_check.add_extra_arguments(ap)
     args = ap.parse_args(argv)
 
@@ -132,14 +175,24 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             extra = [p for p in path_check.extra_files(repo, base_sha, rev_sha, args) if pc.is_text_path(p)]
         files = sorted(set(p for _, p in pc.files_under(repo, rev_sha, roots)) | set(extra))
         allow = pc.load_allowlist(args.allowlist)
+        vocab: Optional[pc.Vocabulary] = None
+        vocab_note = ""
+        if not (args.all_lines or args.count_idioms) and any(pc.is_res_xml(p) for p in files):
+            vocab, vocab_note = xml_vocabulary(repo, rev_sha, args)
 
         bad: Dict[str, List[Tuple[int, Dict[str, object], str]]] = {}
         unverifiable: Dict[str, int] = {}
         skipped = 0
+        skipped_xml = 0
         for path in files:
+            xml = vocab is not None and pc.is_res_xml(path)
             for lineno, rec in enumerate(blame_file(repo, rev_sha, path), 1):
-                if not args.all_lines and not counts(str(rec.get("text", "")), allow):
+                text = str(rec.get("text", ""))
+                if not args.all_lines and not counts(text, allow):
                     skipped += 1
+                    continue
+                if xml and pc.is_xml_idiom(str(pc.normalise_line(text)), vocab, path):
+                    skipped_xml += 1
                     continue
                 commit = str(rec["commit"])
                 origin = str(rec.get("filename", path))
@@ -161,6 +214,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "entries, %d earlier names; %d blank, import, boilerplate or idiom line(s) not counted"
         % (len(files), len(extra), len(entries), len(former), skipped)
     )
+    if vocab_note:
+        print("blame: %s" % vocab_note)
+    if skipped_xml:
+        print(
+            "blame: %d res XML line(s) are layout idioms; not counted (--count-idioms counts them)"
+            % skipped_xml
+        )
     for path in sorted(bad):
         print("FAIL %s: %d line(s) trace to derived code" % (path, len(bad[path])))
         if args.show:

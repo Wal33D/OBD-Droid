@@ -194,6 +194,15 @@ python3 tools/provenance/blame_check.py   --base origin/main --integrator
   `boilerplate-allowlist.txt`. Unlike the overlap gate it still counts comments: a copied
   comment is copied text. `--all-lines` counts every line; `--allowlist` names another
   allowlist file.
+- **XML layout idioms in blame** (obd-i33, mayor's ruling). `-C -C` also gives a generic
+  attribute line (`android:layout_width="match_parent"`) to whichever older layout held
+  it first, so the blame gate skips the res XML lines the overlap gate's XML idiom rule
+  accepts (above), with the same vocabulary, read at merge-base(rev, `--base`). Lines
+  naming ids, strings, layouts, dimens or views that only derived files declare still
+  count. AndrOBD's declarations join the vocabulary when the upstream mirror is cached
+  (blame never fetches it; `--cache` names it, `--no-upstream` leaves it out). If
+  `--base` is not in the history the vocabulary cannot be built and XML idioms count.
+  `--count-idioms` (or `--all-lines`) counts them.
 - **Shallow clones.** Blame cannot see past a shallow boundary. Lines blamed on it are
   reported as `UNVERIFIED` and the gate exits 2.
 

@@ -4224,17 +4224,6 @@
 
     <issue
         id="NewerVersionAvailable"
-        message="A newer version of com.fazecast:jSerialComm than 2.10.4 is available: 2.11.4"
-        errorLine1="    implementation &apos;com.fazecast:jSerialComm:2.10.4&apos;"
-        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="build.gradle"
-            line="85"
-            column="20"/>
-    </issue>
-
-    <issue
-        id="NewerVersionAvailable"
         message="A newer version of com.hivemq:hivemq-mqtt-client than 1.3.0 is available: 1.4.2"
         errorLine1="    implementation &apos;com.hivemq:hivemq-mqtt-client:1.3.0&apos;"
         errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">

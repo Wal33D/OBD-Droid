@@ -63,9 +63,6 @@
 # ---------------------------------------------------------------------------
 # Libraries
 # ---------------------------------------------------------------------------
-# jSerialComm: the native library calls back into Java fields and methods by name.
--keep class com.fazecast.jSerialComm.** { *; }
--dontwarn com.fazecast.jSerialComm.**
 
 # usb-serial-for-android: drivers are found per device class.
 -keep class com.hoho.android.usbserial.driver.** { *; }

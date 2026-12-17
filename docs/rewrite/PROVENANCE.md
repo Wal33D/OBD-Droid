@@ -177,6 +177,9 @@ name and content) to the AndrOBD path in `f104466`. `…` abbreviates
 | `app/src/main/res/drawable/ic_speedometer.xml`, `ic_headup.xml`, `ic_filter.xml`, `ic_chart.xml` | same names | identical vector path data; AndrOBD may itself have taken these from an icon set; not checked | certain (copy); upstream source **uncertain** |
 | `app/src/AndroidManifest.xml` | `androbd/src/main/AndroidManifest.xml` | 28%; activity and service declarations for the derived classes | probable |
 
+The six `volkswagen_auto_group/` rows above are files deleted on 2026-12-17 (obd-52k): nothing
+loaded them, but they shipped in the APK. The rows stay as the record of where they came from.
+
 Not derived: the `app/src/resources/custom/*` and `app/src/main/assets/resources/custom/*`
 GPS and motion CSVs (added `a2e8f18`, 2025-10-27, OBD-Droid's own format), the vPIC
 database under `assets/databases` (NHTSA), the Lottie JSON in `res/raw`, and all other

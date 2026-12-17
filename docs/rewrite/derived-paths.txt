@@ -67,8 +67,8 @@ app/src/test/java/com/obddroid/legacybridge/
 app/src/resources/standard/pids.csv
 app/src/resources/standard/conversions.csv
 app/src/resources/standard/messages.csv
-# Loaded by nothing; also third-party data inside AndrOBD. Deleted in P0 (cleanup bead)
-app/src/resources/volkswagen_auto_group/
+# Deleted by obd-52k, 2026-12-17 (nothing used them): app/src/resources/volkswagen_auto_group/,
+# res/layout/device_list.xml, res/values/refs.xml.
 
 # --- Resources: do not copy from (UI track, P6) ---------------------------------------
 # Shared files that every worker edits (strings.xml, colors.xml, dimens.xml, styles.xml,
@@ -79,7 +79,6 @@ app/src/main/res/layout/pid_customization.xml
 app/src/main/res/layout/device_name.xml
 app/src/main/res/layout/usb_list.xml
 app/src/main/res/layout/head_up.xml
-app/src/main/res/layout/device_list.xml
 app/src/main/res/layout/dashboard.xml
 app/src/main/res/layout/obd_item.xml
 app/src/main/res/layout/obd_list.xml
@@ -89,7 +88,6 @@ app/src/main/res/menu/context_graph.xml
 app/src/main/res/menu/obd_services.xml
 app/src/main/res/menu/main.xml
 app/src/main/res/menu/chart.xml
-app/src/main/res/values/refs.xml
 app/src/main/res/xml/device_filter.xml
 app/src/main/res/xml/settings.xml
 app/src/main/res/xml/provider_paths.xml

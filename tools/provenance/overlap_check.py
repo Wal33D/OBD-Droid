@@ -15,6 +15,15 @@ new-package roots, declared in no derived file, never named by AndrOBD) are left
 the derived reference: they were written against the new code, such as legacybridge
 glue or a derived activity's switch on a new enum (obd-pcy). --count-new-api keeps them.
 
+Mayor's ruling on obd-7ba.14 (obd-1oo). In res/**/*.xml, closing tags, opening tags with
+no attributes and attribute lines whose values are literals or references to resources
+not declared only in derived files are layout idioms (--count-idioms counts them). In
+Java and Kotlin, a line that matches only derived files (not AndrOBD) is not counted when
+every name on it is API vocabulary: declared by a non-derived file at the merge base
+other than the file itself, or declared by no derived and no AndrOBD file (an SDK name).
+Prose string literals and lines with no name keep counting. --count-vocabulary counts
+them.
+
 With --changed-only the gate checks only the lines the branch added since the merge
 base, in the files it changed: lines that were already in a file were gated when they
 landed. A file added by the branch, or moved into the new packages from elsewhere, is
@@ -96,9 +105,16 @@ def add_reference(ref: Reference, label: str, path: str, text: str) -> None:
 
 
 def upstream_reference(
-    ref: Reference, cache: str, resolved: Dict[str, str], names: Optional[Set[str]] = None
+    ref: Reference,
+    cache: str,
+    resolved: Dict[str, str],
+    names: Optional[Set[str]] = None,
+    declared: Optional[Set[str]] = None,
 ) -> int:
-    """Add the upstream lines to ``ref``; collect every identifier upstream names in ``names``."""
+    """Add the upstream lines to ``ref``; collect every identifier upstream names in ``names``.
+
+    ``declared`` collects every name upstream declares, locals included (obd-1oo).
+    """
     count = 0
     for name, sha in resolved.items():
         entries = [(b, p) for b, p in pc.ls_tree(cache, sha) if pc.is_text_path(p)]
@@ -109,6 +125,8 @@ def upstream_reference(
                 add_reference(ref, "upstream@%s" % name, path, text)
                 if names is not None:
                     names.update(pc.identifiers(text))
+                if declared is not None:
+                    declared |= pc.declared_identifiers(text, path, locals_too=True, skip_overrides=True)
                 count += 1
     return count
 
@@ -149,6 +167,45 @@ def new_api_names(
     for path, text in derived:
         declared -= pc.declared_identifiers(text, path)
     return declared - upstream_names
+
+
+def renames(repo: str, base_sha: str, rev_sha: str) -> Dict[str, str]:
+    """New path -> old path for every file renamed between base and rev."""
+    out = pc.git(repo, "diff", "--name-status", "-z", "-M", "--diff-filter=R", base_sha, rev_sha)
+    fields = out.split("\0")
+    result = {}
+    i = 0
+    while i + 2 < len(fields) and fields[i]:
+        result[fields[i + 2]] = fields[i + 1]
+        i += 3
+    return result
+
+
+def build_vocabulary(
+    repo: str, base_sha: str, rev_sha: str, upstream_declared: Set[str]
+) -> pc.Vocabulary:
+    """Declarations at the merge base, split into derived and non-derived files (obd-1oo)."""
+    derived = pc.derived_paths_at(repo, base_sha)
+    entries = pc.ls_tree(repo, base_sha)
+    wanted = [
+        (b, p) for b, p in entries
+        if pc.extension(p) in pc.DECLARING_EXTENSIONS or pc.is_res_xml(p)
+    ]
+    blobs = pc.read_blobs(repo, [b for b, _ in wanted])
+    vocab = pc.Vocabulary()
+    vocab.aliases = renames(repo, base_sha, rev_sha)
+    vocab.derived_names |= upstream_declared
+    for blob_sha, path in entries:
+        text = None
+        if blob_sha in blobs:
+            text = pc.decode(blobs[blob_sha])
+        elif not pc.declared_resources(None, path):
+            continue
+        if pc.matches_any(path, derived):
+            vocab.add_derived(text, path)
+        else:
+            vocab.add_non_derived(text, path)
+    return vocab
 
 
 def derived_reference(
@@ -218,11 +275,22 @@ def check_files(
     min_lines: int,
     only: Optional[Dict[str, Optional[Set[int]]]] = None,
     idioms: bool = True,
+    vocab: Optional[pc.Vocabulary] = None,
+    upstream: Optional[Set[str]] = None,
+    vocabulary: bool = True,
+    skipped: Optional[Dict[str, int]] = None,
 ) -> List[Tuple[str, List[str], bool]]:
     """Return (path, matching lines, failed) for every file with at least one match.
 
-    ``only`` limits a file to the given line numbers (None: the whole file).
+    ``only`` limits a file to the given line numbers (None: the whole file). With
+    ``vocab``, res XML layout idioms (when ``idioms``) and, in Java and Kotlin, lines
+    that match only the derived files and name only API vocabulary (when
+    ``vocabulary``; ``upstream`` holds the upstream lines) are not counted (obd-1oo).
+    ``skipped`` collects how many lines each rule left out.
     """
+    upstream = upstream or set()
+    if skipped is None:
+        skipped = {}
     blobs = pc.read_blobs(repo, [b for b, _ in files])
     results = []
     for blob_sha, path in sorted(files, key=lambda e: e[1]):
@@ -238,8 +306,21 @@ def check_files(
             if line in seen:
                 continue
             seen.add(line)
-            if line in ref and not pc.is_boilerplate(line, allow, idioms):
-                hits.append(line)
+            if line not in ref or pc.is_boilerplate(line, allow, idioms):
+                continue
+            if vocab is not None:
+                if idioms and pc.is_res_xml(path) and pc.is_xml_idiom(line, vocab, path):
+                    skipped["xml"] = skipped.get("xml", 0) + 1
+                    continue
+                if (
+                    vocabulary
+                    and pc.extension(path) in pc.DECLARING_EXTENSIONS
+                    and line not in upstream
+                    and pc.is_api_vocabulary(line, vocab, path)
+                ):
+                    skipped["api"] = skipped.get("api", 0) + 1
+                    continue
+            hits.append(line)
         if hits:
             results.append((path, hits, len(hits) >= min_lines))
     return results
@@ -261,6 +342,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--min-lines", type=int, default=3, help="matching lines that fail a file (default 3)")
     ap.add_argument("--allowlist", default=pc.ALLOWLIST_FILE, help="boilerplate allowlist file")
     ap.add_argument("--count-idioms", action="store_true", help="also count one-line idioms (this.x = x;, catch clauses, ...)")
+    ap.add_argument("--count-vocabulary", action="store_true", help="count derived-only matches that name only API vocabulary (obd-1oo)")
     ap.add_argument("--count-new-api", action="store_true", help="keep derived lines that name identifiers only the new packages declare")
     ap.add_argument("--roots", help="file listing the new-package roots (default tools/provenance/new-packages.txt at --rev)")
     path_check.add_extra_arguments(ap)
@@ -287,6 +369,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
         upstream: Reference = {}
         upstream_names: Set[str] = set()
+        upstream_declared: Set[str] = set()
         n_upstream = 0
         if not args.no_upstream:
             cache = cache_path(args.cache)
@@ -297,7 +380,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 )
             refs = args.upstream_ref or list(UPSTREAM_REFS)
             resolved = ensure_upstream(cache, args.upstream_url, refs, args.refresh, args.offline)
-            n_upstream = upstream_reference(upstream, cache, resolved, upstream_names)
+            n_upstream = upstream_reference(upstream, cache, resolved, upstream_names, upstream_declared)
 
         derived = derived_texts(repo, base_sha)
         n_derived = len(derived)
@@ -310,9 +393,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         for line, origin in upstream.items():
             ref.setdefault(line, origin)
 
+        vocab = build_vocabulary(repo, base_sha, rev_sha, upstream_declared)
         allow = pc.load_allowlist(args.allowlist)
+        skipped: Dict[str, int] = {}
         results = check_files(
-            repo, rev_sha, files, ref, allow, args.min_lines, only, not args.count_idioms
+            repo, rev_sha, files, ref, allow, args.min_lines, only, not args.count_idioms,
+            vocab, set(upstream), not args.count_vocabulary, skipped,
         )
     except pc.GateError as exc:
         pc.eprint("overlap: ERROR: %s" % exc)
@@ -329,6 +415,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "overlap: %d derived line(s) name identifiers only the new packages declare; "
             "not counted (--count-new-api counts them)" % n_new_api
         )
+    if skipped.get("xml"):
+        print(
+            "overlap: %d matching res XML line(s) are layout idioms; not counted "
+            "(--count-idioms counts them)" % skipped["xml"]
+        )
+    if skipped.get("api"):
+        print(
+            "overlap: %d line(s) matching only derived files name only API vocabulary; "
+            "not counted (--count-vocabulary counts them)" % skipped["api"]
+        )
     failed = 0
     for path, hits, bad in results:
         verdict = "FAIL" if bad else "ok  "
@@ -337,7 +433,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if args.show:
             for line in hits:
                 label, src = ref[line]
-                print("        %s  [%s %s]" % (line, label, src))
+                also = ""
+                if label.startswith("derived") and line in upstream:
+                    also = " (also %s %s)" % upstream[line]
+                print("        %s  [%s %s]%s" % (line, label, src, also))
     if failed:
         print("overlap: FAIL (%d file(s) with %d or more matching lines)" % (failed, args.min_lines))
         return pc.EXIT_FAIL

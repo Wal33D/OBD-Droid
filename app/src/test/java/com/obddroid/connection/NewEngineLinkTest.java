@@ -18,6 +18,7 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -84,7 +85,11 @@ public class NewEngineLinkTest {
         });
         assertTrue(done.await(5, TimeUnit.SECONDS));
         assertTrue(codes.get().toString(), codes.get().isOk());
-        assertTrue(codes.get().value().isEmpty());
+        List<String> stored = new ArrayList<>();
+        for (Dtc d : codes.get().value()) {
+            stored.add(d.code());
+        }
+        assertTrue("stored: " + stored, stored.contains("P0301") && stored.contains("P0420"));
 
         link.stopDemo();
         assertFalse(link.isDemoRunning());

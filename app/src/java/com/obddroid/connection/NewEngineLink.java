@@ -30,6 +30,7 @@ import com.obddroid.link.decode.MonitorTest;
 import com.obddroid.link.decode.PidTable;
 import com.obddroid.link.decode.SupportedPids;
 import com.obddroid.link.decode.VehicleInfo;
+import com.obddroid.link.demo.DemoAdapter;
 import com.obddroid.link.value.ValueStore;
 
 import java.io.IOException;
@@ -200,7 +201,7 @@ public final class NewEngineLink extends AbstractObdLink {
             disconnect();
         }
         demo = true;
-        link.connect(DemoTransport::create, LinkOptions.defaults(), "demo");
+        link.connect(DemoAdapter::create, LinkOptions.defaults(), "demo");
     }
 
     @Override

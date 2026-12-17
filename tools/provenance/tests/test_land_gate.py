@@ -104,6 +104,45 @@ class LandGateTest(GateTestCase):
         self.assertIn("FIX-FIRST overlap (exit 1)", out)
         self.assertNotIn("land: PASS", out)
 
+    def main_with_an_echoed_match(self):
+        """obd-wja's case: main holds a clean file whose lines a derived file repeats later
+        (a legacybridge file calling the clean API), so overlap matches it but blame does not."""
+        echoed = (
+            "        int gaugeSweepMillis = clampSweep(requestedSweep, ceilingMillis);\n"
+            "        needleAnimator.retarget(gaugeSweepMillis, easingCurveIndex);\n"
+            "        dialFaceRenderer.invalidateTicks(gaugeSweepMillis / tickSpacing);\n"
+        )
+        write(
+            self.repo,
+            "app/src/java/com/obddroid/link/Sweep.java",
+            "class Sweep {\n    void sweep(int requestedSweep) {\n" + echoed + "    }\n}\n",
+        )
+        commit(self.repo, "clean sweep, landed earlier")
+        with open(os.path.join(self.repo, "app/src/java/legacy/Derived.java"), "a", encoding="utf-8") as fh:
+            fh.write("class Bridge {\n    void call(int requestedSweep) {\n" + echoed + "    }\n}\n")
+        commit(self.repo, "legacy bridge repeats the clean lines")
+        run_git(self.repo, "branch", "-f", "main")
+        write(self.repo, "app/src/java/com/obddroid/link/Clean.java", CLEAN_SRC)
+        commit(self.repo, "clean")
+
+    def test_match_already_on_main_is_not_the_mrs(self):
+        # obd-wja: a match already on main must not refuse an MR that does not add it.
+        self.main_with_an_echoed_match()
+        code, out = self.land("--role", "clean")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("overlap_check.py --base main --no-upstream --changed-only", out)
+        self.assertIn("overlap: PASS", out)
+        self.assertIn("land: PASS (path, overlap, blame)", out)
+
+    def test_whole_tree_still_sees_the_match_on_main(self):
+        self.main_with_an_echoed_match()
+        code, out = self.land("--role", "clean", "--whole-tree")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertNotIn("--changed-only", out)
+        self.assertIn("FAIL app/src/java/com/obddroid/link/Sweep.java", out)
+        self.assertIn("FIX-FIRST overlap (exit 1)", out)
+        self.assertNotIn("FIX-FIRST blame", out)
+
     def test_path_violation_is_fix_first(self):
         write(self.repo, "app/src/java/own/CallSite.java", "class CallSite { void rewired() {} }\n")
         commit(self.repo, "outside the new packages")
@@ -116,7 +155,7 @@ class LandGateTest(GateTestCase):
         commit(self.repo, "integrator adds a file")
         code, out = self.land("--title", "R5 wire it (integrator)")
         self.assertEqual(code, pc.EXIT_FAIL, out)
-        self.assertIn("overlap_check.py --base main --no-upstream --integrator", out)
+        self.assertIn("overlap_check.py --base main --no-upstream --changed-only --integrator", out)
         self.assertIn("FIX-FIRST overlap (exit 1)", out)
 
     def test_provenance_change_runs_the_unit_tests(self):

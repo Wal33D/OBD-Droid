@@ -13,7 +13,10 @@ with the target branch merged in or not). In order:
    three gates are skipped.
 3. Rewrite beads only: unshallow the checkout (blame needs the history), keep the
    AndrOBD mirror outside any worktree, then run path_check.py, overlap_check.py
-   --refresh and blame_check.py (with --integrator for an integrator bead).
+   --refresh --changed-only and blame_check.py (with --integrator for an integrator
+   bead). The overlap gate checks only the lines the branch added (obd-wja): a match
+   already on the target branch is not this MR's to fix. --whole-tree checks every file
+   in the new packages instead, for an audit (main itself may not pass it).
 
 Every check prints its own lines, then this script prints one summary. A check that exits
 1 (a finding) or 2 (no verdict: missing history, base or cache) is FIX-FIRST: the MR does
@@ -174,6 +177,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--cache", help="AndrOBD mirror (default: $%s or %s)" % (CACHE_ENV, DEFAULT_CACHE))
     ap.add_argument("--offline", action="store_true", help="overlap gate: use the cached mirror, never fetch")
     ap.add_argument("--no-upstream", action="store_true", help="overlap gate: compare with derived files only")
+    ap.add_argument(
+        "--whole-tree",
+        action="store_true",
+        help="overlap gate: check every new-package file, not only the lines the branch added (audit)",
+    )
     ap.add_argument("--no-unshallow", action="store_true", help="do not fetch the full history first")
     args = ap.parse_args(argv)
 
@@ -246,6 +254,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             overlap.append("--offline")
         else:
             overlap.append("--refresh")
+        if not args.whole_tree:
+            overlap.append("--changed-only")
         code, _ = run_check("overlap", overlap + integrator, repo, env)
         results.append(("overlap", code))
 

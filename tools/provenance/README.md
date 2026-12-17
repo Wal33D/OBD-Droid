@@ -47,8 +47,11 @@ python3 tools/provenance/land_gate.py --notify-mayor
 3. For a rewrite bead it unshallows the checkout (the rig worktrees are shallow, and
    blame exits 2 without the history), keeps `OBDDROID_ANDROBD_CACHE` outside the
    worktree (default `~/.cache/obddroid-provenance/AndrOBD.git`), and runs the path,
-   overlap (`--refresh`) and blame gates as below, with `--integrator` for an
-   integrator bead.
+   overlap (`--refresh --changed-only`) and blame gates as below, with `--integrator`
+   for an integrator bead. The overlap gate checks only the lines the branch added
+   (obd-wja): a match already on the target branch is not the MR's to fix, and main
+   itself need not pass a whole-tree run. `--whole-tree` drops `--changed-only` for an
+   audit; it has no place in the land gate.
 
 Any check that exits 1 or 2, and a bead it cannot identify, prints `FIX-FIRST <check>`
 and the script exits non-zero: the MR does not land. Path-gate `REVIEW` lines pass, are
@@ -68,7 +71,7 @@ git fetch origin main
 export OBDDROID_ANDROBD_CACHE=~/.cache/obddroid-provenance/AndrOBD.git   # outside any worktree
 
 python3 tools/provenance/path_check.py    --base origin/main --title "<bead title>"
-python3 tools/provenance/overlap_check.py --base origin/main --refresh
+python3 tools/provenance/overlap_check.py --base origin/main --refresh --changed-only
 python3 tools/provenance/blame_check.py
 ```
 
@@ -76,7 +79,7 @@ For an `(integrator)` bead, add `--integrator` to the overlap and blame runs. Th
 also check every file that the path gate prints as `ADDED` (see Roles below):
 
 ```bash
-python3 tools/provenance/overlap_check.py --base origin/main --refresh --integrator
+python3 tools/provenance/overlap_check.py --base origin/main --refresh --changed-only --integrator
 python3 tools/provenance/blame_check.py   --base origin/main --integrator
 ```
 
@@ -95,8 +98,9 @@ python3 tools/provenance/blame_check.py   --base origin/main --integrator
   `new-packages.txt`) passes the gate but is printed as `REVIEW`. The mayor signs these
   off, because a branch that adds a root to `new-packages.txt` widens what clean beads
   may write.
-- **Whole tree.** The overlap and blame gates check every file under the new-package
-  roots, not only the changed ones, so the same commands serve the close-out (R7).
+- **Whole tree.** Without `--changed-only`, the overlap gate checks every file under
+  the new-package roots, not only the changed ones, so the same command serves the
+  close-out (R7) and audits; the blame gate always checks the whole tree.
   `overlap_check.py --changed-only` limits a run to the lines the branch added since the
   merge base (`git diff -U0` hunks), in the files it changed: lines already in a file
   were gated when they landed (obd-bd2). A file the branch adds, or moves into the new

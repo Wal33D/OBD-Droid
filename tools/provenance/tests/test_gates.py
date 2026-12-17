@@ -355,6 +355,58 @@ class BlameGateTest(GateTestCase):
         code, out = self.blame("--show")
         self.assertIn("derived path app/src/java/legacy/Derived.java", out)
 
+    IMPORTS = (
+        "import java.io.BufferedReader;\nimport java.io.IOException;\n"
+        "import java.io.InputStreamReader;\nimport java.util.ArrayList;\n"
+        "import java.util.Collections;\nimport java.util.HashMap;\n"
+    )
+
+    def plant_imports(self, extra=""):
+        """A derived file holding an import block, then a clean file reusing it."""
+        write(
+            self.repo,
+            "app/src/java/oldui/Panel.java",
+            "package com.fr3ts0n.oldui;\n\n" + self.IMPORTS + "\n" + extra
+            + "public class Panel { int panelHeightPixels = 1920; }\n",
+        )
+        commit(self.repo, "derived panel")
+        write(
+            self.repo,
+            "app/src/java/com/obddroid/link/Fresh.java",
+            "package com.obddroid.link;\n\n" + self.IMPORTS + "\n" + extra + CLEAN_SRC.split("\n", 2)[2],
+        )
+        commit(self.repo, "fresh")
+
+    def test_import_and_blank_lines_do_not_count(self):
+        self.plant_imports()
+        code, out = self.blame("--all-lines", "--show")
+        self.assertEqual(code, pc.EXIT_FAIL, out)  # the plant does trace
+        self.assertIn("import java.util.HashMap;", out)
+        code, out = self.blame()
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("not counted", out)
+
+    def test_copied_comment_still_fails(self):
+        self.plant_imports(
+            "// The flange spindle table is rebuilt whenever the quux register moves,\n"
+            "// so callers must hold the widget lock while they read the ratio.\n"
+        )
+        code, out = self.blame("--show")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("flange spindle table", out)
+        self.assertNotIn("import java", out)
+
+    def test_allowlisted_lines_do_not_count(self):
+        allow = os.path.join(self.tmp, "allow.txt")
+        line = "        private static final long panelSerialMagicNumber = 0x5eedL;\n"
+        self.plant_imports(line)
+        code, out = self.blame("--show")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        with open(allow, "w", encoding="utf-8") as fh:
+            fh.write("# test\n" + line)
+        code, out = self.blame("--allowlist", allow)
+        self.assertEqual(code, pc.EXIT_PASS, out)
+
     def test_file_moved_out_of_derived_directory_fails(self):
         move(self.repo, "app/src/java/oldui/Screen.java", "app/src/java/com/obddroid/link/Screen.java")
         commit(self.repo, "move")

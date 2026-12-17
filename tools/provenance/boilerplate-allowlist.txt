@@ -1,4 +1,4 @@
-# Lines the overlap gate does not count as matches (docs/rewrite/PLAN.md section 3.8).
+# Lines the overlap and blame gates do not count as matches (docs/rewrite/PLAN.md section 3.8).
 #
 # Keep this list short. Only generic Java, JUnit and Android boilerplate that any
 # program would write belongs here, never a line that is specific to OBD or to AndrOBD.

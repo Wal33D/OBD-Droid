@@ -21,8 +21,8 @@ no upstream cache offline). The land-bot treats 1 and 2 alike: FIX-FIRST.
   gates check every file under them; the path gate lets clean beads write there. The
   bead that creates a new package adds its roots (sources, tests, resources,
   transcripts).
-- `boilerplate-allowlist.txt`: generic Java, JUnit and Android lines the overlap gate
-  does not count. Keep it short; never add a line that is specific to OBD.
+- `boilerplate-allowlist.txt`: generic Java, JUnit and Android lines the overlap and
+  blame gates do not count. Keep it short; never add a line that is specific to OBD.
 - `provenance_common.py`: shared code (git access, path lists, normalisation).
 - `tests/`: tests on synthetic repositories built in a temporary folder.
 
@@ -79,6 +79,14 @@ python3 tools/provenance/blame_check.py
 - **Derived paths for blame.** Every version of `derived-paths.txt` in the history
   counts, so a path stays covered after the integrator deletes it and its entry. Each
   listed file's earlier names (`git log --follow`) count too.
+- **Lines blame does not count.** `git blame -C -C` gives a line that carries no
+  expression to whichever older file first held it, so a fresh `import java.util.List;`
+  or blank line can trace to the fork commit (obd-u46). The blame gate skips the lines
+  normalisation drops (blank, `package` and `import` lines, brace-only lines, bare
+  `return`/`break`/`continue`, lines under 14 characters) and lines on
+  `boilerplate-allowlist.txt`. Unlike the overlap gate it still counts comments: a copied
+  comment is copied text. `--all-lines` counts every line; `--allowlist` names another
+  allowlist file.
 - **Shallow clones.** Blame cannot see past a shallow boundary. Lines blamed on it are
   reported as `UNVERIFIED` and the gate exits 2.
 

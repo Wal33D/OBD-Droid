@@ -245,15 +245,15 @@ Features: Safety Recalls, Vehicle History, Cloud Backup
 
 ### Unique Features
 1. **Safety Recalls Integration** (NHTSA API)
-2. **Vehicle History Reports** (AutoCheck)
+2. **Emissions readiness and freeze frame data**
 3. **Three DTC Types** (Stored, Pending, Permanent)
-4. **Professional UI/UX** (Material Design)
+4. **Track Mode lap timer** (closed courses only)
 5. **Comprehensive Feature Set**
 
 ### Market Positioning
 - **Premium Quality**: Better UI than most competitors
-- **Professional Features**: Mode 0A support, freeze frame data
-- **Unique Selling Points**: Safety & history features no one else has
+- **Diagnostic depth**: Mode 0A (permanent codes), freeze frame data, multi-ECU scan
+- **Selling points**: NHTSA recall lookup and permanent-code reading built in
 - **Target Price**: $9.99 (competitive with OBD Fusion)
 
 ---
@@ -266,19 +266,34 @@ Features: Safety Recalls, Vehicle History, Cloud Backup
 3. "OBD-Droid: Engine Scanner"
 
 ### Short Description
-"Professional OBD2 scanner with safety recalls & vehicle history reports"
+"OBD2 scanner for ELM327 adapters: fault codes, live data, recalls, readiness"
 
 ### Key Features (Bullets)
-• Read & clear fault codes (stored, pending, permanent)
+Only what the 1.0 build does (review P-12). Vehicle history reports and CoPilot are not in 1.0 builds
+(obd-jln.10, obd-jln.7), so they are not listed.
+• Read stored, pending and permanent fault codes; clear stored and pending codes (permanent codes clear
+  only when the vehicle confirms the fault is fixed)
+• Freeze frame data for stored codes
 • Real-time engine data & gauges
-• NHTSA safety recall lookup
-• Vehicle history reports
+• NHTSA safety recall lookup and VIN decoding
 • Fuel economy tracking
-• Emissions readiness testing
+• Emissions readiness (I/M) monitors
 • ECU module scanning
+• Track Mode lap timer for closed circuits and track days
 • Export reports (CSV/JSON)
-• Works with all OBD2 adapters
-• Professional mechanic features
+
+### Supported Adapters
+Say this plainly in the full description:
+• ELM327-compatible adapters over Bluetooth Classic (SPP), Wi-Fi, or USB (USB serial chips such as FTDI,
+  CP210x, CH340, PL2303 and CDC-ACM)
+• Not supported: Bluetooth Low Energy (BLE) adapters, J2534 pass-through devices, and dealer tools
+• Not every vehicle supports every OBD-II mode; what the app can read depends on the vehicle
+
+### Safety Notices (full description)
+Both notices are also shown in the app (review P-13):
+• "Do not operate the app while driving. Fault code and repair information is general guidance and can
+  be wrong; confirm a diagnosis before you repair."
+• "Track Mode is for closed courses only, never public roads."
 
 ---
 

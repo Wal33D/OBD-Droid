@@ -25,6 +25,7 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.cardview.widget.CardView;
 import com.github.anastr.speedviewlib.AwesomeSpeedometer;
+import com.obddroid.ui.helpers.SafetyNotices;
 import com.obddroid.R;
 import com.obddroid.common.ProcessVariables.PvChangeEvent;
 import com.obddroid.common.ProcessVariables.PvChangeListener;
@@ -143,8 +144,8 @@ public class TrackModeActivity extends AppCompatActivity implements
             getSupportActionBar().setTitle("Track Mode");
         }
 
-        // Load tracks and show selector
-        showTrackSelector();
+        // Closed-course notice first (review P-13), then the track selector
+        SafetyNotices.showTrackModeNoticeIfNeeded(this, this::showTrackSelector);
     }
 
     @Override

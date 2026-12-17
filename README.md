@@ -1,13 +1,15 @@
 # OBD-Droid
 
-**Full-stack Android diagnostics suite built for technicians, tuners, and enthusiasts.**
+**Android OBD-II diagnostics for enthusiasts and DIY mechanics.**
 
-OBD-Droid turns any ELM327-compatible adapter into a professional-grade vehicle workstation. From live telemetry to AutoCheck intelligence and an AI copilot, every module is engineered to make complex diagnostics feel effortless.
+OBD-Droid works with ELM327-compatible adapters over Bluetooth Classic, Wi-Fi or USB (not BLE or J2534 adapters). It reads and clears fault codes, shows live data, checks emissions readiness and looks up NHTSA recalls. Vehicle history (shown only with your own backend configured) and the AI CoPilot (off in release builds) are optional modules.
+
+> **Safety:** do not operate the app while driving. Fault code and repair information is general guidance and can be wrong. Track Mode is for closed courses only.
 
 > **TL;DR**
-> - Plug in any ELM327 adapter, launch the Android app, and get live data in under a minute.
-> - One tap runs a full ECU scan, logs CSV/GPS telemetry, and syncs findings with your AI copilot.
-> - Safety recalls, AutoCheck history, VIN decode, and report exports are all presented in-app with the same cohesive UI.
+> - Plug in an ELM327-compatible adapter, launch the Android app, and get live data in under a minute.
+> - One tap runs a full ECU scan and logs CSV/GPS telemetry; debug builds can share findings with the optional AI CoPilot.
+> - Safety recalls, VIN decode, and report exports are all presented in-app with the same cohesive UI.
 
 ---
 

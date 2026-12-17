@@ -93,6 +93,7 @@ import com.obddroid.utils.FileHelper;
 import com.obddroid.utils.HelpDialogUtils;
 import com.obddroid.utils.PermissionManager;
 import com.obddroid.utils.SnackbarHelper;
+import com.obddroid.ui.helpers.SafetyNotices;
 import com.obddroid.ui.helpers.StateCleanupDialog;
 import com.obddroid.features.copilot.data.CoPilotController;
 import com.obddroid.services.VehicleManager;
@@ -862,6 +863,9 @@ public class MainActivity extends AppCompatActivity
         // Set up dashboard cards and related UI components
         DashboardUiHelper.setupDashboardCards(this);
         log.info("Dashboard cards set up in onCreate()");
+
+        // First-run safety notice: not while driving; repair information can be wrong (review P-13)
+        SafetyNotices.showDiagnosticsNoticeIfNeeded(this);
 
         // override comm medium with USB connect intent
         if ("android.hardware.usb.action.USB_DEVICE_ATTACHED".equals(getIntent().getAction()))

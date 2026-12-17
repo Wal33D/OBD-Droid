@@ -118,6 +118,29 @@ public class DashboardCardsTest {
         }
     }
 
+    /** Review P-12: card copy claims only what the app does. */
+    @Test
+    public void cardCopyMakesNoClaimTheAppDoesNotMeet() {
+        for (DashboardCards.Card card : DashboardCards.ALL) {
+            String info = card.info.toLowerCase(java.util.Locale.ROOT);
+            assertFalse(card.logName, info.contains("actuator"));
+            assertFalse(card.logName, info.contains("professional"));
+            assertFalse(card.logName, info.contains("all obd"));
+        }
+        String testControl = card(R.id.card_test_control).info;
+        assertTrue(testControl, testControl.contains("only after you confirm"));
+        String faultCodes = card(R.id.card_fault_codes).info;
+        assertTrue(faultCodes, faultCodes.contains("clear stored and pending codes"));
+    }
+
+    /** Review P-13: the Track Mode card says closed courses, not public roads. */
+    @Test
+    public void trackModeCardSaysClosedCircuitsOnly() {
+        String info = card(R.id.card_track_mode).info;
+        assertTrue(info, info.contains("closed circuits"));
+        assertTrue(info, info.contains("never public roads"));
+    }
+
     @Test
     public void testControlNeedsAnAnsweringEcu() {
         for (ElmProt.STAT stat : ElmProt.STAT.values()) {

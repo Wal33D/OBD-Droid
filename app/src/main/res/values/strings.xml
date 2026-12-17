@@ -85,10 +85,19 @@
     <string name="fault_codes_info_ack">Got it</string>
     <string name="fault_codes_info_message">Diagnostic Trouble Codes (DTCs)\n\nPERMANENT CODES (Red)\nEmissions-related codes that cannot be cleared with a scan tool. These clear automatically when the vehicle detects the issue is resolved.\n\nSTORED CODES (Orange)\nActive faults that triggered the Check Engine Light. These indicate current issues that need attention.\n\nPENDING CODES (Yellow)\nIntermittent issues detected but not yet confirmed. The ECU is monitoring these conditions.\n\nCODE PREFIXES:\nP - Powertrain (Engine, Transmission)\nC - Chassis (ABS, Suspension)\nB - Body (Airbags, Climate Control)\nU - Network or Communication\n\nHow It Works:\nThis page scans your vehicle using OBD-II Mode 03 (stored codes), Mode 07 (pending codes), and Mode 0A (permanent codes). Tap any code to inspect details, clear codes, or research fixes.</string>
 
+    <!-- Safety notices (review P-13): first run, and on opening Track Mode -->
+    <string name="safety_notice_title">Before you start</string>
+    <string name="safety_notice_message">Do not operate OBD-Droid while driving. Connect, read codes and change settings while the vehicle is parked, or have a passenger do it.\n\nFault code descriptions, possible causes and repair information are general guidance. They can be wrong or not apply to your vehicle. Confirm a diagnosis before you buy parts or start a repair, and see a qualified mechanic for anything that affects safety, such as brakes, steering or airbags.\n\nSome functions change the vehicle\'s state: clearing fault codes resets the emissions readiness monitors, and an on-board test runs only after you confirm it.</string>
+    <string name="safety_notice_ack">I understand</string>
+    <string name="track_mode_notice_title">Closed courses only</string>
+    <string name="track_mode_notice_message">Track Mode is a lap timer for use on a closed circuit or track day, where it is allowed. Never use it on public roads.\n\nMount the phone securely and set up the track and session before you drive. Do not look at or touch the phone while the vehicle is moving.\n\nLap times and telemetry come from the phone\'s GPS and sensors and may be inaccurate.</string>
+    <string name="track_mode_notice_ack">I understand</string>
+    <string name="track_mode_notice_leave">Leave Track Mode</string>
+
     <!-- Main Activity Help -->
     <string name="main_info_title">About OBD-Droid</string>
     <string name="main_info_ack">Got it</string>
-    <string name="main_info_message">OBD-Droid connects to your vehicle\'s OBD-II port to monitor engine performance, diagnose issues, and track vehicle health.\n\nGETTING STARTED:\n1. Tap Connect to select your OBD-II adapter\n2. Choose Bluetooth, USB, or WiFi connection\n3. Once connected, explore features from the home screen\n\nFEATURES:\n• Live Data - Real-time engine parameters\n• Fault Codes - Diagnose check engine lights\n• Vehicle Info - VIN, protocols, ECU details\n• Charts - Visualize sensor data over time\n\nTIPS:\n• Keep adapter plugged in while driving for best results\n• Some features require vehicle ignition ON\n• Not all vehicles support all OBD-II modes</string>
+    <string name="main_info_message">OBD-Droid connects to your vehicle\'s OBD-II port to monitor engine performance, diagnose issues, and track vehicle health.\n\nGETTING STARTED:\n1. Tap Connect to select your OBD-II adapter\n2. Choose Bluetooth, USB, or WiFi connection\n3. Once connected, explore features from the home screen\n\nFEATURES:\n• Live Data - Real-time engine parameters\n• Fault Codes - Diagnose check engine lights\n• Vehicle Info - VIN, protocols, ECU details\n• Charts - Visualize sensor data over time\n\nTIPS:\n• Keep adapter plugged in while driving for best results\n• Some features require vehicle ignition ON\n• Not all vehicles support all OBD-II modes\n\nSAFETY:\n• Do not operate the app while driving\n• Fault code and repair information is general guidance and can be wrong\n• Track Mode is for closed courses only</string>
 
     <!-- Live Data Help -->
     <string name="live_data_info_title">About Live Data</string>

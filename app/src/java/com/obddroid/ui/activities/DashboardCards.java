@@ -58,10 +58,10 @@ final class DashboardCards {
                     "Monitor real-time sensor values from the vehicle, including GPS and motion telemetry.",
                     LiveDataActivity.class),
             new Card(R.id.card_test_control, "Test Control", TEST_CONTROL_TITLE, 0,
-                    "Run diagnostic tests and actuator controls supported by the vehicle.",
+                    "List the on-board tests (OBD-II Mode 08) the vehicle reports, such as an EVAP system check. A test runs only after you confirm it.",
                     null),
             new Card(R.id.card_fault_codes, "Fault Codes", "Fault Codes", 0,
-                    "Read, decode, and clear diagnostic trouble codes stored by the vehicle.",
+                    "Read and decode stored, pending and permanent trouble codes, and clear stored and pending codes. Permanent codes clear only when the vehicle confirms the fault is fixed.",
                     FaultCodesActivity.class),
             new Card(R.id.card_fuel_economy, "Fuel Economy", "Fuel Economy", 0,
                     "Track MPG, fuel level, and driving range statistics.",
@@ -82,13 +82,13 @@ final class DashboardCards {
                     "View comprehensive decoded VIN information from the NHTSA vPIC database. See all available details about your vehicle including specifications, safety features, and manufacturing data.",
                     VehicleInfoActivity.class),
             new Card(R.id.card_copilot, "CoPilot", "CoPilot AI Assistant", 0,
-                    "Get intelligent assistance with vehicle diagnostics. Ask questions about scan results, fault codes, repair recommendations, and get guided troubleshooting help.",
+                    "Ask an AI assistant about your scan results and fault codes, and get troubleshooting suggestions. Its answers can be wrong: confirm before you repair.",
                     CoPilotActivity.class),
             new Card(R.id.card_full_scan, "Full Scan", "Full Vehicle Scan", 0,
                     "Perform a comprehensive scan of all vehicle systems. Reads live data, fault codes, test results, and vehicle information in one operation.",
                     ScanActivity.class),
             new Card(R.id.card_track_mode, "Track Mode", "Track Mode", 0,
-                    "Racing lap timer with telemetry recording. Track your performance on race circuits with automatic lap timing, sector splits, G-force monitoring, and detailed telemetry analysis.",
+                    "Lap timer for closed circuits and track days, never public roads. Automatic lap timing from GPS, sector splits, G-force and telemetry recording.",
                     TrackModeActivity.class)
     ));
 

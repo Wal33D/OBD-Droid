@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adapter picker theme and colours (ui-spec 2.8 dark look, obd-7ba.18). -->
+<resources>
+    <color name="obddroid_picker_background">#FF121212</color>
+    <color name="obddroid_picker_surface">#FF1F1F1F</color>
+    <color name="obddroid_picker_text">#FFF2F2F2</color>
+    <color name="obddroid_picker_text_dim">#FFA8A8A8</color>
+    <color name="obddroid_picker_accent">#FF4FC3F7</color>
+    <color name="obddroid_picker_badge">#FF81C784</color>
+
+    <style name="ObdDroidPickerTheme" parent="Theme.MaterialComponents.NoActionBar">
+        <item name="colorPrimary">@color/obddroid_picker_surface</item>
+        <item name="colorPrimaryVariant">@color/obddroid_picker_background</item>
+        <item name="colorSecondary">@color/obddroid_picker_accent</item>
+        <item name="colorAccent">@color/obddroid_picker_accent</item>
+        <item name="android:statusBarColor">@color/obddroid_picker_background</item>
+        <item name="android:navigationBarColor">@color/obddroid_picker_background</item>
+        <item name="android:windowBackground">@color/obddroid_picker_background</item>
+    </style>
+</resources>

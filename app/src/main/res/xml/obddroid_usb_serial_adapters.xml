@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  USB serial chips OBD-Droid reacts to when an adapter is plugged in (ui-spec 9.2, obd-7ba.18).
+  Built from the chip makers' published USB vendor and product IDs, written in the hex form the
+  makers publish (Android reads 0x-prefixed values as hex). CDC-ACM adapters are matched by
+  their USB device class. Meant to replace xml/device_filter.xml in the manifest's
+  USB_DEVICE_ATTACHED meta-data (obd-7ba.9).
+-->
+<resources>
+    <!-- FTDI: FT232R, FT2232, FT4232, FT232H, FT-X series -->
+    <usb-device vendor-id="0x0403" product-id="0x6001" />
+    <usb-device vendor-id="0x0403" product-id="0x6010" />
+    <usb-device vendor-id="0x0403" product-id="0x6011" />
+    <usb-device vendor-id="0x0403" product-id="0x6014" />
+    <usb-device vendor-id="0x0403" product-id="0x6015" />
+
+    <!-- Silicon Labs: CP2102/CP2109, CP2105, CP2108 -->
+    <usb-device vendor-id="0x10C4" product-id="0xEA60" />
+    <usb-device vendor-id="0x10C4" product-id="0xEA70" />
+    <usb-device vendor-id="0x10C4" product-id="0xEA71" />
+
+    <!-- WCH (QinHeng): CH340, CH341, CH9102 -->
+    <usb-device vendor-id="0x1A86" product-id="0x7523" />
+    <usb-device vendor-id="0x1A86" product-id="0x5523" />
+    <usb-device vendor-id="0x1A86" product-id="0x55D4" />
+
+    <!-- Prolific: PL2303, PL2303GC -->
+    <usb-device vendor-id="0x067B" product-id="0x2303" />
+    <usb-device vendor-id="0x067B" product-id="0x23A3" />
+
+    <!-- CDC-ACM: USB communications device class 2 -->
+    <usb-device class="2" />
+</resources>

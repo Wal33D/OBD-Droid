@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adapter picker (ui-spec 3.7, obd-7ba.18). Written fresh; names start with picker_. -->
+<resources>
+    <string name="picker_title">Choose an adapter</string>
+    <string name="picker_tab_bluetooth">Bluetooth</string>
+    <string name="picker_tab_usb">USB</string>
+    <string name="picker_tab_network">Wi-Fi</string>
+    <string name="picker_demo_description">Use the demo car instead of an adapter</string>
+    <string name="picker_settings_description">Adapter settings</string>
+    <string name="picker_refresh_description">Look for USB devices again</string>
+
+    <string name="picker_empty_no_permission">OBD-Droid needs the Bluetooth permission to list your paired adapters.</string>
+    <string name="picker_empty_bluetooth_off">Bluetooth is off. Switch it on to see your paired adapters.</string>
+    <string name="picker_empty_none_paired">No paired adapters yet. Pair the OBD adapter in the system Bluetooth settings, then come back here.</string>
+    <string name="picker_empty_no_usb">No USB device found. Plug the adapter in with an OTG cable.</string>
+    <string name="picker_action_grant">Allow Bluetooth</string>
+    <string name="picker_action_bluetooth_settings">Bluetooth settings</string>
+    <string name="picker_action_refresh">Look again</string>
+    <string name="picker_permission_settings_message">Allow the Bluetooth permission for OBD-Droid in the system settings so the picker can list paired adapters.</string>
+
+    <string name="picker_unknown_device">Unnamed device</string>
+    <string name="picker_badge_recent">Used last time</string>
+    <string name="picker_kind_obd">OBD adapter</string>
+    <string name="picker_kind_bluetooth">Bluetooth device</string>
+    <string name="picker_kind_usb">USB serial adapter</string>
+    <string name="picker_usb_not_serial_row">Not a serial adapter OBD-Droid can drive</string>
+    <string name="picker_usb_summary">%1$d USB device(s), %2$d usable</string>
+
+    <string name="picker_network_host">Adapter address</string>
+    <string name="picker_network_port">Port</string>
+    <string name="picker_network_connect">Connect</string>
+    <string name="picker_network_hint">Join the adapter\'s Wi-Fi network first. Most Wi-Fi adapters answer at 192.168.0.10, port 35000.</string>
+
+    <string name="picker_details_reported_name">Name it reports: %1$s</string>
+    <string name="picker_details_address">Address: %1$s</string>
+    <string name="picker_details_ready">Ready to connect</string>
+    <string name="picker_details_nickname">Your name for it</string>
+    <string name="picker_details_connect">Connect</string>
+    <string name="picker_details_save_name">Save name</string>
+
+    <string name="picker_notice_bluetooth_refused">Without the Bluetooth permission the picker cannot list or reach your adapters.</string>
+    <string name="picker_notice_usb_refused">USB access was not allowed, so this adapter cannot be used.</string>
+    <string name="picker_notice_usb_not_serial">This USB device is not a serial adapter OBD-Droid can drive.</string>
+    <string name="picker_notice_usb_gone">That USB device is no longer plugged in.</string>
+    <string name="picker_notice_host_missing">Type the adapter\'s address.</string>
+    <string name="picker_notice_port_invalid">Type a port between 1 and 65535.</string>
+
+    <string name="picker_settings_title_bluetooth">Bluetooth adapter settings</string>
+    <string name="picker_settings_title_usb">USB adapter settings</string>
+    <string name="picker_settings_title_network">Wi-Fi adapter settings</string>
+    <string name="picker_settings_protocol">Vehicle protocol</string>
+    <string name="picker_settings_secure">Try a secure Bluetooth connection first</string>
+    <string name="picker_settings_baud">Serial speed (baud)</string>
+    <string name="picker_settings_usb_note">Android asks for USB access the first time you choose a USB adapter.</string>
+    <string name="picker_settings_network_note">The address and port are typed on the Wi-Fi tab.</string>
+    <string name="picker_settings_open_bluetooth">Open system Bluetooth settings</string>
+    <string name="picker_settings_open_wifi">Open system Wi-Fi settings</string>
+    <string name="picker_settings_save">Save</string>
+    <string name="picker_settings_saved">Adapter settings saved</string>
+</resources>

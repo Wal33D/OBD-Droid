@@ -32,3 +32,26 @@ app/src/main/res/drawable/ic_colour_selected.xml
 app/src/java/com/obddroid/ui/valuedisplay/
 app/src/test/java/com/obddroid/ui/valuedisplay/
 app/src/main/res/values/value_display_editor.xml
+
+# P6 device picker and list rows (obd-7ba.18, R6f): the picker activity is rewritten whole
+app/src/java/com/obddroid/ui/picker/
+app/src/test/java/com/obddroid/ui/picker/
+app/src/java/com/obddroid/ui/rows/
+app/src/test/java/com/obddroid/ui/rows/
+app/src/java/com/obddroid/ui/activities/UnifiedAdapterSelectionActivity.java
+app/src/main/res/layout/obddroid_adapter_picker.xml
+app/src/main/res/layout/obddroid_picker_row.xml
+app/src/main/res/layout/obddroid_picker_details.xml
+app/src/main/res/layout/obddroid_picker_settings.xml
+app/src/main/res/layout/obddroid_row_test.xml
+app/src/main/res/layout/obddroid_row_fault_code.xml
+app/src/main/res/values/strings_adapter_picker.xml
+app/src/main/res/values/styles_adapter_picker.xml
+app/src/main/res/values/strings_list_rows.xml
+app/src/main/res/values/colors_list_rows.xml
+app/src/main/res/xml/obddroid_usb_serial_adapters.xml
+app/src/main/res/drawable/ic_picker_usb.xml
+app/src/main/res/drawable/ic_row_play.xml
+app/src/main/res/drawable/ic_row_dtc_confirmed.xml
+app/src/main/res/drawable/ic_row_dtc_pending.xml
+app/src/main/res/drawable/ic_row_dtc_permanent.xml

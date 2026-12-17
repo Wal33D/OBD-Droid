@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A paired Bluetooth adapter's details and nickname, before connecting (obd-7ba.18). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingStart="24dp" android:paddingTop="20dp" android:paddingEnd="24dp" android:paddingBottom="4dp">
+    <TextView android:id="@+id/picker_details_name" android:layout_width="match_parent" android:layout_height="wrap_content" android:textAppearance="?android:attr/textAppearanceLarge" />
+    <TextView android:id="@+id/picker_details_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:textColor="@color/obddroid_picker_badge" />
+    <TextView android:id="@+id/picker_details_kind" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" />
+    <TextView android:id="@+id/picker_details_reported" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" />
+    <TextView android:id="@+id/picker_details_address" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:fontFamily="monospace" />
+    <EditText android:id="@+id/picker_details_nickname" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:hint="@string/picker_details_nickname" android:importantForAutofill="no" android:inputType="textCapSentences" android:maxLength="40" android:maxLines="1" /></LinearLayout>

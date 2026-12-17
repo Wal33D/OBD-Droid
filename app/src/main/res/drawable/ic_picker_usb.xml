@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A USB plug, OBD-Droid's own drawing (obd-7ba.18). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M9,3h2v5h-2z M13,3h2v5h-2z M7,8h10v6l-3,3h-4l-3,-3z M11,17h2v5h-2z" /></vector>

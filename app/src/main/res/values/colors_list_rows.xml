@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Test and fault code row colours (ui-spec 3.8, obd-7ba.18). -->
+<resources>
+    <color name="obddroid_row_good">#FF66BB6A</color>
+    <color name="obddroid_row_bad">#FFEF5350</color>
+    <color name="obddroid_row_neutral">#FFB8B8B8</color>
+    <color name="obddroid_row_text">#FFF2F2F2</color>
+    <color name="obddroid_row_surface">#FF1F1F1F</color>
+    <color name="obddroid_dtc_confirmed">#FFE65100</color>
+    <color name="obddroid_dtc_pending">#FFFFA726</color>
+    <color name="obddroid_dtc_permanent">#FFE53935</color>
+</resources>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Test and fault code list rows (ui-spec 3.8, obd-7ba.18). Written fresh; names start with row_. -->
+<resources>
+    <string name="row_test_result">%1$s: %2$s</string>
+    <string name="row_test_passed">Passed</string>
+    <string name="row_test_failed">Failed</string>
+    <string name="row_test_not_completed">Not completed yet</string>
+    <string name="row_test_limits">Limits %1$s to %2$s</string>
+    <string name="row_test_limit_min">At least %1$s</string>
+    <string name="row_test_limit_max">At most %1$s</string>
+    <string name="row_test_run">Run this test</string>
+
+    <string name="row_dtc_confirmed">Confirmed</string>
+    <string name="row_dtc_pending">Pending</string>
+    <string name="row_dtc_permanent">Permanent</string>
+    <string name="row_dtc_no_description">No description known for this code</string>
+</resources>

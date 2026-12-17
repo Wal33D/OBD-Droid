@@ -271,12 +271,14 @@ public final class ValueStore {
         synchronized (this) {
             // Iterators rather than removeIf: minSdk 21 has no Collection.removeIf.
             for (java.util.Iterator<ValueKey> it = values.keySet().iterator(); it.hasNext(); ) {
-                if (service == ANY || it.next().service() == service) {
+                int s = it.next().service();
+                if (service == ANY || s == service) {
                     it.remove();
                 }
             }
             for (java.util.Iterator<Long> it = unavailable.iterator(); it.hasNext(); ) {
-                if (service == ANY || (int) (it.next() >>> 32) == service) {
+                int s = (int) (it.next() >>> 32);
+                if (service == ANY || s == service) {
                     it.remove();
                 }
             }

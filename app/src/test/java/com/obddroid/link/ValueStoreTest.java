@@ -104,6 +104,23 @@ public class ValueStoreTest {
     }
 
     @Test
+    public void clearAnyRemovesValuesAndUnavailablePidsOfEveryService() {
+        Log log = new Log();
+        store.observeAll(log);
+        store.putAll(decode(EcuMessage.UNKNOWN_ECU, "41 0C 1A F8"));
+        store.register(custom(0xF101));
+        store.publish(0x01, 0xF101, "value", 1.5, null);
+        store.markUnavailable(0x01, 0x0A);
+        store.markUnavailable(0x02, 0x0B);
+        store.clear(ValueStore.ANY);
+        assertTrue(store.values(ValueStore.ANY, ValueStore.ANY).isEmpty());
+        assertFalse(store.isUnavailable(0x01, 0x0A));
+        assertFalse(store.isUnavailable(0x02, 0x0B));
+        assertTrue(log.events.contains("cleared " + ValueStore.ANY));
+        assertNotNull("definitions stay", store.definition(0x01, 0xF101, "value"));
+    }
+
+    @Test
     public void unavailableIsReportedOnceAndClearedByAValue() {
         Log log = new Log();
         store.observe(0x01, 0x0A, log);

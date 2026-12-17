@@ -47,6 +47,7 @@ public class DtcAndVehicleInfoVectorTest {
     }
 
     @Test
+    @Vector({"DTC-02", "DTC-03", "DTC-04", "DTC-05"})
     public void dtc01_to_dtc06_twoByteEncoding() {
         assertEquals("P0133", DtcDecoder.code(0x01, 0x33)); // DTC-01
         assertEquals("C0123", DtcDecoder.code(0x41, 0x23)); // DTC-02

@@ -103,6 +103,7 @@ public class PidVectorTest {
     }
 
     @Test
+    @Vector({"M01-07", "M01-08", "M01-09", "M01-10", "M01-11", "M01-12", "M01-13", "M01-14", "M01-15", "M01-16", "M01-17", "M01-18", "M01-19", "M01-20", "M01-21", "M01-22", "M01-23"})
     public void m01_06_to_m01_24_oneByteFormulas() {
         assertNumber("49.80", one("41 04 7F"));   // M01-06
         assertNumber("83", one("41 05 7B"));      // M01-07
@@ -128,6 +129,7 @@ public class PidVectorTest {
     }
 
     @Test
+    @Vector({"M01-26", "M01-27", "M01-28", "M01-29", "M01-30", "M01-31", "M01-32", "M01-33", "M01-34", "M01-35", "M01-36", "M01-37", "M01-38"})
     public void m01_25_to_m01_39_twoByteFormulas() {
         assertNumber("1726.00", one("41 0C 1A F8"));  // M01-25
         assertNumber("0.00", one("41 0C 00 00"));     // M01-26
@@ -167,7 +169,7 @@ public class PidVectorTest {
 
     @Test
     public void m01_43_obdStandard() {
-        assertEquals("OBD-II as defined by CARB", one("41 1C 01").text());
+        assertEquals("OBD-II (CARB)", one("41 1C 01").text());
     }
 
     @Test
@@ -259,6 +261,7 @@ public class PidVectorTest {
 
     // Q-13: Service 02 replies without the frame byte (SIM-07 to SIM-09) are accepted by length.
     @Test
+    @Vector({"Q-13"})
     public void sim07_freezeFrameSupportedWithoutFrameByte() {
         PidDecoder.Result r = decoder.decodeService02(headed(CAN11, "7E8 06 42 00 E8 19 30 12"), 0);
         assertFalse(r.isMalformed());
@@ -268,6 +271,7 @@ public class PidVectorTest {
     }
 
     @Test
+    @Vector({"Q-13"})
     public void sim08_freezeFrameRpmWithoutFrameByte() {
         DecodedValue v = decoder.decodeService02(headed(CAN11, "7E8 04 42 0C 09 9A"), 0).values().get(0);
         assertNumber("614.50", v);
@@ -276,6 +280,7 @@ public class PidVectorTest {
     }
 
     @Test
+    @Vector({"Q-13"})
     public void sim09_freezeFrameCoolantWithoutFrameByte() {
         DecodedValue v = decoder.decodeService02(headed(CAN11, "7E8 03 42 05 87"), 1).values().get(0);
         assertNumber("95", v);
@@ -310,6 +315,7 @@ public class PidVectorTest {
     // ---- units, NIST SP 811 ----
 
     @Test
+    @Vector({"UNIT-02", "UNIT-03", "UNIT-04"})
     public void unit01_to_unit05_imperial() {
         Units.UnitSystem us = Units.UnitSystem.IMPERIAL;
         Units.Measurement m = Units.convert(60, "km/h", us);   // UNIT-01

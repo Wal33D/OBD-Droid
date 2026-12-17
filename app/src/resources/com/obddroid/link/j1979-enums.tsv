@@ -1,5 +1,7 @@
-# Labels for the enumerated PIDs of j1979-pids.tsv (obd-5hk). Values from SAE J1979-DA /
-# ISO 15031-5 as listed in docs/protocol-spec.md section 6.2, wording OBD-Droid's own.
+# Labels for the enumerated PIDs of j1979-pids.tsv (obd-5hk, obd-7ba.19).
+# These are exactly the rows of docs/protocol-spec.md section 6.2.1, which cites the J1979-DA
+# PID of each set. Values are SAE J1979-DA's (ISO 15031-5); labels are OBD-Droid's own wording.
+# EnumTableSpecTest checks that this file and the spec table agree.
 # Tab separated: set, value (hex), label. A value with no row shows as "code <hex>".
 set	value	label
 fuel_system	00	not present
@@ -7,13 +9,13 @@ fuel_system	01	open loop (not yet ready for closed loop)
 fuel_system	02	closed loop (O2 feedback)
 fuel_system	04	open loop (engine load or deceleration)
 fuel_system	08	open loop (system fault)
-fuel_system	10	closed loop (fault in at least one O2 sensor)
-secondary_air	01	upstream
-secondary_air	02	downstream of catalytic converter
-secondary_air	04	from the outside atmosphere or off
-secondary_air	08	pump commanded on for diagnostics
-obd_standard	01	OBD-II as defined by CARB
-obd_standard	02	OBD as defined by the EPA
+fuel_system	10	closed loop (O2 feedback fault)
+secondary_air	01	upstream of the first catalytic converter
+secondary_air	02	downstream of the catalytic converter
+secondary_air	04	from outside air, or off
+secondary_air	08	pump on for a diagnostic test
+obd_standard	01	OBD-II (CARB)
+obd_standard	02	OBD (EPA)
 obd_standard	03	OBD and OBD-II
 obd_standard	04	OBD-I
 obd_standard	05	not OBD compliant
@@ -34,18 +36,18 @@ fuel_type	05	LPG
 fuel_type	06	CNG
 fuel_type	07	propane
 fuel_type	08	electric
-fuel_type	09	bifuel running gasoline
-fuel_type	0A	bifuel running methanol
-fuel_type	0B	bifuel running ethanol
-fuel_type	0C	bifuel running LPG
-fuel_type	0D	bifuel running CNG
-fuel_type	0E	bifuel running propane
-fuel_type	0F	bifuel running electricity
-fuel_type	10	bifuel running electric and combustion engine
-fuel_type	11	hybrid gasoline
-fuel_type	12	hybrid ethanol
-fuel_type	13	hybrid diesel
-fuel_type	14	hybrid electric
-fuel_type	15	hybrid running electric and combustion engine
-fuel_type	16	hybrid regenerative
-fuel_type	17	bifuel running diesel
+fuel_type	09	bi-fuel (gasoline in use)
+fuel_type	0A	bi-fuel (methanol in use)
+fuel_type	0B	bi-fuel (ethanol in use)
+fuel_type	0C	bi-fuel (LPG in use)
+fuel_type	0D	bi-fuel (CNG in use)
+fuel_type	0E	bi-fuel (propane in use)
+fuel_type	0F	bi-fuel (electric in use)
+fuel_type	10	bi-fuel (electric and combustion together)
+fuel_type	11	hybrid (gasoline)
+fuel_type	12	hybrid (ethanol)
+fuel_type	13	hybrid (diesel)
+fuel_type	14	hybrid (electric)
+fuel_type	15	hybrid (electric and combustion together)
+fuel_type	16	hybrid (regenerating)
+fuel_type	17	bi-fuel (diesel in use)

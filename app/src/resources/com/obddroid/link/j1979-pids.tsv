@@ -145,7 +145,7 @@ pid	bytes	field	kind	offset	length	sign	mul	div	add	unit	decimals	na_raw	name
 5C	1	value	linear	0	1	u	1	1	-40	°C	0	-	Engine oil temperature
 5D	2	value	linear	0	2	u	1	128	-210	°	2	-	Fuel injection timing
 5E	2	value	linear	0	2	u	1	20	0	L/h	2	-	Engine fuel rate
-5F	1	value	enum:emission_requirements	0	1	u	1	1	0	-	0	-	Emission requirements to which vehicle is designed
+5F	1	value	bits	0	1	u	1	1	0	-	0	-	Emission requirements to which vehicle is designed
 60	4	value	bitmap	0	4	u	1	1	0	-	0	-	PIDs supported [61-80]
 61	1	value	linear	0	1	u	1	1	-125	%	0	-	Driver's demand engine percent torque
 62	1	value	linear	0	1	u	1	1	-125	%	0	-	Actual engine percent torque

@@ -224,6 +224,31 @@ class IdiomTest(unittest.TestCase):
         ):
             self.assertIsNone(pc.idiom_of(line), line)
 
+    def test_declared_identifiers(self):
+        src = textwrap.dedent(
+            """\
+            package com.obddroid.link;
+            // class CommentedOut
+            public final class Outer<T> implements Runnable {
+                enum Mode { FAST(1) { int x() { return 1; } }, @Deprecated SLOW(2), IDLE; int w; }
+                private static final String TAG_NAME = "class Fake";
+                public java.util.List<String> names(int a) { return helper(a); }
+                void run() { if (ready(x)) { go(); } }
+                interface Sink { void accept(T value); }
+            }
+            """
+        )
+        names = pc.declared_identifiers(src, "Outer.java")
+        self.assertEqual(
+            names,
+            {"Outer", "Mode", "FAST", "SLOW", "IDLE", "x", "TAG_NAME", "names", "run",
+             "Sink", "accept"},
+        )
+        self.assertEqual(pc.declared_identifiers(src, "outer.xml"), set())
+        self.assertEqual(
+            pc.line_identifiers('assertTrue(o.isDisabled("ATI"));'), {"assertTrue", "o", "isDisabled"}
+        )
+
     def test_numbered_lines_follow_git(self):
         src = "package a;\n/* two\n lines */\nString urlOfTheThing = null;\n"
         self.assertEqual(pc.normalise_numbered(src, "A.java"), [(4, "String urlOfTheThing = null;")])
@@ -415,6 +440,89 @@ class OverlapGateTest(GateTestCase):
             "--cache", cache, "--upstream-url", "/nonexistent", "--upstream-ref", "master",
         )
         self.assertEqual(code, pc.EXIT_FAIL, out)
+
+    # New-package API (obd-pcy): the clean side declares it, derived glue calls it.
+    NEW_API_SRC = textwrap.dedent(
+        """\
+        package com.obddroid.link;
+
+        public final class Linkage {
+            public enum TetherState { TETHER_IDLE, TETHER_SNAPPED("gone") { }, TETHER_BOUND }
+            public static final int MAX_TETHER_SLOTS = 8;
+            public boolean isTetherMuted(String command) { return false; }
+            public static Verdict refusal(String why) { return null; }
+            int route(TetherState state, int pid) {
+                if (pid < 0 || pid > 0xFFF) {
+                    return Verdict.refusal(Reason.TETHER_UNWIRED).code();
+                }
+                switch (state) {
+                    case TETHER_SNAPPED:
+                        return slotsFor(MAX_TETHER_SLOTS);
+                }
+                assertTrue(link.isTetherMuted("ATI"));
+                return 0;
+            }
+        }
+        """
+    )
+    NEW_API_GLUE = (
+        "class Glue {\n    int pump(int pid) {\n"
+        "        if (pid < 0 || pid > 0xFFF) {\n"
+        "            return Verdict.refusal(Reason.TETHER_UNWIRED).code();\n        }\n"
+        "        switch (state) {\n            case TETHER_SNAPPED:\n"
+        "                return slotsFor(MAX_TETHER_SLOTS);\n        }\n"
+        "        assertTrue(link.isTetherMuted(\"ATI\"));\n        return 0;\n    }\n}\n"
+    )
+
+    def plant_glue(self):
+        write(self.repo, "app/src/java/com/obddroid/link/Linkage.java", self.NEW_API_SRC)
+        commit(self.repo, "new api")
+        run_git(self.repo, "checkout", "-q", "main")
+        run_git(self.repo, "merge", "-q", "--ff-only", "feature")
+        write(self.repo, "app/src/java/oldui/Glue.java", self.NEW_API_GLUE)
+        commit(self.repo, "derived glue calls the new api")
+        run_git(self.repo, "checkout", "-q", "feature")
+        run_git(self.repo, "merge", "-q", "--ff-only", "main")
+
+    def test_derived_lines_naming_new_api_do_not_count(self):
+        self.plant_glue()
+        code, out = self.overlap()
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        # Only the pid range check names nothing the new packages declare.
+        self.assertIn("ok   app/src/java/com/obddroid/link/Linkage.java: 1 matching line(s)", out)
+        self.assertIn("4 derived line(s) name identifiers only the new packages declare", out)
+        code, out = self.overlap("--count-new-api")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("FAIL app/src/java/com/obddroid/link/Linkage.java: 5 matching line(s)", out)
+
+    def test_name_the_derived_file_declares_still_counts(self):
+        # Copying a derived method copies its declaration too: the name is not new API.
+        lines = DERIVED_SRC.splitlines()
+        copied = "\n".join(lines[7:15])
+        write(
+            self.repo, "app/src/java/com/obddroid/link/Copied.java",
+            "package com.obddroid.link;\nclass Copied {\n" + copied + "\n}\n",
+        )
+        commit(self.repo, "copied")
+        code, out = self.overlap()
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertNotIn("not counted", out)
+
+    def test_name_upstream_uses_still_counts(self):
+        upstream = os.path.join(self.tmp, "upstream")
+        os.makedirs(upstream)
+        run_git(upstream, "init", "-q", "-b", "master")
+        write(upstream, "src/Upstream.java", "class U { boolean isTetherMuted; int MAX_TETHER_SLOTS; }\n")
+        commit(upstream, "upstream")
+        self.plant_glue()
+        code, out = call(
+            overlap_check.main, "--repo", self.repo, "--base", "main",
+            "--cache", os.path.join(self.tmp, "cache", "mirror.git"),
+            "--upstream-url", upstream, "--upstream-ref", "master",
+        )
+        # The two lines naming only upstream names count again: range check + 2 = 3.
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("FAIL app/src/java/com/obddroid/link/Linkage.java: 3 matching line(s)", out)
 
     def test_cache_inside_worktree_is_refused(self):
         write(self.repo, "app/src/java/com/obddroid/link/Clean.java", CLEAN_SRC)

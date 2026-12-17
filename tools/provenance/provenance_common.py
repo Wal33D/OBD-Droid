@@ -351,6 +351,98 @@ def is_boilerplate(norm: str, allow: Set[str], idioms: bool = True) -> bool:
     return norm in allow or (idioms and idiom_of(norm) is not None)
 
 
+# ------------------------------------------------------ new-API identifiers
+
+# A line in a derived file that names an identifier only the new packages declare was
+# written against the new code (legacybridge glue, a call site in a derived activity),
+# not taken from AndrOBD (obd-pcy). The overlap gate leaves such lines out of the
+# derived reference.
+_ID_RX = re.compile(r"[A-Za-z_$][\w$]*")
+_STRING_RX = re.compile(r"\"(?:[^\"\\\n]|\\.)*\"|'(?:[^'\\\n]|\\.)*'")
+_TYPE_DECL = re.compile(r"\b(?:class|interface|enum|record|object)\s+(" + _ID + r")")
+_ENUM_OPEN = re.compile(r"\benum\s+" + _ID + r"[^{;]*\{")
+_METHOD_DECL = re.compile(
+    r"(?<![\w$.])(" + _QUAL + r"(?:\s*<[\w$.,?\[\] <>]*>)?(?:\s*\[\])*)\s+(" + _ID + r")\s*\(")
+_KOTLIN_FUN = re.compile(r"\bfun\s+(?:<[^>]*>\s*)?(?:[\w$.]+\.)?(" + _ID + r")\s*\(")
+_CONSTANT_DECL = re.compile(
+    r"\b(?:static\s+final|final\s+static)\s+" + _TYPE + r"\s+(" + _ID + r")\s*=")
+_ANNOTATION = re.compile(r"^\s*@" + _QUAL + r"(?:\s*\([^)]*\))?")
+DECLARING_EXTENSIONS = {".java", ".kt"}
+_NOT_A_TYPE = {
+    "return", "new", "throw", "else", "case", "yield", "assert", "instanceof", "import",
+    "package", "extends", "implements", "throws", "default", "goto", "do",
+}
+JAVA_KEYWORDS = {
+    "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class",
+    "const", "continue", "default", "do", "double", "else", "enum", "extends", "final",
+    "finally", "float", "for", "goto", "if", "implements", "import", "instanceof", "int",
+    "interface", "long", "native", "new", "package", "private", "protected", "public",
+    "return", "short", "static", "strictfp", "super", "switch", "synchronized", "this",
+    "throw", "throws", "transient", "try", "void", "volatile", "while", "true", "false",
+    "null", "var", "record", "yield", "fun", "val", "object",
+}
+
+
+def strip_strings(src: str) -> str:
+    """Replace string and char literals by empty ones."""
+    return _STRING_RX.sub('""', src)
+
+
+def identifiers(text: str) -> Set[str]:
+    """Every identifier-shaped word of a text (``fr3ts0n`` read as ``obddroid``)."""
+    return set(_ID_RX.findall(_FR3TS0N.sub("obddroid", text)))
+
+
+def line_identifiers(norm: str) -> Set[str]:
+    """Identifiers a normalised line names outside its string literals."""
+    return set(_ID_RX.findall(strip_strings(norm))) - JAVA_KEYWORDS
+
+
+def _enum_constants(src: str, start: int) -> Set[str]:
+    """Constants of the enum whose body opens just before ``start``."""
+    names: Set[str] = set()
+    depth = 0
+    segment: List[str] = []
+    for i in range(start, len(src)):
+        c = src[i]
+        if c in "({[":
+            depth += 1
+        elif c in ")]" or (c == "}" and depth > 0):
+            depth -= 1
+        elif depth == 0 and c in ",;}":
+            m = _ID_RX.match(_ANNOTATION.sub("", "".join(segment)).strip())
+            if m:
+                names.add(m.group(0))
+            segment = []
+            if c != ",":
+                break
+            continue
+        if depth == 0:
+            segment.append(c)
+    return names
+
+
+def declared_identifiers(text: str, path: str) -> Set[str]:
+    """Names a Java or Kotlin file declares: types, enum constants, methods, constants.
+
+    A regular-expression reading, not a parser: it may miss a declaration or take a
+    rare expression for one.
+    """
+    if extension(path) not in DECLARING_EXTENSIONS:
+        return set()
+    src = strip_strings(strip_c_comments(text))
+    names = set(_TYPE_DECL.findall(src))
+    names.update(_KOTLIN_FUN.findall(src))
+    names.update(_CONSTANT_DECL.findall(src))
+    for m in _ENUM_OPEN.finditer(src):
+        names.update(_enum_constants(src, m.end()))
+    for m in _METHOD_DECL.finditer(src):
+        type_word = m.group(1).split("<")[0].strip().rsplit(".", 1)[-1]
+        if type_word not in _NOT_A_TYPE:
+            names.add(m.group(2))
+    return names - JAVA_KEYWORDS
+
+
 def decode(blob: bytes) -> Optional[str]:
     if b"\0" in blob[:8192]:
         return None

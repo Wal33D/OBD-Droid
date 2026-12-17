@@ -10,6 +10,11 @@ reference text, not counting lines on boilerplate-allowlist.txt or one-line idio
 declarations, null and flag checks, argument-free calls and signatures, simple
 annotations and asserts, and so on; --count-idioms counts them).
 
+Derived lines that name an identifier only the new packages declare (declared under the
+new-package roots, declared in no derived file, never named by AndrOBD) are left out of
+the derived reference: they were written against the new code, such as legacybridge
+glue or a derived activity's switch on a new enum (obd-pcy). --count-new-api keeps them.
+
 With --changed-only the gate checks only the lines the branch added since the merge
 base, in the files it changed: lines that were already in a file were gated when they
 landed. A file added by the branch, or moved into the new packages from elsewhere, is
@@ -90,7 +95,10 @@ def add_reference(ref: Reference, label: str, path: str, text: str) -> None:
         ref.setdefault(line, (label, path))
 
 
-def upstream_reference(ref: Reference, cache: str, resolved: Dict[str, str]) -> int:
+def upstream_reference(
+    ref: Reference, cache: str, resolved: Dict[str, str], names: Optional[Set[str]] = None
+) -> int:
+    """Add the upstream lines to ``ref``; collect every identifier upstream names in ``names``."""
     count = 0
     for name, sha in resolved.items():
         entries = [(b, p) for b, p in pc.ls_tree(cache, sha) if pc.is_text_path(p)]
@@ -99,23 +107,65 @@ def upstream_reference(ref: Reference, cache: str, resolved: Dict[str, str]) -> 
             text = pc.decode(blobs.get(blob_sha, b""))
             if text is not None:
                 add_reference(ref, "upstream@%s" % name, path, text)
+                if names is not None:
+                    names.update(pc.identifiers(text))
                 count += 1
     return count
 
 
-def derived_reference(ref: Reference, repo: str, base_sha: str) -> int:
+def derived_texts(repo: str, base_sha: str) -> List[Tuple[str, str]]:
+    """(path, text) of every derived file at the merge base."""
     derived = pc.derived_paths_at(repo, base_sha)
     if not derived:
-        return 0
+        return []
     entries = [(b, p) for b, p in pc.ls_tree(repo, base_sha) if pc.matches_any(p, derived)]
     blobs = pc.read_blobs(repo, [b for b, _ in entries])
-    count = 0
+    out = []
     for blob_sha, path in entries:
         text = pc.decode(blobs.get(blob_sha, b""))
         if text is not None:
-            add_reference(ref, "derived@merge-base", path, text)
-            count += 1
-    return count
+            out.append((path, text))
+    return out
+
+
+def new_api_names(
+    repo: str,
+    files: List[Tuple[str, str]],
+    derived: List[Tuple[str, str]],
+    upstream_names: Set[str],
+) -> Set[str]:
+    """Identifiers that only the new packages declare (obd-pcy).
+
+    A name counts when a new-package file declares it (a type, enum constant, method or
+    constant), no derived file declares it, and AndrOBD never names it. A derived line
+    that names one was written against the new code, so it is not derived text.
+    """
+    blobs = pc.read_blobs(repo, [b for b, _ in files])
+    declared: Set[str] = set()
+    for blob_sha, path in files:
+        text = pc.decode(blobs.get(blob_sha, b""))
+        if text is not None:
+            declared |= pc.declared_identifiers(text, path)
+    for path, text in derived:
+        declared -= pc.declared_identifiers(text, path)
+    return declared - upstream_names
+
+
+def derived_reference(
+    ref: Reference, derived: List[Tuple[str, str]], skip_names: Optional[Set[str]] = None
+) -> int:
+    """Add the derived lines to ``ref``, leaving out lines that name a ``skip_names`` entry.
+
+    Returns the number of distinct lines left out.
+    """
+    skipped: Set[str] = set()
+    for path, text in derived:
+        for line in pc.normalise_text(text, path):
+            if skip_names and not pc.line_identifiers(line).isdisjoint(skip_names):
+                skipped.add(line)
+                continue
+            ref.setdefault(line, ("derived@merge-base", path))
+    return len(skipped - set(ref))
 
 
 _HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
@@ -211,6 +261,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--min-lines", type=int, default=3, help="matching lines that fail a file (default 3)")
     ap.add_argument("--allowlist", default=pc.ALLOWLIST_FILE, help="boilerplate allowlist file")
     ap.add_argument("--count-idioms", action="store_true", help="also count one-line idioms (this.x = x;, catch clauses, ...)")
+    ap.add_argument("--count-new-api", action="store_true", help="keep derived lines that name identifiers only the new packages declare")
     ap.add_argument("--roots", help="file listing the new-package roots (default tools/provenance/new-packages.txt at --rev)")
     path_check.add_extra_arguments(ap)
     args = ap.parse_args(argv)
@@ -234,8 +285,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             only = added_lines(repo, base_sha, rev_sha, roots)
             files = [(b, p) for b, p in files if p in only]
 
-        ref: Reference = {}
-        n_derived = derived_reference(ref, repo, base_sha)
+        upstream: Reference = {}
+        upstream_names: Set[str] = set()
         n_upstream = 0
         if not args.no_upstream:
             cache = cache_path(args.cache)
@@ -246,7 +297,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 )
             refs = args.upstream_ref or list(UPSTREAM_REFS)
             resolved = ensure_upstream(cache, args.upstream_url, refs, args.refresh, args.offline)
-            n_upstream = upstream_reference(ref, cache, resolved)
+            n_upstream = upstream_reference(upstream, cache, resolved, upstream_names)
+
+        derived = derived_texts(repo, base_sha)
+        n_derived = len(derived)
+        skip_names: Set[str] = set()
+        if not args.count_new_api:
+            root_files = [(b, p) for b, p in pc.ls_tree(repo, rev_sha) if pc.matches_any(p, roots)]
+            skip_names = new_api_names(repo, root_files, derived, upstream_names)
+        ref: Reference = {}
+        n_new_api = derived_reference(ref, derived, skip_names)
+        for line, origin in upstream.items():
+            ref.setdefault(line, origin)
 
         allow = pc.load_allowlist(args.allowlist)
         results = check_files(
@@ -262,6 +324,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "and %d derived file(s); merge base %s"
         % (scope, len(files), len(extra), n_upstream, n_derived, base_sha[:10])
     )
+    if n_new_api:
+        print(
+            "overlap: %d derived line(s) name identifiers only the new packages declare; "
+            "not counted (--count-new-api counts them)" % n_new_api
+        )
     failed = 0
     for path, hits, bad in results:
         verdict = "FAIL" if bad else "ok  "

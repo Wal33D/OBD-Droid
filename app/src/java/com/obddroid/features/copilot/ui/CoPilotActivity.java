@@ -49,6 +49,9 @@ import com.obddroid.features.copilot.data.CoPilotTtsManager;
 import com.obddroid.features.copilot.ui.ChatMessageAdapter;
 
 import java.util.ArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.noties.markwon.Markwon;
 
@@ -58,6 +61,11 @@ public class CoPilotActivity extends AppCompatActivity {
     private static final int REQUEST_RECORD_AUDIO_PERMISSION = 200;
     private static final String PREFS_PRIVACY = "copilot_privacy";
     private static final String KEY_COPILOT_PRIVACY_ACK = "copilot_first_use_ack";
+    /** A tool confirmation left unanswered this long is a no. */
+    private static final long TOOL_CONFIRM_TIMEOUT_MINUTES = 5;
+
+    /** The open dialog asking the user to confirm a CoPilot tool, if any (UI thread only). */
+    private AlertDialog toolConfirmDialog;
 
     private LottieAnimationView aiAvatar;
     private TextView copilotStatus;
@@ -434,6 +442,11 @@ public class CoPilotActivity extends AppCompatActivity {
             }
 
             @Override
+            public boolean confirmTool(String toolName, String confirmMessage) {
+                return askToConfirmTool(confirmMessage);
+            }
+
+            @Override
             public void onError(String errorMessage) {
                 runOnUiThread(() -> {
                     showTypingIndicator(false);
@@ -455,6 +468,49 @@ public class CoPilotActivity extends AppCompatActivity {
                 });
             }
         });
+    }
+
+    /**
+     * Show the app's own dialog for a CoPilot tool that needs the user's word (clearing DTCs)
+     * and wait for the answer. Called on the CoPilot worker thread, never the UI thread.
+     * Only the confirm button is a yes: Cancel, Back, leaving the screen or the timeout are a no.
+     */
+    private boolean askToConfirmTool(String confirmMessage) {
+        CountDownLatch answered = new CountDownLatch(1);
+        AtomicBoolean confirmed = new AtomicBoolean(false);
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) {
+                answered.countDown();
+                return;
+            }
+            toolConfirmDialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.copilot_confirm_tool_title)
+                .setMessage(confirmMessage)
+                .setPositiveButton(R.string.copilot_confirm_tool_allow, (dialog, which) -> confirmed.set(true))
+                .setNegativeButton(android.R.string.cancel, null)
+                .setOnDismissListener(dialog -> {
+                    toolConfirmDialog = null;
+                    answered.countDown();
+                })
+                .show();
+        });
+        try {
+            if (!answered.await(TOOL_CONFIRM_TIMEOUT_MINUTES, TimeUnit.MINUTES)) {
+                runOnUiThread(this::dismissToolConfirmDialog);
+                return false;
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            runOnUiThread(this::dismissToolConfirmDialog);
+            return false;
+        }
+        return confirmed.get();
+    }
+
+    private void dismissToolConfirmDialog() {
+        if (toolConfirmDialog != null) {
+            toolConfirmDialog.dismiss();
+        }
     }
 
     private void showTypingIndicator(boolean show) {
@@ -543,6 +599,8 @@ public class CoPilotActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        // An open tool confirmation ends as a no
+        dismissToolConfirmDialog();
         super.onDestroy();
         if (speechRecognizer != null) {
             speechRecognizer.destroy();

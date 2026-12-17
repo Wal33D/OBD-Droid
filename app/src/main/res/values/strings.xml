@@ -469,6 +469,9 @@
     <string name="copilot_report_thanks">Thanks. This answer is marked as reported.</string>
     <string name="copilot_report_no_app">No mail or sharing app found to send the report.</string>
     <string name="copilot_report_chooser">Send report with</string>
+    <!-- CoPilot: the app's own confirmation before a tool such as clear_fault_codes runs -->
+    <string name="copilot_confirm_tool_title">CoPilot asks to change your vehicle</string>
+    <string name="copilot_confirm_tool_allow">Allow</string>
     <!-- Same order as CoPilotAnswerReport.Reason -->
     <string-array name="copilot_report_reasons">
         <item>Offensive or inappropriate</item>

@@ -7,6 +7,7 @@ import android.util.Log;
 
 import com.obddroid.features.copilot.data.CoPilotCallback;
 import com.obddroid.features.copilot.data.tools.AgentToolExecutor;
+import com.obddroid.features.copilot.data.tools.ToolConfirmation;
 import com.obddroid.scan.ScanResultsManager;
 import com.obddroid.utils.DebugLog;
 
@@ -40,7 +41,7 @@ public class AgentCoPilotController {
         "- Retrieve and analyze scan results using get_scan_results\n" +
         "- Provide AI-powered diagnostic analysis using analyze_dtcs\n" +
         "- Export scan reports using export_report\n" +
-        "- Clear fault codes using clear_fault_codes (requires user confirmation)\n" +
+        "- Clear fault codes using clear_fault_codes (the app asks the user to confirm; if they decline, nothing is cleared)\n" +
         "- Navigate app screens using open_screen\n\n" +
         "Guidelines:\n" +
         "- Be concise and practical - users need quick, actionable advice\n" +
@@ -131,7 +132,7 @@ public class AgentCoPilotController {
             }
             try {
                 DebugLog.d(TAG, "User message: " + message);
-                String answer = runTurn(conversationId, message);
+                String answer = runTurn(conversationId, message, callback::confirmTool);
                 DebugLog.d(TAG, "Assistant response: " + answer.substring(0, Math.min(100, answer.length())));
                 callback.onResponse(answer);
             } catch (Exception e) {
@@ -146,7 +147,8 @@ public class AgentCoPilotController {
      * Every function call gets an output (an error or "not run" when the tool cannot run), so
      * the conversation is left without an unanswered call unless a request itself fails.
      */
-    private String runTurn(String conversationId, String message) throws Exception {
+    private String runTurn(String conversationId, String message,
+                           ToolConfirmation confirmation) throws Exception {
         List<AgentApiClient.Tool> tools = toolExecutor.getToolSchemas();
 
         ScanResultsManager scans = ScanResultsManager.getInstance(appContext);
@@ -170,7 +172,7 @@ public class AgentCoPilotController {
             boolean lastRound = round >= MAX_TOOL_ROUNDS;
             List<AgentToolExecutor.ToolCallResult> results = lastRound
                 ? notRun(calls)
-                : toolExecutor.executeToolCalls(calls);
+                : toolExecutor.executeToolCalls(calls, confirmation);
 
             JSONArray outputs = new JSONArray();
             for (AgentToolExecutor.ToolCallResult result : results) {

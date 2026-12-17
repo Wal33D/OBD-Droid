@@ -14,7 +14,8 @@ import java.util.concurrent.TimeoutException;
 /**
  * Tool handler for clear_fault_codes.
  * Clears all diagnostic trouble codes from the vehicle using OBD Mode 04.
- * REQUIRES USER CONFIRMATION.
+ * REQUIRES USER CONFIRMATION: AgentToolExecutor runs it only after the user confirms in the
+ * app's dialog, never on the model's word.
  */
 public class ClearFaultCodesTool implements AgentTool {
 
@@ -25,13 +26,6 @@ public class ClearFaultCodesTool implements AgentTool {
 
     @Override
     public String execute(Context context, JSONObject parameters) throws Exception {
-        boolean confirm = parameters.optBoolean("confirm", false);
-
-        if (!confirm) {
-            throw new Exception("User confirmation required to clear fault codes. " +
-                "This is a destructive action that will erase diagnostic history.");
-        }
-
         if (!LinkService.get().isVehicleReachable()) {
             throw new Exception("No active OBD connection. Please connect to a vehicle first.");
         }

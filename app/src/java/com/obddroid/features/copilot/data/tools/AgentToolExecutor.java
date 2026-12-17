@@ -9,6 +9,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,22 +23,41 @@ import java.util.Map;
 public class AgentToolExecutor {
 
     private static final String TAG = "AgentToolExecutor";
+    /** The argument a model might pass to claim the user agreed; it is dropped, never read. */
+    static final String MODEL_CONFIRM_ARGUMENT = "confirm";
 
     private final Map<String, AgentTool> tools;
     private final Context context;
 
     public AgentToolExecutor(Context context) {
-        this.context = context.getApplicationContext();
+        this(context.getApplicationContext(), Arrays.asList(
+            new RunFullScanTool(),
+            new GetScanResultsTool(),
+            new ClearFaultCodesTool(),
+            new AnalyzeDtcsTool(),
+            new ExportReportTool(),
+            new OpenScreenTool()));
+    }
+
+    AgentToolExecutor(Context context, List<AgentTool> toolList) {
+        this.context = context;
         this.tools = new HashMap<>();
-        registerTools();
+        for (AgentTool tool : toolList) {
+            tools.put(tool.getName(), tool);
+        }
+        Log.i(TAG, "Registered " + tools.size() + " tools: " + tools.keySet());
     }
 
     /**
      * Execute the function_call items of a response.
      * Returns one output per call, to send back as function_call_output items; a call that
      * fails gets its error as the output, so every call_id is answered.
+     *
+     * @param confirmation asks the user in the app before a tool that needs confirmation runs;
+     *     null means no one can be asked, so such tools do not run
      */
-    public List<ToolCallResult> executeToolCalls(List<AgentApiClient.FunctionCall> toolCalls) {
+    public List<ToolCallResult> executeToolCalls(List<AgentApiClient.FunctionCall> toolCalls,
+                                                 ToolConfirmation confirmation) {
         List<ToolCallResult> results = new ArrayList<>();
 
         for (AgentApiClient.FunctionCall toolCall : toolCalls) {
@@ -49,7 +69,7 @@ public class AgentToolExecutor {
             try {
                 JSONObject parameters = new JSONObject(
                     toolCall.arguments == null || toolCall.arguments.isEmpty() ? "{}" : toolCall.arguments);
-                String output = executeTool(toolName, parameters);
+                String output = executeTool(toolName, parameters, confirmation);
                 results.add(new ToolCallResult(toolCallId, output, true));
 
                 Log.i(TAG, "Tool " + toolName + " succeeded: " + output.substring(0,
@@ -68,21 +88,26 @@ public class AgentToolExecutor {
 
     /**
      * Execute a single tool by name with parameters.
+     * A tool that requires confirmation runs only after the user confirms in the app's own
+     * dialog; a "confirm" argument from the model is removed and counts for nothing.
      */
-    public String executeTool(String toolName, JSONObject parameters) throws Exception {
+    public String executeTool(String toolName, JSONObject parameters,
+                              ToolConfirmation confirmation) throws Exception {
         AgentTool tool = tools.get(toolName);
 
         if (tool == null) {
             throw new Exception("Unknown tool: " + toolName + ". Available tools: " + tools.keySet());
         }
 
-        // Check if tool requires confirmation
         if (tool.requiresConfirmation()) {
-            boolean confirmed = parameters.optBoolean("confirm", false);
-            if (!confirmed) {
-                throw new Exception("User confirmation required. " +
-                    tool.getConfirmationMessage(parameters));
+            parameters.remove(MODEL_CONFIRM_ARGUMENT);
+            String message = tool.getConfirmationMessage(parameters);
+            if (confirmation == null || !confirmation.confirm(toolName, message)) {
+                Log.i(TAG, "Tool " + toolName + " not confirmed by the user; not run");
+                throw new Exception("Not run: the user did not confirm " + toolName +
+                    " in the app, so nothing was changed. Do not call it again unless the user asks.");
             }
+            Log.i(TAG, "Tool " + toolName + " confirmed by the user in the app");
         }
 
         return tool.execute(context, parameters);
@@ -105,21 +130,6 @@ public class AgentToolExecutor {
             return tool.getConfirmationMessage(parameters);
         }
         return "Execute " + toolName + "?";
-    }
-
-    private void registerTools() {
-        registerTool(new RunFullScanTool());
-        registerTool(new GetScanResultsTool());
-        registerTool(new ClearFaultCodesTool());
-        registerTool(new AnalyzeDtcsTool());
-        registerTool(new ExportReportTool());
-        registerTool(new OpenScreenTool());
-
-        Log.i(TAG, "Registered " + tools.size() + " tools: " + tools.keySet());
-    }
-
-    private void registerTool(AgentTool tool) {
-        tools.put(tool.getName(), tool);
     }
 
     /**
@@ -155,15 +165,13 @@ public class AgentToolExecutor {
             // clear_fault_codes
             JSONObject clearFaultCodesFunc = new JSONObject();
             clearFaultCodesFunc.put("name", "clear_fault_codes");
-            clearFaultCodesFunc.put("description", "Clear diagnostic trouble codes (requires user confirmation)");
-            JSONObject clearParams = new JSONObject();
-            clearParams.put("type", "object");
-            clearParams.put("properties", new JSONObject().put("confirm", new JSONObject()
-                .put("type", "boolean")
-                .put("description", "User must confirm destructive action")
-            ));
-            clearParams.put("required", new JSONArray().put("confirm"));
-            clearFaultCodesFunc.put("parameters", clearParams);
+            clearFaultCodesFunc.put("description", "Clear diagnostic trouble codes (OBD Service 04). " +
+                "The app asks the user to confirm in its own dialog first; if they decline, nothing is cleared.");
+            clearFaultCodesFunc.put("parameters", new JSONObject()
+                .put("type", "object")
+                .put("properties", new JSONObject())
+                .put("required", new JSONArray())
+            );
             toolList.add(new AgentApiClient.Tool("function", clearFaultCodesFunc));
 
             // analyze_dtcs

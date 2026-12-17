@@ -17,7 +17,7 @@ import java.util.logging.Logger;
  *
  * PROBLEM SOLVED:
  * Multiple activities and services (LiveDataActivity, EcuDiscoveryService, FaultCodeService, etc.)
- * simultaneously access CommService.elm with NO mutual exclusion, causing:
+ * simultaneously reach the adapter with NO mutual exclusion, causing:
  * - Interleaved responses (ECU A's response consumed by Service B)
  * - State corruption (ATH1 left enabled, breaking normal communication)
  * - Timeouts (services waiting for responses that were stolen)
@@ -39,15 +39,12 @@ import java.util.logging.Logger;
  *
  * USAGE:
  * <pre>{@code
- * // Before (UNSAFE - direct access):
- * CommService.elm.setService(OBD_SVC_DATA);
- *
- * // After (SAFE - coordinated access):
- * CommService.coordinator.executeExclusive(
+ * // The app's instance is held by LinkService:
+ * LinkService.get().coordinator().executeExclusive(
  *     "LiveDataActivity",
  *     RequestPriority.LOW,
  *     () -> {
- *         CommService.elm.setService(OBD_SVC_DATA);
+ *         // talk to the adapter
  *         return null;
  *     }
  * ).join();  // Wait for completion

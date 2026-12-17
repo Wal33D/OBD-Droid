@@ -1,0 +1,190 @@
+package com.obddroid.connection;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
+
+import androidx.preference.PreferenceManager;
+
+import com.obddroid.BuildConfig;
+import com.obddroid.R;
+import com.obddroid.legacybridge.LegacyEngineLink;
+import com.obddroid.services.ObdServiceCoordinator;
+
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executor;
+import java.util.logging.Logger;
+
+/**
+ * Holds the app's active {@link ObdLink} for the whole process, so a connection outlives the
+ * activity that opened it. The engine comes from the debug-only setting
+ * {@link ProtocolEngine#PREF_KEY}; a change takes effect at the next connection, never in the
+ * middle of one.
+ *
+ * <p>Screens register their listeners here rather than on a link: the service forwards the
+ * active link's events, so listeners survive an engine switch. Events arrive on the main thread.
+ */
+public final class LinkService {
+
+    private static final Logger log = Logger.getLogger("LinkService");
+
+    private static final LinkService INSTANCE = new LinkService();
+
+    /** Mutual exclusion for features that take the adapter over (formerly CommService.coordinator). */
+    private final ObdServiceCoordinator coordinator = new ObdServiceCoordinator();
+
+    private final List<ObdLink.Listener> listeners = new CopyOnWriteArrayList<>();
+
+    private Context context;
+    private Executor mainThread;
+    private AbstractObdLink active;
+    private volatile ConnectionMedium medium = ConnectionMedium.BLUETOOTH;
+
+    /** Forwards the active link's events to the service's listeners. */
+    private final ObdLink.Listener forwarder = new ObdLink.Listener() {
+        @Override
+        public void onConnectionState(ConnectionState state) {
+            for (ObdLink.Listener l : listeners) {
+                l.onConnectionState(state);
+            }
+        }
+
+        @Override
+        public void onDeviceName(String name) {
+            for (ObdLink.Listener l : listeners) {
+                l.onDeviceName(name);
+            }
+        }
+
+        @Override
+        public void onMessage(String text) {
+            for (ObdLink.Listener l : listeners) {
+                l.onMessage(text);
+            }
+        }
+
+        @Override
+        public void onStatus(String status) {
+            for (ObdLink.Listener l : listeners) {
+                l.onStatus(status);
+            }
+        }
+
+        @Override
+        public void onEcuAddresses(Set<Integer> addresses) {
+            for (ObdLink.Listener l : listeners) {
+                l.onEcuAddresses(addresses);
+            }
+        }
+    };
+
+    private LinkService() {
+    }
+
+    public static LinkService get() {
+        return INSTANCE;
+    }
+
+    /** Called once from the Application; the link itself is created on first use. */
+    public synchronized void init(Context appContext) {
+        if (context == null) {
+            context = appContext.getApplicationContext();
+            Handler main = new Handler(Looper.getMainLooper());
+            mainThread = main::post;
+        }
+    }
+
+    public ObdServiceCoordinator coordinator() {
+        return coordinator;
+    }
+
+    /** The medium chosen in settings or by the adapter screen (formerly CommService.medium). */
+    public ConnectionMedium medium() {
+        return medium;
+    }
+
+    public void setMedium(ConnectionMedium medium) {
+        if (medium != null) {
+            this.medium = medium;
+        }
+    }
+
+    /** The engine the setting asks for now. */
+    public ProtocolEngine selectedEngine() {
+        if (context == null) {
+            return ProtocolEngine.LEGACY;
+        }
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+        return ProtocolEngine.fromPreference(prefs.getString(ProtocolEngine.PREF_KEY, null), BuildConfig.DEBUG);
+    }
+
+    /**
+     * The active link. When the engine setting changed and the current link is idle (no
+     * connection, no demo), it is replaced by one on the selected engine.
+     */
+    public synchronized ObdLink link() {
+        if (context == null) {
+            throw new IllegalStateException("LinkService.init was not called");
+        }
+        ProtocolEngine wanted = selectedEngine();
+        if (active == null) {
+            active = create(wanted);
+        } else if (active.engine() != wanted && isIdle(active)) {
+            log.info("protocol engine: " + active.engine() + " -> " + wanted);
+            active.removeListener(forwarder);
+            active.dispose();
+            active = create(wanted);
+        }
+        return active;
+    }
+
+    /** The active link if one was created, without creating or switching. */
+    public synchronized ObdLink current() {
+        return active;
+    }
+
+    /** The current link state, NONE before any link exists. */
+    public ConnectionState state() {
+        ObdLink l = current();
+        return l != null ? l.state() : ConnectionState.NONE;
+    }
+
+    private static boolean isIdle(ObdLink link) {
+        ConnectionState s = link.state();
+        return !link.isDemoRunning() && s != ConnectionState.CONNECTED && s != ConnectionState.CONNECTING;
+    }
+
+    private AbstractObdLink create(ProtocolEngine engine) {
+        AbstractObdLink link;
+        if (engine == ProtocolEngine.NEW) {
+            link = new NewEngineLink(context, mainThread, new NewEngineLink.Messages() {
+                @Override
+                public String unableToConnect() {
+                    return context.getString(R.string.unabletoconnect);
+                }
+
+                @Override
+                public String connectionLost() {
+                    return context.getString(R.string.connectionlost);
+                }
+            });
+        } else {
+            link = new LegacyEngineLink(context, mainThread);
+        }
+        link.addListener(forwarder);
+        return link;
+    }
+
+    public void addListener(ObdLink.Listener listener) {
+        if (listener != null && !listeners.contains(listener)) {
+            listeners.add(listener);
+        }
+    }
+
+    public void removeListener(ObdLink.Listener listener) {
+        listeners.remove(listener);
+    }
+}

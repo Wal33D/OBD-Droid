@@ -1,6 +1,7 @@
 package com.obddroid.services;
 
 import android.annotation.SuppressLint;
+import com.obddroid.connection.LinkService;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
@@ -124,7 +125,7 @@ public class BluetoothCommService extends CommService
 		}
 
 		// Use coordinator ASYNC to prevent ANR on UI thread
-		CommService.coordinator.executeExclusive(
+		LinkService.get().coordinator().executeExclusive(
 			"BluetoothCommService.connect",
 			RequestPriority.CONNECTION,
 			() -> {
@@ -212,7 +213,7 @@ public class BluetoothCommService extends CommService
 
 		// Use coordinator ASYNC to deduplicate multiple stop calls during disconnect storm
 		// CRITICAL: Don't block UI thread!
-		CommService.coordinator.executeExclusive(
+		LinkService.get().coordinator().executeExclusive(
 			"BluetoothCommService.stop",
 			RequestPriority.CONNECTION,
 			() -> {

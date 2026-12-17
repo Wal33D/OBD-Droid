@@ -33,7 +33,9 @@ import com.obddroid.ecu.EcuDataItem;
 import com.obddroid.obd.ElmProt;
 import com.obddroid.obd.ObdProt;
 import com.obddroid.services.telemetry.RemoteTelemetryManager;
-import com.obddroid.services.CommService;
+import com.obddroid.BuildConfig;
+import com.obddroid.connection.ConnectionMedium;
+import com.obddroid.connection.ProtocolEngine;
 import com.obddroid.R;
 import com.obddroid.utils.SecurePreferences;
 import com.obddroid.utils.SnackbarHelper;
@@ -184,6 +186,12 @@ public class SettingsActivity
 		{
 			// Load the preferences from an XML resource
 			setPreferencesFromResource(R.xml.settings, rootKey);
+			// the protocol engine switch exists in debug builds only (rewrite PLAN.md P3)
+			Preference engine = findPreference(ProtocolEngine.PREF_KEY);
+			if (engine != null)
+			{
+				engine.setVisible(BuildConfig.DEBUG);
+			}
 		}
 
 		@Override
@@ -293,11 +301,11 @@ public class SettingsActivity
 		void setupCommMediaSelection()
 		{
 			ListPreference pref = (ListPreference) findPreference(KEY_COMM_MEDIUM);
-			CommService.MEDIUM[] values = CommService.MEDIUM.values();
+			ConnectionMedium[] values = ConnectionMedium.values();
 			CharSequence[] titles = new CharSequence[values.length];
 			CharSequence[] keys = new CharSequence[values.length];
 			int i = 0;
-			for (CommService.MEDIUM proto : values)
+			for (ConnectionMedium proto : values)
 			{
 				titles[i] = proto.toString();
 				keys[i] = String.valueOf(proto.ordinal());
@@ -663,13 +671,13 @@ public class SettingsActivity
 		void updateNetworkSelections()
 		{
 			boolean networkSelected =
-				String.valueOf(CommService.MEDIUM.NETWORK.ordinal())
+				String.valueOf(ConnectionMedium.NETWORK.ordinal())
 					.equals(prefs.getString(KEY_COMM_MEDIUM,""));
 			boolean bluetoothSelected =
-				String.valueOf(CommService.MEDIUM.BLUETOOTH.ordinal())
+				String.valueOf(ConnectionMedium.BLUETOOTH.ordinal())
 					.equals(prefs.getString(KEY_COMM_MEDIUM,""));
 			boolean usbSelected =
-					String.valueOf(CommService.MEDIUM.USB.ordinal())
+					String.valueOf(ConnectionMedium.USB.ordinal())
 							.equals(prefs.getString(KEY_COMM_MEDIUM,""));
 
 			// enable/disable network specific entries

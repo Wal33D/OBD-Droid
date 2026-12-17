@@ -8,7 +8,8 @@ import android.util.Log;
 import androidx.annotation.Nullable;
 
 import com.obddroid.obd.ElmProt;
-import com.obddroid.services.CommService;
+import com.obddroid.connection.LinkService;
+import com.obddroid.connection.ObdLink;
 import com.obddroid.ecu.EcuInfo;
 import com.obddroid.ecu.EcuManager;
 import com.obddroid.services.VehicleManager;
@@ -17,8 +18,6 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.beans.PropertyChangeEvent;
-import java.beans.PropertyChangeListener;
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileWriter;
@@ -175,7 +174,18 @@ public final class DiscoveryManager implements EcuManager.EcuManagerListener,
     private final Set<Integer> discoveredAddresses = Collections.synchronizedSet(new HashSet<>());
     private final ConcurrentHashMap<Integer, JSONObject> ecuSnapshots = new ConcurrentHashMap<>();
 
-    private final PropertyChangeListener elmListener = this::handleElmPropertyChange;
+    /** Engine status and ECU address events from the active link. */
+    private final ObdLink.Listener linkListener = new ObdLink.Listener() {
+        @Override
+        public void onStatus(String status) {
+            recordStatus(status);
+        }
+
+        @Override
+        public void onEcuAddresses(Set<Integer> addresses) {
+            recordEcuAddressSnapshot(addresses);
+        }
+    };
 
     private final AtomicBoolean initialized = new AtomicBoolean(false);
     private final AtomicBoolean sessionActive = new AtomicBoolean(false);
@@ -238,7 +248,7 @@ public final class DiscoveryManager implements EcuManager.EcuManagerListener,
         recordCapabilities();
 
         // Listen for ECU address/property changes and logical ECU updates
-        CommService.elm.addPropertyChangeListener(elmListener);
+        LinkService.get().addListener(linkListener);
         EcuManager.getInstance().addListener(this);
     }
 
@@ -282,7 +292,7 @@ public final class DiscoveryManager implements EcuManager.EcuManagerListener,
             return;
         }
 
-        CommService.elm.removePropertyChangeListener(elmListener);
+        LinkService.get().removeListener(linkListener);
         EcuManager.getInstance().removeListener(this);
 
         long elapsed = System.currentTimeMillis() - sessionStartMs;
@@ -403,7 +413,7 @@ public final class DiscoveryManager implements EcuManager.EcuManagerListener,
         }
         try {
             JSONObject data = new JSONObject();
-            data.put("connectionType", CommService.medium.name());
+            data.put("connectionType", LinkService.get().medium().name());
             if (!TextUtils.isEmpty(adapterName)) {
                 data.put("adapterName", adapterName);
             }
@@ -426,28 +436,18 @@ public final class DiscoveryManager implements EcuManager.EcuManagerListener,
         return meta;
     }
 
-    private void handleElmPropertyChange(PropertyChangeEvent event) {
+    /** Records an engine status change (the engine's state name) as a discovery event. */
+    private void recordStatus(String status) {
         if (!sessionActive.get()) {
             return;
         }
         try {
-            String propertyName = event.getPropertyName();
-            if (ElmProt.PROP_STATUS.equals(propertyName)) {
-                ElmProt.STAT status = (ElmProt.STAT) event.getNewValue();
-                JSONObject payload = new JSONObject();
-                payload.put("status", status.name());
-                recordEvent(DiscoveryEventType.STATUS,
-                    "Adapter status changed", null, payload);
-            } else if (ElmProt.PROP_ECU_ADDRESS.equals(propertyName)) {
-                Object value = event.getNewValue();
-                if (value instanceof Set) {
-                    @SuppressWarnings("unchecked")
-                    Set<Integer> addresses = (Set<Integer>) value;
-                    recordEcuAddressSnapshot(addresses);
-                }
-            }
+            JSONObject payload = new JSONObject();
+            payload.put("status", status);
+            recordEvent(DiscoveryEventType.STATUS,
+                "Adapter status changed", null, payload);
         } catch (JSONException jsonException) {
-            Log.w(TAG, "Failed to encode property change", jsonException);
+            Log.w(TAG, "Failed to encode status change", jsonException);
         }
     }
 

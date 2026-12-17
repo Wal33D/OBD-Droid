@@ -38,6 +38,17 @@
             android:defaultValue="true"
             android:layout="@layout/preference_indented" />
 
+        <!-- Debug builds only: SettingsActivity shows it when BuildConfig.DEBUG. -->
+        <ListPreference
+            android:key="protocol_engine"
+            android:title="@string/protocol_engine_title"
+            android:summary="@string/protocol_engine_summary"
+            android:entries="@array/protocol_engine_entries"
+            android:entryValues="@array/protocol_engine_values"
+            android:defaultValue="legacy"
+            app:isPreferenceVisible="false"
+            android:layout="@layout/preference_indented" />
+
     </PreferenceCategory>
 
     <PreferenceCategory

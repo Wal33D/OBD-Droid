@@ -48,7 +48,7 @@ import com.hoho.android.usbserial.driver.UsbSerialPort;
 import com.hoho.android.usbserial.driver.UsbSerialProber;
 import com.obddroid.R;
 import com.obddroid.obd.ElmProt;
-import com.obddroid.services.CommService;
+import com.obddroid.connection.ConnectionMedium;
 import com.obddroid.ui.adapters.DeviceAdapter;
 import com.obddroid.utils.PermissionManager;
 import com.obddroid.utils.SnackbarHelper;
@@ -255,7 +255,7 @@ public class UnifiedAdapterSelectionActivity extends AppCompatActivity {
                         .apply();
 
                 Intent intent = new Intent();
-                intent.putExtra(EXTRA_ADAPTER_TYPE, CommService.MEDIUM.NETWORK.name());
+                intent.putExtra(EXTRA_ADAPTER_TYPE, ConnectionMedium.NETWORK.name());
                 intent.putExtra(EXTRA_NETWORK_IP, ip);
                 intent.putExtra(EXTRA_NETWORK_PORT, port);
                 setResult(Activity.RESULT_OK, intent);
@@ -852,7 +852,7 @@ public class UnifiedAdapterSelectionActivity extends AppCompatActivity {
                         }
 
                         Intent intent = new Intent();
-                        intent.putExtra(EXTRA_ADAPTER_TYPE, CommService.MEDIUM.BLUETOOTH.name());
+                        intent.putExtra(EXTRA_ADAPTER_TYPE, ConnectionMedium.BLUETOOTH.name());
                         intent.putExtra(EXTRA_DEVICE_ADDRESS, address);
                         setResult(Activity.RESULT_OK, intent);
                         log.log(Level.FINE, "Sending Bluetooth result...");
@@ -912,7 +912,7 @@ public class UnifiedAdapterSelectionActivity extends AppCompatActivity {
             selectedUsbPort = deviceInfo.usbPort;
 
             Intent intent = new Intent();
-            intent.putExtra(EXTRA_ADAPTER_TYPE, CommService.MEDIUM.USB.name());
+            intent.putExtra(EXTRA_ADAPTER_TYPE, ConnectionMedium.USB.name());
             setResult(Activity.RESULT_OK, intent);
             log.fine("Sending USB result...");
             finish();

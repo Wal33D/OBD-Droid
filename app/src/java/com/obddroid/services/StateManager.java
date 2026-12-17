@@ -1,10 +1,10 @@
 package com.obddroid.services;
 
+import com.obddroid.connection.LinkService;
+import com.obddroid.connection.ObdLink;
 import com.obddroid.ecu.EcuManager;
-import com.obddroid.obd.ElmProt;
 import com.obddroid.obd.ObdProt;
 
-import java.util.TreeSet;
 import java.util.logging.Logger;
 
 /**
@@ -28,7 +28,7 @@ import java.util.logging.Logger;
  * This will:
  * 1. Stop the current service
  * 2. Clear all OBD data collections (PidPvs, VidPvs, TidPvs, etc.)
- * 3. Clear ECU addresses from ElmProt
+ * 3. Clear the ECU addresses the engine learned
  * 4. Reset ELM327 adapter state if needed
  * 5. Clear application-level caches
  * 6. Validate that cleanup succeeded
@@ -162,12 +162,10 @@ public class StateManager {
         try {
             log.info("[1/6] Stopping current service...");
 
-            if (CommService.elm != null) {
-                int currentService = CommService.elm.getService();
-                if (currentService != ObdProt.OBD_SVC_NONE) {
-                    log.info("  → Stopping service: " + ObdProt.getServiceName(currentService));
-                    CommService.elm.setService(ObdProt.OBD_SVC_NONE, false);
-                }
+            ObdLink link = LinkService.get().current();
+            if (link != null && link.isActive()) {
+                log.info("  → Stopping the engine's current service");
+                link.stopActivity();
             }
 
             log.info("  ✓ Service stopped");
@@ -225,27 +223,19 @@ public class StateManager {
     }
 
     /**
-     * Step 3: Clear ECU addresses from ElmProt (CRITICAL!)
+     * Step 3: Clear the ECU addresses the engine learned (CRITICAL!)
      */
     private static boolean clearEcuAddresses() {
         try {
             log.info("[3/6] Clearing ECU addresses...");
 
-            if (CommService.elm != null) {
-                // Use reflection to access and clear ecuAddresses
-                java.lang.reflect.Field addressField = ElmProt.class.getDeclaredField("ecuAddresses");
-                addressField.setAccessible(true);
-                Object addresses = addressField.get(CommService.elm);
-
-                if (addresses instanceof TreeSet) {
-                    @SuppressWarnings("unchecked")
-                    TreeSet<Integer> ecuAddresses = (TreeSet<Integer>) addresses;
-
-                    if (!ecuAddresses.isEmpty()) {
-                        log.info("  → Clearing " + ecuAddresses.size() + " ECU addresses");
-                        ecuAddresses.clear();
-                    }
+            ObdLink link = LinkService.get().current();
+            if (link != null) {
+                int count = link.ecuAddresses().size();
+                if (count > 0) {
+                    log.info("  → Clearing " + count + " ECU addresses");
                 }
+                link.clearEcuSelection();
             }
 
             // Also clear EcuManager
@@ -253,7 +243,7 @@ public class StateManager {
 
             log.info("  ✓ ECU addresses cleared");
             return true;
-        } catch (ReflectiveOperationException | SecurityException e) {
+        } catch (RuntimeException e) {
             log.severe("  ✗ Failed to clear ECU addresses: " + e.getMessage());
             return false;
         }
@@ -266,31 +256,32 @@ public class StateManager {
         try {
             log.info("[4/6] Resetting adapter state (level: " + level + ")...");
 
-            if (CommService.elm == null) {
-                log.warning("  ! ELM not available, skipping adapter reset");
+            ObdLink link = LinkService.get().current();
+            if (link == null) {
+                log.warning("  ! No adapter link, skipping adapter reset");
                 return true;
             }
 
             if (level == CleanupLevel.FULL) {
                 // FULL reset: ATZ (complete adapter reboot)
                 log.info("  → Sending ATZ (full reset)");
-                CommService.elm.sendTelegram("ATZ".toCharArray());
+                link.sendRaw("ATZ");
                 Thread.sleep(2000); // Wait for adapter to restart
 
                 log.info("  → Sending ATD (reset to defaults)");
-                CommService.elm.sendTelegram("ATD".toCharArray());
+                link.sendRaw("ATD");
                 Thread.sleep(500);
 
             } else if (level == CleanupLevel.HARD) {
                 // HARD reset: ATD (reset to defaults)
                 log.info("  → Sending ATD (reset to defaults)");
-                CommService.elm.sendTelegram("ATD".toCharArray());
+                link.sendRaw("ATD");
                 Thread.sleep(500);
             }
 
             // Always ensure headers are disabled
             log.info("  → Disabling headers (ATH0)");
-            CommService.elm.sendTelegram("ATH0".toCharArray());
+            link.sendRaw("ATH0");
             Thread.sleep(200);
 
             log.info("  ✓ Adapter state reset");
@@ -332,8 +323,9 @@ public class StateManager {
             boolean isClean = true;
 
             // Check service is NONE
-            if (CommService.elm != null && CommService.elm.getService() != ObdProt.OBD_SVC_NONE) {
-                log.warning("  ! Service not set to NONE: " + CommService.elm.getService());
+            ObdLink link = LinkService.get().current();
+            if (link != null && link.isActive()) {
+                log.warning("  ! The engine is still running a service");
                 isClean = false;
             }
 
@@ -344,22 +336,9 @@ public class StateManager {
             }
 
             // Check ecuAddresses is empty
-            try {
-                java.lang.reflect.Field addressField = ElmProt.class.getDeclaredField("ecuAddresses");
-                addressField.setAccessible(true);
-                Object addresses = addressField.get(CommService.elm);
-
-                if (addresses instanceof TreeSet) {
-                    @SuppressWarnings("unchecked")
-                    TreeSet<Integer> ecuAddresses = (TreeSet<Integer>) addresses;
-
-                    if (!ecuAddresses.isEmpty()) {
-                        log.warning("  ! ecuAddresses not empty: " + ecuAddresses.size() + " addresses remain");
-                        isClean = false;
-                    }
-                }
-            } catch (ReflectiveOperationException | SecurityException e) {
-                log.warning("  ! Could not validate ecuAddresses: " + e.getMessage());
+            if (link != null && !link.ecuAddresses().isEmpty()) {
+                log.warning("  ! ecuAddresses not empty: " + link.ecuAddresses().size() + " addresses remain");
+                isClean = false;
             }
 
             if (isClean) {

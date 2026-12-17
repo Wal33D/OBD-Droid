@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug-only engine switch (rewrite PLAN.md P3). Not translated: release builds hide it. -->
+<resources>
+    <string name="protocol_engine_title" translatable="false">Protocol engine (debug)</string>
+    <string name="protocol_engine_summary" translatable="false">%s. Takes effect at the next connection.</string>
+    <string-array name="protocol_engine_entries" translatable="false">
+        <item>Legacy engine</item>
+        <item>New engine (com.obddroid.link)</item>
+    </string-array>
+    <string-array name="protocol_engine_values" translatable="false">
+        <item>legacy</item>
+        <item>new</item>
+    </string-array>
+</resources>

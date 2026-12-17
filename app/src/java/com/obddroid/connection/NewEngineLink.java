@@ -1,0 +1,351 @@
+package com.obddroid.connection;
+
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothManager;
+import android.content.Context;
+import android.hardware.usb.UsbDevice;
+import android.hardware.usb.UsbManager;
+
+import com.hoho.android.usbserial.driver.UsbSerialPort;
+import com.obddroid.link.Clock;
+import com.obddroid.link.FreezeFrame;
+import com.obddroid.link.LinkCall;
+import com.obddroid.link.LinkListener;
+import com.obddroid.link.LinkOptions;
+import com.obddroid.link.LinkState;
+import com.obddroid.link.ObdError;
+import com.obddroid.link.ObdResult;
+import com.obddroid.link.SupportedPidCache;
+import com.obddroid.link.VehicleLink;
+import com.obddroid.link.android.BluetoothSppTransport;
+import com.obddroid.link.android.TcpTransport;
+import com.obddroid.link.android.UsbSerialTransport;
+import com.obddroid.link.decode.Dtc;
+import com.obddroid.link.decode.PidTable;
+import com.obddroid.link.decode.SupportedPids;
+import com.obddroid.link.decode.VehicleInfo;
+import com.obddroid.link.value.ValueStore;
+
+import java.io.IOException;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.Executor;
+import java.util.logging.Logger;
+
+/**
+ * {@link ObdLink} over com.obddroid.link: a {@link VehicleLink} on the Android transports of
+ * com.obddroid.link.android. Selected by the debug setting {@link ProtocolEngine#NEW}.
+ *
+ * <p>Connection states follow the transport: {@link ConnectionState#CONNECTED} once it is open
+ * and the engine initialises the adapter, {@link ConnectionState#OFFLINE} when it closes or is
+ * lost. The engine's own link state goes to {@link Listener#onStatus(String)}. The demo source
+ * runs on the same engine but is not an adapter connection, so it reports only statuses.
+ */
+public final class NewEngineLink extends AbstractObdLink {
+
+    private static final Logger log = Logger.getLogger("NewEngineLink");
+
+    /** Time allowed for a raw adapter command. */
+    private static final long RAW_TIMEOUT_MILLIS = 2_000L;
+
+    /** User-facing texts, so the link needs no resources (and runs in unit tests). */
+    public interface Messages {
+        String unableToConnect();
+
+        String connectionLost();
+    }
+
+    private final Context context;
+    private final Messages messages;
+    private final VehicleLink link;
+
+    private volatile boolean demo;
+    private volatile boolean closing;
+    private volatile String deviceName;
+
+    private final LinkListener engineListener = new LinkListener() {
+        @Override
+        public void onStateChanged(LinkState previous, LinkState current) {
+            onEngineState(previous, current);
+        }
+
+        @Override
+        public void onInitStep(int step, String command, String outcome) {
+            log.fine("init step " + step + " " + command + ": " + outcome);
+        }
+    };
+
+    /**
+     * @param context  any context, for system services; null in unit tests (no Bluetooth or USB)
+     * @param dispatch where listeners and callbacks run (the main thread in the app)
+     */
+    public NewEngineLink(Context context, Executor dispatch, Messages messages) {
+        this(context, dispatch, messages, PidTable.standard());
+    }
+
+    NewEngineLink(Context context, Executor dispatch, Messages messages, PidTable table) {
+        super(dispatch);
+        this.context = context == null ? null : context.getApplicationContext();
+        this.messages = messages;
+        ValueStore store = new ValueStore(table, Clock.SYSTEM);
+        SupportedPidCache cache = new SupportedPidCache(SupportedPidCache.memoryStorage(), Clock.SYSTEM);
+        this.link = new VehicleLink(store, cache, Clock.SYSTEM, table, null);
+        this.link.addListener(engineListener);
+    }
+
+    /** The engine underneath, for callers moved onto it directly. */
+    public VehicleLink vehicleLink() {
+        return link;
+    }
+
+    @Override
+    public ProtocolEngine engine() {
+        return ProtocolEngine.NEW;
+    }
+
+    @Override
+    public boolean isDemoRunning() {
+        return demo;
+    }
+
+    // ---- connection lifecycle ----------------------------------------------------------------
+
+    @Override
+    public void connectBluetooth(BluetoothDevice device, boolean secure) {
+        // The SPP transport always opens a secure RFCOMM socket; "secure" is the old engine's choice.
+        BluetoothAdapter adapter = null;
+        if (context != null) {
+            BluetoothManager bm = (BluetoothManager) context.getSystemService(Context.BLUETOOTH_SERVICE);
+            adapter = bm != null ? bm.getAdapter() : null;
+        }
+        final BluetoothAdapter bt = adapter;
+        String address = device != null ? device.getAddress() : null;
+        open(ConnectionMedium.BLUETOOTH, bluetoothName(device), address,
+                () -> BluetoothSppTransport.open(bt, device));
+    }
+
+    @Override
+    public void connectUsb(UsbSerialPort port) {
+        UsbDevice device = port != null ? port.getDriver().getDevice() : null;
+        UsbManager manager = context != null ? (UsbManager) context.getSystemService(Context.USB_SERVICE) : null;
+        String name = device != null && device.getProductName() != null ? device.getProductName() : "USB";
+        String id = device != null
+                ? UsbSerialTransport.adapterId(device.getVendorId(), device.getProductId(), usbSerial(device))
+                : null;
+        open(ConnectionMedium.USB, name, id, () -> {
+            if (manager == null || device == null) {
+                throw new IOException("no USB device");
+            }
+            return UsbSerialTransport.open(manager, device, Clock.SYSTEM);
+        });
+    }
+
+    @Override
+    public void connectNetwork(String host, int port) {
+        open(ConnectionMedium.NETWORK, host + ":" + port, TcpTransport.adapterId(host, port),
+                () -> TcpTransport.open(host, port));
+    }
+
+    private void open(ConnectionMedium medium, String name, String adapterId, VehicleLink.TransportOpener opener) {
+        stopDemoQuietly();
+        setMedium(medium);
+        deviceName = name;
+        closing = true; // until CONNECTING: closing an open connection first is expected
+        link.connect(opener, LinkOptions.defaults(), adapterId);
+    }
+
+    @Override
+    public void disconnect() {
+        closing = true;
+        link.disconnect();
+        ConnectionState s = state();
+        if (!demo && (s == ConnectionState.CONNECTING || s == ConnectionState.CONNECTED)) {
+            setState(ConnectionState.OFFLINE);
+        }
+    }
+
+    @Override
+    public void initialize() {
+        // VehicleLink.connect already ran the initialisation sequence (spec 4.2).
+    }
+
+    @Override
+    public void sleep() {
+        link.stopPolling();
+    }
+
+    @Override
+    public void startDemo() {
+        if (demo) {
+            return;
+        }
+        if (state() == ConnectionState.CONNECTED || state() == ConnectionState.CONNECTING) {
+            disconnect();
+        }
+        demo = true;
+        link.connect(DemoTransport::create, LinkOptions.defaults(), "demo");
+    }
+
+    @Override
+    public void stopDemo() {
+        stopDemoQuietly();
+    }
+
+    private void stopDemoQuietly() {
+        if (demo) {
+            closing = true;
+            link.disconnect();
+            demo = false;
+        }
+    }
+
+    // ---- engine events -----------------------------------------------------------------------
+
+    private void onEngineState(LinkState previous, LinkState current) {
+        fireStatus(current.name());
+        if (current == LinkState.VEHICLE_CONNECTED || current == LinkState.ECU_SELECTED) {
+            SupportedPids pids = link.supportedPids();
+            if (pids != null && !pids.ecus().isEmpty()) {
+                fireEcuAddresses(pids.ecus());
+            }
+        }
+        if (demo) {
+            return;
+        }
+        switch (current) {
+            case CONNECTING:
+                // Closing the previous connection is over; a drop from here on is unexpected.
+                closing = false;
+                setState(ConnectionState.CONNECTING);
+                break;
+            case DISCONNECTED:
+            case LINK_LOST:
+                ConnectionState before = state();
+                if (before != ConnectionState.CONNECTING && before != ConnectionState.CONNECTED) {
+                    break; // the demo or an earlier connection closing: nothing to report
+                }
+                setState(ConnectionState.OFFLINE);
+                if (!closing) {
+                    fireMessage(before == ConnectionState.CONNECTING
+                            ? messages.unableToConnect()
+                            : messages.connectionLost());
+                }
+                break;
+            default:
+                // The transport is open: the adapter is initialising or talking to the vehicle.
+                if (state() != ConnectionState.CONNECTED) {
+                    fireDeviceName(deviceName);
+                    setState(ConnectionState.CONNECTED);
+                }
+                break;
+        }
+    }
+
+    // ---- requests ----------------------------------------------------------------------------
+
+    @Override
+    public void stopActivity() {
+        link.stopPolling();
+    }
+
+    @Override
+    public boolean isActive() {
+        LinkState s = link.state();
+        return link.pollPlan() != null && s != LinkState.STOPPED && s != LinkState.DISCONNECTED;
+    }
+
+    @Override
+    public void clearEcuSelection() {
+        link.selectAllEcus();
+    }
+
+    @Override
+    public Set<Integer> ecuAddresses() {
+        SupportedPids pids = link.supportedPids();
+        return pids != null ? pids.ecus() : Collections.emptySet();
+    }
+
+    @Override
+    public void sendRaw(String command) {
+        link.raw(command, RAW_TIMEOUT_MILLIS);
+    }
+
+    @Override
+    public ValueStore values() {
+        return link.valueStore();
+    }
+
+    @Override
+    public void readDtcs(Dtc.Kind kind, Callback<ObdResult<List<Dtc>>> callback) {
+        forward(link.readDtcs(kind, true), callback);
+    }
+
+    @Override
+    public void freezeFrame(int frame, Callback<ObdResult<FreezeFrame>> callback) {
+        forward(link.freezeFrame(frame), callback);
+    }
+
+    @Override
+    public void vehicleInfo(int infoType, Callback<ObdResult<List<VehicleInfo>>> callback) {
+        forward(link.vehicleInfo(infoType, true), callback);
+    }
+
+    @Override
+    public void selectEcu(int ecu, Callback<ObdResult<Integer>> callback) {
+        forward(ecu < 0 ? link.selectAllEcus() : link.selectEcu(ecu), callback);
+    }
+
+    /** Hands a call's outcome to the callback on the dispatch thread; a throw or cancel becomes an error. */
+    private <T> void forward(LinkCall<ObdResult<T>> call, Callback<ObdResult<T>> callback) {
+        call.whenDone(new LinkCall.Callback<ObdResult<T>>() {
+            @Override
+            public void onResult(ObdResult<T> value) {
+                deliver(callback, value);
+            }
+
+            @Override
+            public void onFailure(Throwable error) {
+                log.warning("request failed: " + error);
+                deliver(callback, ObdResult.failure(ObdError.LINK_LOST));
+            }
+
+            @Override
+            public void onCancelled() {
+                deliver(callback, ObdResult.failure(ObdError.CANCELLED));
+            }
+        });
+    }
+
+    @Override
+    public void dispose() {
+        closing = true;
+        demo = false;
+        link.removeListener(engineListener);
+        link.shutdown();
+        setState(ConnectionState.OFFLINE);
+    }
+
+    // ---- helpers -----------------------------------------------------------------------------
+
+    private static String bluetoothName(BluetoothDevice device) {
+        if (device == null) {
+            return null;
+        }
+        try {
+            String name = device.getName();
+            return name != null ? name : device.getAddress();
+        } catch (SecurityException e) {
+            return device.getAddress();
+        }
+    }
+
+    private static String usbSerial(UsbDevice device) {
+        try {
+            return device.getSerialNumber();
+        } catch (SecurityException e) {
+            return null;
+        }
+    }
+}

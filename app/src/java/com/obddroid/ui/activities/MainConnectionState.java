@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * Holds the operating mode, the ECU state reported by the protocol, and the reconnect and disconnect
  * guards, and answers the questions MainActivity asks about them (which status to show, whether a
  * reconnect may start, what to do with a negative response). It has no Android dependencies, so the
- * decisions are unit tested; MainActivity keeps the side effects (CommService, VehicleManager, views).
+ * decisions are unit tested; MainActivity keeps the side effects (LinkService, VehicleManager, views).
  */
 final class MainConnectionState {
 
@@ -199,7 +199,7 @@ final class MainConnectionState {
      *
      * @param enabled          the auto_reconnect_on_startup preference
      * @param lastAdapterType  LAST_ADAPTER_TYPE preference, or null
-     * @param commConnected    true when the activity's CommService reports CONNECTED
+     * @param commConnected    true when LinkService's link reports CONNECTED
      * @param elmStatus        CommService.elm status, or null when there is no protocol instance
      */
     AutoReconnect checkAutoReconnect(boolean enabled, String lastAdapterType,
@@ -214,8 +214,7 @@ final class MainConnectionState {
         if (lastAdapterType == null) {
             return AutoReconnect.NO_ADAPTER;
         }
-        // After the activity is recreated the CommService reference can be gone while the link is up,
-        // so the protocol status counts too.
+        // The protocol status counts too: the old engine can report a live vehicle link on its own.
         if (commConnected || isElmLinkUp(elmStatus)) {
             return AutoReconnect.ALREADY_CONNECTED;
         }

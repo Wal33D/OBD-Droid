@@ -80,10 +80,11 @@ import com.obddroid.common.ProcessVariables.TypedPvChangeListener;
 import com.obddroid.ui.adapters.FaultCodeAdapter;
 import com.obddroid.ui.adapters.ObdItemAdapter;
 import com.obddroid.ui.adapters.TestResultAdapter;
-import com.obddroid.services.BluetoothCommService;
+import com.obddroid.connection.ConnectionMedium;
+import com.obddroid.connection.ConnectionState;
+import com.obddroid.connection.LinkService;
+import com.obddroid.connection.ObdLink;
 import com.obddroid.services.CommService;
-import com.obddroid.services.NetworkCommService;
-import com.obddroid.services.UsbCommService;
 import com.obddroid.services.ObdDataService;
 import com.obddroid.services.StateManager;
 import com.obddroid.ui.components.AutoHider;
@@ -261,10 +262,51 @@ public class MainActivity extends AppCompatActivity
 
         }
     };
-    /**
-     * Member object for the BT comm services
-     */
-    private CommService mCommService = null;
+    /** The app's connection, held by LinkService so it outlives this activity. */
+    private static ObdLink link()
+    {
+        return LinkService.get().link();
+    }
+
+    /** Disconnects the active link, if one exists. */
+    private static void disconnectLink()
+    {
+        ObdLink current = LinkService.get().current();
+        if (current != null)
+        {
+            current.disconnect();
+        }
+    }
+
+    /** Link events, posted as the handler messages the old comm services sent. */
+    private final ObdLink.Listener linkListener = new ObdLink.Listener()
+    {
+        @Override
+        public void onConnectionState(ConnectionState state)
+        {
+            mHandler.obtainMessage(MESSAGE_STATE_CHANGE, state).sendToTarget();
+        }
+
+        @Override
+        public void onDeviceName(String name)
+        {
+            Message msg = mHandler.obtainMessage(MESSAGE_DEVICE_NAME);
+            Bundle bundle = new Bundle();
+            bundle.putString(DEVICE_NAME, name);
+            msg.setData(bundle);
+            mHandler.sendMessage(msg);
+        }
+
+        @Override
+        public void onMessage(String text)
+        {
+            Message msg = mHandler.obtainMessage(MESSAGE_TOAST);
+            Bundle bundle = new Bundle();
+            bundle.putString(TOAST, text);
+            msg.setData(bundle);
+            mHandler.sendMessage(msg);
+        }
+    };
     /** Time the ELM low-power command gets to go out before the link is closed on destroy. */
     private static final long ELM_SLEEP_FLUSH_MS = 100;
     /**
@@ -412,7 +454,7 @@ public class MainActivity extends AppCompatActivity
                     case MESSAGE_STATE_CHANGE:
                         // log trace message for received handler notification event
                         log.log(Level.FINEST, String.format("State change: %s", msg.toString()));
-                        switch ((CommService.STATE) msg.obj)
+                        switch ((ConnectionState) msg.obj)
                         {
                             case CONNECTED:
                                 // Only call onConnect() for NEW connections, not when already connected
@@ -808,6 +850,8 @@ public class MainActivity extends AppCompatActivity
         setDataListeners();
         // automate elm status display
         CommService.elm.addPropertyChangeListener(this);
+        // adapter connection events
+        LinkService.get().addListener(linkListener);
 
         // Initialize action bar
         ActionBar actionBar = getSupportActionBar();
@@ -837,10 +881,10 @@ public class MainActivity extends AppCompatActivity
         // override comm medium with USB connect intent
         if ("android.hardware.usb.action.USB_DEVICE_ATTACHED".equals(getIntent().getAction()))
         {
-            CommService.medium = CommService.MEDIUM.USB;
+            LinkService.get().setMedium(ConnectionMedium.USB);
         }
 
-        switch (CommService.medium)
+        switch (LinkService.get().medium())
         {
             case BLUETOOTH:
                 // Get local Bluetooth adapter
@@ -886,7 +930,7 @@ public class MainActivity extends AppCompatActivity
     {
         super.onStart();
         // If the adapter is null, then Bluetooth is not supported
-        if (CommService.medium == CommService.MEDIUM.BLUETOOTH && mBluetoothAdapter == null)
+        if (LinkService.get().medium() == ConnectionMedium.BLUETOOTH && mBluetoothAdapter == null)
         {
             // start ELM protocol demo loop
             setMode(MODE.DEMO);
@@ -927,7 +971,7 @@ public class MainActivity extends AppCompatActivity
 
         // Restore OBD service if it was stopped by child activity (e.g., EmissionsActivity)
         // This prevents Bluetooth timeout disconnects when returning to MainActivity
-        if (CommService.elm != null && mCommService != null && connection.getMode() == MODE.ONLINE)
+        if (CommService.elm != null && LinkService.get().current() != null && connection.getMode() == MODE.ONLINE)
         {
             int currentService = CommService.elm.getService();
 
@@ -958,15 +1002,16 @@ public class MainActivity extends AppCompatActivity
     }
 
     /**
-     * Synchronize UI connection status with actual CommService state
+     * Synchronize UI connection status with the actual link state
      * Called on onResume() to prevent stuck "Connecting..." state
      */
     private void updateConnectionStatusUI()
     {
-        // Check actual CommService state and update UI accordingly
-        if (mCommService != null)
+        // Check the actual link state and update UI accordingly
+        ObdLink currentLink = LinkService.get().current();
+        if (currentLink != null)
         {
-            CommService.STATE currentState = mCommService.getState();
+            ConnectionState currentState = currentLink.state();
 
             switch (currentState)
             {
@@ -1003,7 +1048,7 @@ public class MainActivity extends AppCompatActivity
         }
         else
         {
-            // No CommService means offline
+            // No link means offline
             if (connection.getMode() != MODE.OFFLINE && connection.getMode() != MODE.DEMO && connection.getMode() != MODE.FILE)
             {
                 setStatus(getString(R.string.status_connect_device));
@@ -1075,12 +1120,17 @@ public class MainActivity extends AppCompatActivity
 
         // Reduce ELM power consumption by setting it to sleep. The link is closed
         // ELM_SLEEP_FLUSH_MS later (below) so the command can go out without blocking the main thread.
-        CommService.elm.goToSleep();
+        ObdLink closingLink = LinkService.get().current();
+        if (closingLink != null)
+        {
+            closingLink.sleep();
+        }
 
         /* don't listen to ELM data changes any more */
         removeDataListeners();
         // don't listen to ELM property changes any more
         CommService.elm.removePropertyChangeListener(this);
+        LinkService.get().removeListener(linkListener);
 
         // Shutdown database update manager
         if (databaseUpdateManager != null) {
@@ -1091,13 +1141,12 @@ public class MainActivity extends AppCompatActivity
         setMode(MODE.OFFLINE);
 
         // stop communication service, then restore the Bluetooth state, once the sleep command is out
-        final CommService commService = mCommService;
         final BluetoothAdapter btAdapter = mBluetoothAdapter;
         final boolean restoreBtOff = !initialBtStateEnabled;
         new Handler(Looper.getMainLooper()).postDelayed(() -> {
-            if (commService != null)
+            if (closingLink != null)
             {
-                commService.stop();
+                closingLink.disconnect();
             }
 
             // if bluetooth adapter was switched OFF before ...
@@ -1405,10 +1454,10 @@ public class MainActivity extends AppCompatActivity
         }
 
         // Stop any ongoing connection attempts
-        if (mCommService != null) {
+        if (LinkService.get().current() != null) {
             log.info("Stopping existing communication service");
             try {
-                mCommService.stop();
+                disconnectLink();
             } catch (Exception e) {
                 log.warning("Error stopping CommService: " + e.getMessage());
             }
@@ -1520,8 +1569,7 @@ public class MainActivity extends AppCompatActivity
                 // DeviceListActivity returns with a device to connect
                 if (resultCode == Activity.RESULT_OK)
                 {
-                    mCommService = new UsbCommService(this, mHandler);
-                    mCommService.connect(UsbDeviceListActivity.selectedPort, true);
+                    link().connectUsb(UsbDeviceListActivity.selectedPort);
                 } else
                 {
                     setMode(MODE.OFFLINE);
@@ -1543,7 +1591,7 @@ public class MainActivity extends AppCompatActivity
                     // Handle adapter types
                     if (adapterType != null) {
                         try {
-                            CommService.MEDIUM medium = CommService.MEDIUM.valueOf(adapterType);
+                            ConnectionMedium medium = ConnectionMedium.valueOf(adapterType);
 
                             switch (medium) {
                                 case BLUETOOTH:
@@ -1586,8 +1634,7 @@ public class MainActivity extends AppCompatActivity
                                             .putString("LAST_ADAPTER_TYPE", "USB")
                                             .apply();
                                         log.info("USB adapter type saved successfully");
-                                        mCommService = new UsbCommService(this, mHandler);
-                                        mCommService.connect(UnifiedAdapterSelectionActivity.selectedUsbPort, true);
+                                        link().connectUsb(UnifiedAdapterSelectionActivity.selectedUsbPort);
 
                                         // Schedule backup VIN retrieval trigger for USB
                                         new Handler(Looper.getMainLooper()).postDelayed(() -> {
@@ -1769,9 +1816,9 @@ public class MainActivity extends AppCompatActivity
         // set default comm medium
         if (key == null || SettingsActivity.KEY_COMM_MEDIUM.equals(key))
         {
-            CommService.medium =
-                    CommService.MEDIUM.values()[
-                            getPrefsInt(SettingsActivity.KEY_COMM_MEDIUM, 0)];
+            LinkService.get().setMedium(
+                    ConnectionMedium.values()[
+                            getPrefsInt(SettingsActivity.KEY_COMM_MEDIUM, 0)]);
         }
 
         // enable/disable ELM adaptive timing
@@ -2407,7 +2454,7 @@ public class MainActivity extends AppCompatActivity
     {
         if (getMode() == MODE.DEMO)
         {
-            ElmProt.runDemo = false;
+            link().stopDemo();
             // Clear vehicle data when stopping demo
             VehicleManager.getInstance().clearVehicle();
             SnackbarHelper.showInfo(this, getString(R.string.demo_stopped));
@@ -2431,9 +2478,8 @@ public class MainActivity extends AppCompatActivity
             menuController.showConnected(true);
 
             updateServiceMenuItems(true);
-            /* The Thread object for processing the demo mode loop */
-            Thread demoThread = new Thread(CommService.elm);
-            demoThread.start();
+            // the engine's demo source: simulated data without an adapter
+            link().startDemo();
 
             // Ensure we stay on the main list view after starting demo mode
             setDataViewMode(DATA_VIEW_MODE.LIST);
@@ -2523,8 +2569,7 @@ public class MainActivity extends AppCompatActivity
         // Get the BluetoothDevice object
         BluetoothDevice device = mBluetoothAdapter.getRemoteDevice(address);
         // Attempt to connect to the device
-        mCommService = new BluetoothCommService(this, mHandler);
-        mCommService.connect(device, secure);
+        link().connectBluetooth(device, secure);
 
         // Clear the manual reconnecting flag after a reasonable timeout
         // Since connect() is now async, we need to ensure the flag gets cleared
@@ -2546,8 +2591,7 @@ public class MainActivity extends AppCompatActivity
     private void connectNetworkDevice(String address, int port)
     {
         // Attempt to connect to the device
-        mCommService = new NetworkCommService(this, mHandler);
-        ((NetworkCommService) mCommService).connect(address, port);
+        link().connectNetwork(address, port);
 
         // Clear the manual reconnecting flag after a reasonable timeout
         // Since connect() is now async, we need to ensure the flag gets cleared
@@ -2607,10 +2651,9 @@ public class MainActivity extends AppCompatActivity
         }, 30000);
 
         // Stop any existing communication service before reconnecting
-        if (mCommService != null) {
+        if (LinkService.get().current() != null) {
             log.info("Stopping existing communication service for manual reconnect");
-            mCommService.stop();
-            mCommService = null;
+            disconnectLink();
         }
 
         try {
@@ -2669,10 +2712,8 @@ public class MainActivity extends AppCompatActivity
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
         String lastAdapterType = prefs.getString("LAST_ADAPTER_TYPE", null);
 
-        // Check if we're already connected using BOTH mCommService AND ElmProt status
-        // IMPORTANT: When MainActivity recreates, mCommService may be null even though
-        // connection is still active. Check ElmProt status as fallback.
-        boolean isCommServiceConnected = (mCommService != null && mCommService.getState() == CommService.STATE.CONNECTED);
+        // Check if we're already connected using BOTH the link state AND ElmProt status
+        boolean isCommServiceConnected = LinkService.get().state() == ConnectionState.CONNECTED;
         ElmProt.STAT elmStatus = CommService.elm != null ? CommService.elm.getStatus() : null;
 
         // Only runs once per session; every outcome but ALREADY_CHECKED is logged once
@@ -3020,8 +3061,8 @@ public class MainActivity extends AppCompatActivity
         setStatus(getString(R.string.title_connected_to, mConnectedDeviceName));
         // begin discovery logging prior to issuing adapter reset so we capture early events
         DiscoveryManager.getInstance().startSession(mConnectedDeviceName);
-        // send RESET to Elm adapter
-        CommService.elm.reset();
+        // start the adapter session (the old engine resets the ELM adapter here)
+        link().initialize();
 
         CoPilotController.getInstance().startSession(mConnectedDeviceName);
 
@@ -3058,8 +3099,8 @@ public class MainActivity extends AppCompatActivity
         VehicleManager.getInstance().clearVehicle();
 
         // Stop communication service to ensure clean disconnect
-        if (mCommService != null) {
-            mCommService.stop();
+        if (LinkService.get().current() != null) {
+            disconnectLink();
             log.info("Stopped communication service on disconnect");
         }
 
@@ -3276,10 +3317,7 @@ public class MainActivity extends AppCompatActivity
         if (confirmButton != null) {
             confirmButton.setOnClickListener(v -> {
                 // stop communication service
-                if (mCommService != null)
-                {
-                    mCommService.stop();
-                }
+                disconnectLink();
                 setMode(MODE.OFFLINE);
                 // Reset ECU connection state
                 connection.resetEcu();

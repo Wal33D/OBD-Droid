@@ -20,20 +20,6 @@ import java.util.logging.Logger;
  */
 public abstract class CommService
 {
-	/** communication media */
-	public enum MEDIUM
-	{
-		BLUETOOTH,    ///< Bluetooth device
-		USB,          ///< USB device
-		NETWORK       ///< Network/WIFI device
-	}
-
-	/** media type selection */
-	public static MEDIUM medium = MEDIUM.BLUETOOTH;
-
-	/** OBD Service Coordinator - provides mutual exclusion for adapter access */
-	public static final ObdServiceCoordinator coordinator = new ObdServiceCoordinator();
-
 	/** Constants that indicate the current connection state */
 	public enum STATE
 	{

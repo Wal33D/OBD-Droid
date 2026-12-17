@@ -197,7 +197,11 @@ public class HomeActivity extends AppCompatActivity {
 
         @Override
         public void selectAdapter() {
+            boolean wasUp = connector.isLinkUp() || session.mode() != OperatingMode.OFFLINE;
             connector.dropConnection();
+            if (wasUp) {
+                forgetVehicle();
+            }
             overlay.setState(ConnectionOverlayController.State.OFFLINE);
             refreshStatus();
             openPicker();
@@ -410,17 +414,22 @@ public class HomeActivity extends AppCompatActivity {
                 .setMessage(R.string.home_disconnect_message)
                 .setPositiveButton(R.string.home_disconnect_yes, (d, w) -> {
                     if (connector.disconnect()) {
-                        VehicleManager vm = VehicleManager.getInstance();
-                        if (vm != null) {
-                            vm.setECUConnectionState(VehicleStatus.DISCONNECTED);
-                            vm.clearVehicle();
-                        }
+                        forgetVehicle();
                         overlay.setState(ConnectionOverlayController.State.OFFLINE);
                         refreshStatus();
                     }
                 })
                 .setNegativeButton(R.string.home_disconnect_no, null)
                 .show();
+    }
+
+    /** The footer goes back to "no vehicle". */
+    private void forgetVehicle() {
+        VehicleManager vm = VehicleManager.getInstance();
+        if (vm != null) {
+            vm.setECUConnectionState(VehicleStatus.DISCONNECTED);
+            vm.clearVehicle();
+        }
     }
 
     /** The overlay was tapped: reconnect when offline, dismiss a failure. */
@@ -546,7 +555,12 @@ public class HomeActivity extends AppCompatActivity {
         if (line != null) {
             statusText = getString(line.textRes);
         }
-        if (!testControl.isOpen()) {
+        if (testControl.isOpen()) {
+            ActionBar bar = getSupportActionBar();
+            if (bar != null) {
+                bar.setSubtitle(statusText);
+            }
+        } else {
             setTitles(getString(R.string.home_title), true);
         }
         menuController.showConnected(session.mode().showsConnected());

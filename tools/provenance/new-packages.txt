@@ -62,3 +62,8 @@ app/src/test/java/com/obddroid/ui/settings/
 app/src/main/res/layout/activity_app_settings.xml
 app/src/main/res/values/strings_settings.xml
 app/src/main/res/values/themes_settings.xml
+
+# P6 gauge dashboard, head-up display and chart (obd-7ba.16, R6d)
+app/src/java/com/obddroid/ui/valueviews/
+app/src/test/java/com/obddroid/ui/valueviews/
+app/src/main/res/values/value_screens.xml

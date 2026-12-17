@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Gauge dashboard, head-up display and chart (docs/ui-spec.md 3.3-3.5; obd-7ba.16).
+  OBD-Droid's own entries, written for the P6 rewrite.
+-->
+<resources>
+    <!-- Titles -->
+    <string name="vs_dashboard_title">Gauges</string>
+    <string name="vs_hud_title">Head-up display</string>
+    <string name="vs_chart_title">Chart</string>
+
+    <!-- Actions -->
+    <string name="vs_action_back">Back</string>
+    <string name="vs_action_help">Help</string>
+    <string name="vs_action_mirror">Mirror for windscreen</string>
+    <string name="vs_action_snapshot">Save and share picture</string>
+    <string name="vs_action_close">Close</string>
+
+    <!-- Empty state and skipped values -->
+    <string name="vs_empty_title">Nothing to show</string>
+    <string name="vs_empty_message">No values were passed to this screen, or none of them is known. Go back to Live Data, select values and open this view again.</string>
+    <plurals name="vs_skipped_values">
+        <item quantity="one">%d selected value is not known and was left out</item>
+        <item quantity="other">%d selected values are not known and were left out</item>
+    </plurals>
+
+    <!-- Chart -->
+    <string name="vs_chart_paused">Paused · tap to follow</string>
+    <string name="vs_chart_waiting">Waiting for values…</string>
+    <string name="vs_chart_axis_hint">Each line uses its own range, shown in the legend</string>
+    <string name="vs_snapshot_share_title">Share chart picture</string>
+    <string name="vs_snapshot_failed">The picture could not be saved</string>
+
+    <!-- Help -->
+    <string name="vs_dashboard_help">Each selected value has its own gauge, in the order you picked them in Live Data.\n\nThe needle follows the latest reading. A reading beyond the scale holds the needle at the end while the number shows the true value. \"n/a\" means the car did not give a reading; the needle then stays where it was.\n\nTo change a gauge\'s range, colour or name, edit the value\'s display settings in Live Data.\n\nThe buttons fade after a few seconds; tap the screen to bring them back.</string>
+    <string name="vs_hud_help">Lay the phone flat under the windscreen at night. The values are drawn mirrored so their reflection in the glass reads the right way round.\n\nTo read the screen directly, turn off \"Mirror for windscreen\" in this menu.\n\n\"n/a\" means the car did not give a reading. The buttons fade after a few seconds; tap the screen to bring them back.</string>
+    <string name="vs_chart_help">Every selected value is drawn as a line in its own colour over the last five minutes, with the newest minute in view.\n\nValues with very different ranges share the chart: each line runs from the bottom to the top of its own range, and the legend gives that range.\n\nPinch to zoom and drag to look back. Zooming, dragging or a long press pauses the chart so you can study it; tap \"Paused\" to follow new readings again. Readings keep being recorded while paused.\n\nA gap in a line means the car gave no reading for that moment.\n\nUse the camera button to save the visible chart as a picture and share it.</string>
+
+    <!-- Look -->
+    <color name="vs_background">#000000</color>
+    <color name="vs_surface">#161616</color>
+    <color name="vs_controls_background">#CC101010</color>
+    <color name="vs_text">#ECECEC</color>
+    <color name="vs_text_dim">#9E9E9E</color>
+    <color name="vs_grid">#33FFFFFF</color>
+    <color name="vs_needle">#FFFFFF</color>
+    <color name="vs_paused">#FFC107</color>
+</resources>

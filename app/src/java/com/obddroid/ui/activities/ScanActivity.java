@@ -45,7 +45,6 @@ import java.util.HashMap;
 import java.util.Map;
 
 import com.obddroid.features.copilot.CoPilotFeature;
-import com.obddroid.features.copilot.data.AgentCoPilotController;
 import com.obddroid.features.copilot.ui.CoPilotActivity;
 
 public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.ScanProgressListener {
@@ -655,13 +654,13 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
                 com.obddroid.features.copilot.data.AgentApiClient apiClient =
                     new com.obddroid.features.copilot.data.AgentApiClient(getApplicationContext());
 
-                String fileId = apiClient.uploadFile(jsonFile, "assistants");
+                String fileId = apiClient.uploadFile(jsonFile,
+                    com.obddroid.features.copilot.data.AgentApiClient.FILE_PURPOSE_USER_DATA);
                 Log.i(TAG, "Uploaded scan to CoPilot: file_id=" + fileId + ", scan_id=" + report.getScanId());
 
                 com.obddroid.scan.ScanResultsManager.getInstance(getApplicationContext())
                     .recordUploadedFile(report.getScanId(), fileId);
-
-                AgentCoPilotController.getInstance().refreshFileSearchIndex();
+                // CoPilot attaches it to the next message as an input_file
 
             } catch (Exception e) {
                 Log.e(TAG, "Failed to upload scan to CoPilot", e);

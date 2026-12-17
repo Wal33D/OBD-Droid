@@ -13,26 +13,25 @@ import com.obddroid.utils.DebugLog;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Agent API implementation of CoPilot controller.
- * Uses OpenAI Assistants API for persistent conversations with tool calling.
+ * CoPilot controller on the OpenAI Responses API.
  *
- * Key differences from Chat Completions:
- * - Persistent threads (survives app restarts)
- * - Server-side message history (no context management)
- * - Built-in tool calling (AI can execute functions)
+ * - One OpenAI conversation per vehicle holds the history (survives app restarts)
+ * - Each user message is one response; function calls are run here and their outputs
+ *   sent back in the same conversation until the model answers in text
+ * - The latest uploaded scan report is attached to the next message as an input_file
  * - VIN-based conversation resumption
  */
 public class AgentCoPilotController {
 
     private static final String TAG = "AgentCoPilotController";
-    private static final String ASSISTANT_NAME = "OBD-Droid CoPilot";
+    /** Rounds of tool calls allowed for one user message before the model must answer. */
+    private static final int MAX_TOOL_ROUNDS = 8;
     private static final String ASSISTANT_INSTRUCTIONS =
         "You are an expert automotive diagnostic AI assistant integrated into the OBD-Droid app. " +
         "You help users diagnose vehicle issues, interpret scan data, and provide repair guidance.\n\n" +
@@ -71,9 +70,8 @@ public class AgentCoPilotController {
     private AgentThreadManager threadManager;
     private AgentToolExecutor toolExecutor;
 
-    private String assistantId;
-    private String currentThreadId;
-    private String currentVin;
+    private volatile String currentThreadId;
+    private volatile String currentVin;
 
     private AgentCoPilotController() {
     }
@@ -86,9 +84,6 @@ public class AgentCoPilotController {
         apiClient = new AgentApiClient(appContext);
         threadManager = new AgentThreadManager(appContext);
         toolExecutor = new AgentToolExecutor(appContext);
-
-        // Initialize or retrieve assistant
-        executor.execute(this::ensureAssistantCreated);
     }
 
     public synchronized void startSession(String vin, JSONObject vehicleMetadata) {
@@ -127,22 +122,18 @@ public class AgentCoPilotController {
             return;
         }
 
-        if (currentThreadId == null) {
-            callback.onError("No active session. Connect to a vehicle first.");
-            return;
-        }
-
+        // Runs after any startSession() queued before it, so a fresh session is ready
         executor.execute(() -> {
+            String conversationId = currentThreadId;
+            if (conversationId == null) {
+                callback.onError("No active session. Connect to a vehicle first.");
+                return;
+            }
             try {
                 DebugLog.d(TAG, "User message: " + message);
-
-                // Add message to thread
-                apiClient.createMessage(currentThreadId, "user", message);
-
-                // Create and poll run
-                AgentApiClient.Run run = apiClient.createRun(currentThreadId, assistantId);
-                pollRunUntilComplete(run, callback);
-
+                String answer = runTurn(conversationId, message);
+                DebugLog.d(TAG, "Assistant response: " + answer.substring(0, Math.min(100, answer.length())));
+                callback.onResponse(answer);
             } catch (Exception e) {
                 Log.e(TAG, "Error sending message", e);
                 callback.onError("Failed to send message: " + e.getMessage());
@@ -150,130 +141,76 @@ public class AgentCoPilotController {
         });
     }
 
-    private void pollRunUntilComplete(AgentApiClient.Run initialRun, CoPilotCallback callback) {
-        AgentRunPoller poller = new AgentRunPoller(apiClient);
+    /**
+     * One user message: a response, then rounds of tool calls until the model answers in text.
+     * Every function call gets an output (an error or "not run" when the tool cannot run), so
+     * the conversation is left without an unanswered call unless a request itself fails.
+     */
+    private String runTurn(String conversationId, String message) throws Exception {
+        List<AgentApiClient.Tool> tools = toolExecutor.getToolSchemas();
 
-        poller.pollRun(initialRun.threadId, initialRun.id, new AgentRunPoller.RunCallback() {
-            @Override
-            public void onCompleted(AgentApiClient.Run run) {
-                try {
-                    // Retrieve latest assistant message
-                    List<AgentApiClient.Message> messages = apiClient.listMessages(run.threadId, 1);
-                    if (!messages.isEmpty() && "assistant".equals(messages.get(0).role)) {
-                        String response = messages.get(0).content;
-                        DebugLog.d(TAG, "Assistant response: " + response.substring(0, Math.min(100, response.length())));
-                        callback.onResponse(response);
-                    } else {
-                        callback.onError("No response from assistant");
-                    }
-                } catch (Exception e) {
-                    Log.e(TAG, "Error retrieving assistant response", e);
-                    callback.onError("Failed to get response: " + e.getMessage());
-                } finally {
-                    poller.shutdown();
-                }
+        ScanResultsManager scans = ScanResultsManager.getInstance(appContext);
+        ScanResultsManager.ScanSummary scan = pendingScanFor(scans, currentVin);
+        JSONArray input = new JSONArray().put(
+            AgentApiClient.userMessage(message, scan != null ? scan.fileId : null));
+
+        AgentApiClient.Response response =
+            apiClient.createResponse(conversationId, ASSISTANT_INSTRUCTIONS, tools, input);
+        if (scan != null) {
+            // The file is in the conversation now
+            scans.markFileAttached(scan.scanId);
+            Log.i(TAG, "Attached scan file to conversation: " + scan.fileId);
+        }
+
+        for (int round = 0; response.isCompleted(); round++) {
+            List<AgentApiClient.FunctionCall> calls = response.functionCalls();
+            if (calls.isEmpty()) {
+                break;
             }
+            boolean lastRound = round >= MAX_TOOL_ROUNDS;
+            List<AgentToolExecutor.ToolCallResult> results = lastRound
+                ? notRun(calls)
+                : toolExecutor.executeToolCalls(calls);
 
-            @Override
-            public void onRequiresAction(AgentApiClient.Run run) {
-                try {
-                    // Execute tools
-                    List<AgentToolExecutor.ToolCallResult> toolResults =
-                        toolExecutor.executeToolCalls(run.requiredAction);
-
-                    // Convert to API format
-                    List<AgentApiClient.ToolOutput> outputs = new ArrayList<>();
-                    for (AgentToolExecutor.ToolCallResult result : toolResults) {
-                        outputs.add(new AgentApiClient.ToolOutput(result.toolCallId, result.output));
-                    }
-
-                    // Submit tool outputs and continue polling
-                    AgentApiClient.Run updatedRun = apiClient.submitToolOutputs(
-                        run.threadId, run.id, outputs);
-                    pollRunUntilComplete(updatedRun, callback);
-
-                } catch (Exception e) {
-                    Log.e(TAG, "Error executing tools", e);
-                    callback.onError("Tool execution failed: " + e.getMessage());
-                    poller.shutdown();
-                }
+            JSONArray outputs = new JSONArray();
+            for (AgentToolExecutor.ToolCallResult result : results) {
+                outputs.put(new AgentApiClient.ToolOutput(result.toolCallId, result.output).toJson());
             }
+            // Without tools on the last round the model has to answer in text
+            response = apiClient.createResponse(conversationId, ASSISTANT_INSTRUCTIONS,
+                lastRound ? null : tools, outputs);
+        }
 
-            @Override
-            public void onFailed(AgentApiClient.Run run, String error) {
-                callback.onError(error);
-                poller.shutdown();
-            }
-
-            @Override
-            public void onStatusUpdate(AgentApiClient.Run run) {
-                DebugLog.d(TAG, "Run status: " + run.status);
-            }
-        });
+        if (!response.isCompleted()) {
+            throw new Exception(response.failureDescription());
+        }
+        String answer = response.outputText();
+        if (TextUtils.isEmpty(answer)) {
+            throw new Exception("No response from assistant");
+        }
+        return answer;
     }
 
-    private void ensureAssistantCreated() {
-        try {
-            // Check if assistant ID is saved
-            assistantId = threadManager.getAssistantId();
-
-            if (assistantId != null) {
-                // Verify it still exists
-                try {
-                    apiClient.retrieveAssistant(assistantId);
-                    Log.i(TAG, "Using existing assistant: " + assistantId);
-                    attachLatestScanFileIfAvailable();
-                    return;
-                } catch (Exception e) {
-                    Log.w(TAG, "Saved assistant not found, creating new", e);
-                }
-            }
-
-            // Create new assistant
-            List<AgentApiClient.Tool> tools = toolExecutor.getToolSchemas();
-            AgentApiClient.Assistant assistant = apiClient.createAssistant(
-                ASSISTANT_NAME,
-                ASSISTANT_INSTRUCTIONS,
-                tools
-            );
-
-            assistantId = assistant.id;
-            threadManager.saveAssistantId(assistantId);
-
-            Log.i(TAG, "Created new assistant: " + assistantId);
-            attachLatestScanFileIfAvailable();
-
-        } catch (Exception e) {
-            Log.e(TAG, "Failed to create assistant", e);
+    private static List<AgentToolExecutor.ToolCallResult> notRun(List<AgentApiClient.FunctionCall> calls) {
+        List<AgentToolExecutor.ToolCallResult> results = new ArrayList<>();
+        for (AgentApiClient.FunctionCall call : calls) {
+            results.add(new AgentToolExecutor.ToolCallResult(call.callId,
+                "Not run: too many tool calls for one message. Answer with what you have.", false));
         }
+        return results;
     }
 
     /**
-     * Sync the assistant's file_search resources with the most recent uploaded scan.
-     * Safe to call multiple times; new uploads reset the attachment flag.
+     * The latest uploaded scan not yet sent to a conversation, unless it is for another vehicle.
      */
-    public void refreshFileSearchIndex() {
-        executor.execute(this::attachLatestScanFileIfAvailable);
-    }
-
-    private void attachLatestScanFileIfAvailable() {
-        if (appContext == null || assistantId == null) {
-            return;
+    private static ScanResultsManager.ScanSummary pendingScanFor(ScanResultsManager scans, String vin) {
+        ScanResultsManager.ScanSummary pending = scans.getLatestUploadedScanPendingAttachment();
+        if (pending == null || TextUtils.isEmpty(pending.fileId)) {
+            return null;
         }
-
-        try {
-            ScanResultsManager manager = ScanResultsManager.getInstance(appContext);
-            ScanResultsManager.ScanSummary pending = manager.getLatestUploadedScanPendingAttachment();
-            if (pending == null || TextUtils.isEmpty(pending.fileId)) {
-                return;
-            }
-
-            apiClient.attachFileToAssistant(assistantId, pending.fileId);
-            manager.markFileAttached(pending.scanId);
-            Log.i(TAG, "Attached scan file to assistant: " + pending.fileId);
-        } catch (Exception e) {
-            Log.e(TAG, "Failed to attach latest scan file to assistant", e);
-        }
+        boolean otherVehicle = !TextUtils.isEmpty(pending.vin) && !TextUtils.isEmpty(vin)
+            && !vin.startsWith("session_") && !pending.vin.equalsIgnoreCase(vin);
+        return otherVehicle ? null : pending;
     }
 
     /**

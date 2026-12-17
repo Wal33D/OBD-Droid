@@ -297,7 +297,10 @@ public class ThreadManagerActivity extends AppCompatActivity {
                 controller.initialize(getApplicationContext());
                 AgentApiClient apiClient = new AgentApiClient(getApplicationContext());
 
-                AgentApiClient.Thread threadInfo = apiClient.retrieveThread(thread.threadId);
+                if (!AgentApiClient.Conversation.isConversationId(thread.threadId)) {
+                    throw new IOException("This conversation was kept by the retired Assistants API and can no longer be read");
+                }
+                AgentApiClient.Conversation threadInfo = apiClient.retrieveConversation(thread.threadId);
                 List<AgentApiClient.Message> messages = apiClient.listMessages(thread.threadId, 100);
                 if (messages == null) {
                     messages = Collections.emptyList();
@@ -333,7 +336,6 @@ public class ThreadManagerActivity extends AppCompatActivity {
                     messageJson.put("id", message.id);
                     messageJson.put("role", message.role);
                     messageJson.put("content", message.content);
-                    messageJson.put("createdAt", message.createdAt);
                     messageArray.put(messageJson);
                 }
                 export.put("messages", messageArray);

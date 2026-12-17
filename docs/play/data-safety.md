@@ -10,8 +10,9 @@ the user configured the destination (their OpenAI key, their MQTT server). Over-
 penalised; under-declaring is. Data that stays on the phone is not "collected" in Play's sense and
 is not declared.
 
-**1.0 is built without CoPilot** (obd-jln.7): CoPilot runs on the OpenAI Assistants API, which OpenAI
-is retiring, so `COPILOT_FEATURE` is off in release builds (`app/build.gradle`). Such a build hides every
+**1.0 is built without CoPilot** (obd-jln.7): CoPilot ran on the OpenAI Assistants API, which OpenAI shut
+down on 2026-08-26. It now runs on the Responses API with Conversations (obd-11k), but `COPILOT_FEATURE`
+stays off in release builds (`app/build.gradle`) until P-2, P-4 and P-5 (obd-jln.6, .8, .9) are done. Such a build hides every
 way into CoPilot, sends nothing to OpenAI, and drops RECORD_AUDIO from the merged manifest
 (`app/src/copilot-off/AndroidManifest.xml`). For a 1.0 upload, leave out the OpenAI rows, the CoPilot chat
 data type, the RECORD_AUDIO declaration and Section 4; the answers below describe a build with CoPilot.
@@ -31,7 +32,7 @@ the manifest and the list drift apart.
 | VIN | Yes | Vehicle history (AutoCheck) proxy | Only in builds with `VEHICLE_HISTORY_PROXY_URL` set: when the user opens Vehicle History, and when the user opens the Open Recalls tab of the Recalls screen (`RecallService.fetchOpenRecalls`, which asks the same proxy for the AutoCheck report) |
 | Make, model, year | Yes | NHTSA recalls | Recall lookup |
 | Fault codes, scan results, sensor values, VIN | Yes | OpenAI (user's own API key) | CoPilot, off by default, after an in-app consent dialog (but see the scan upload row below) |
-| Full scan report as JSON (VIN, fault codes, freeze frames, sensor values, per-module results) | Yes | OpenAI Files (`/v1/files`), then the assistant's file_search vector store, through the user's own API key | Builds with CoPilot only: after every completed full scan, whenever an OpenAI key is stored (`ScanActivity.uploadScanToCoPilot`). Today it does **not** check that CoPilot is switched on or that its consent dialog was accepted, and Delete all conversations leaves the uploaded files and the vector store in the user's OpenAI account (review P-2; obd-jln.6 gates it and deletes them, and must update this row). A 1.0 build without CoPilot never uploads |
+| Full scan report as JSON (VIN, fault codes, freeze frames, sensor values, per-module results) | Yes | OpenAI Files (`/v1/files`, purpose `user_data`), then attached as a file input to the next CoPilot message for that vehicle, through the user's own API key | Builds with CoPilot only: after every completed full scan, whenever an OpenAI key is stored (`ScanActivity.uploadScanToCoPilot`). Today it does **not** check that CoPilot is switched on or that its consent dialog was accepted, and Delete all conversations leaves the uploaded files in the user's OpenAI account (review P-2; obd-jln.6 gates it and deletes them, and must update this row). A 1.0 build without CoPilot never uploads |
 | CoPilot chat text (typed, or speech already turned into text) | Yes | OpenAI | CoPilot |
 | CoPilot answer text | Yes | OpenAI text-to-speech | Spoken replies |
 | Raw voice audio | Not by the app | Android's speech service (e.g. Google) receives it; the app gets only text | CoPilot voice input |
@@ -49,7 +50,7 @@ the manifest and the list drift apart.
 |---|---|---|
 | Does your app collect or share any of the required user data types? | **Yes** | VIN, chat messages and location (through Remote Telemetry, and through map tile requests in builds with `MAP_TILE_URL`) leave the phone |
 | Is all of the user data collected by your app encrypted in transit? | **Yes** | Every HTTP request is HTTPS only (`network_security_config.xml` refuses cleartext), and Remote Telemetry to the user's MQTT server always uses TLS (`RemoteTelemetryManager` builds the client with `sslWithDefaultConfig()`; there is no plaintext option, obd-jln.15) |
-| Do you provide a way for users to request that their data is deleted? | **Yes** | No accounts and nothing on our servers. In the app: Settings > CoPilot > Delete all conversations (removes threads from OpenAI and the phone); clearing app storage or uninstalling removes everything else. The privacy policy says so. Gap in a build with CoPilot until obd-jln.6: uploaded scan files and the vector store stay in the user's OpenAI account (see the scan upload row) |
+| Do you provide a way for users to request that their data is deleted? | **Yes** | No accounts and nothing on our servers. In the app: Settings > CoPilot > Delete all conversations (removes the conversations from OpenAI and the phone); clearing app storage or uninstalling removes everything else. The privacy policy says so. Gap in a build with CoPilot until obd-jln.6: uploaded scan files stay in the user's OpenAI account (see the scan upload row) |
 
 Account creation: the app has none, so the account deletion URL requirement does not apply.
 
@@ -109,7 +110,7 @@ How the answers were derived:
 |---|---|
 | Collected | **Yes** |
 | Shared | **Yes**: NHTSA (VIN decoding, recalls), OpenAI (CoPilot chat and the scan report upload), vehicle history provider (Vehicle History and the Open Recalls tab, if built in) |
-| Processed ephemerally | **No** (OpenAI keeps CoPilot threads until the user deletes them, and uploaded scan reports until obd-jln.6 deletes them with the conversations) |
+| Processed ephemerally | **No** (OpenAI keeps CoPilot conversations until the user deletes them, and uploaded scan reports until obd-jln.6 deletes them with the conversations) |
 | Required or optional | **Optional** |
 | Purposes | **App functionality** |
 
@@ -128,7 +129,7 @@ Recommended now: **Required**.
 |---|---|
 | Collected | **Yes** |
 | Shared | **Yes**: OpenAI, through the user's own API key |
-| Processed ephemerally | **No** (stored as threads in the user's OpenAI account) |
+| Processed ephemerally | **No** (stored as conversations in the user's OpenAI account) |
 | Required or optional | **Optional** (CoPilot is off by default and asks for consent first) |
 | Purposes | **App functionality** |
 

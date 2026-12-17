@@ -133,6 +133,18 @@ python3 tools/provenance/blame_check.py   --base origin/main --integrator
   asserts whose arguments are only literals and argument-free accessors. The patterns
   are `IDIOMS` in `provenance_common.py`. A copied block still fails on the lines
   around them. `overlap_check.py --count-idioms` counts them again.
+- **Lines written against the new code** (obd-pcy). Derived files include glue and call
+  sites written after the new packages existed (`legacybridge/`, a derived activity that
+  switches on a new enum). The overlap gate leaves out of the derived reference every
+  derived line that names a *new-API identifier*: a type, enum constant, method or
+  `static final` constant that a file under the new-package roots declares, that no
+  derived file declares, and that AndrOBD (either ref) never names. Such a line was
+  written against the new code, not taken from AndrOBD. A method copied from a derived
+  file brings its declaration along, so its name stays derived and the copy still fails;
+  lines that name only AndrOBD's words still count. The run prints how many lines it
+  left out; `--count-new-api` keeps them. With `--no-upstream` the AndrOBD names are not
+  known, so more lines are left out than in the full run. Declarations are read with
+  regular expressions (`provenance_common.declared_identifiers`), not a parser.
 - **Derived paths for blame.** Every version of `derived-paths.txt` in the history
   counts, so a path stays covered after the integrator deletes it and its entry. Each
   listed file's earlier names (`git log --follow`) count too.

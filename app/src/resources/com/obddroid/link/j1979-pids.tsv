@@ -1,0 +1,157 @@
+# OBD-Droid's own Service 01/02 PID table (obd-5hk). Typed from SAE J1979-DA / ISO 15031-5
+# as cited row by row in docs/protocol-spec.md section 6.2. Not derived from any other table.
+#
+# One row per decoded field; a PID with several fields (O2 sensors, PID 03, 4F, 55-58) has one
+# row per field. Tab separated. Lines starting with # are comments. Columns:
+#   pid       PID number, hex
+#   bytes     data bytes of the PID after "41 pid" (the same on every row of a PID)
+#   field     field key, unique within the PID
+#   kind      linear | bitmap (supported PIDs, spec 5.1) | monitor (PID 01/41) | dtc |
+#             bits (raw bit field) | enum:<set> (labels in j1979-enums.tsv)
+#   offset    first data byte of the field (0 = A)
+#   length    field length in bytes, big-endian (AB = 256*A + B)
+#   sign      u = unsigned, s = two's complement
+#   mul div add   linear: value = raw * mul / div + add
+#   unit      metric unit; - = none. Imperial conversion is display-only (spec 6.3)
+#   decimals  digits shown after the decimal point
+#   na_raw    raw value (hex) that means "not available", or -
+#   name      label shown to the user
+# Adding a PID is a data change: add rows here.
+pid	bytes	field	kind	offset	length	sign	mul	div	add	unit	decimals	na_raw	name
+00	4	value	bitmap	0	4	u	1	1	0	-	0	-	PIDs supported [01-20]
+01	4	value	monitor	0	4	u	1	1	0	-	0	-	Monitor status since DTCs cleared
+02	2	value	dtc	0	2	u	1	1	0	-	0	-	DTC that stored freeze frame
+03	2	system1	enum:fuel_system	0	1	u	1	1	0	-	0	-	Fuel system 1 status
+03	2	system2	enum:fuel_system	1	1	u	1	1	0	-	0	-	Fuel system 2 status
+04	1	value	linear	0	1	u	100	255	0	%	2	-	Calculated engine load
+05	1	value	linear	0	1	u	1	1	-40	°C	0	-	Engine coolant temperature
+06	1	value	linear	0	1	u	100	128	-100	%	2	-	Short term fuel trim, bank 1
+07	1	value	linear	0	1	u	100	128	-100	%	2	-	Long term fuel trim, bank 1
+08	1	value	linear	0	1	u	100	128	-100	%	2	-	Short term fuel trim, bank 2
+09	1	value	linear	0	1	u	100	128	-100	%	2	-	Long term fuel trim, bank 2
+0A	1	value	linear	0	1	u	3	1	0	kPa	0	-	Fuel pressure (gauge)
+0B	1	value	linear	0	1	u	1	1	0	kPa	0	-	Intake manifold absolute pressure
+0C	2	value	linear	0	2	u	1	4	0	rpm	2	-	Engine speed
+0D	1	value	linear	0	1	u	1	1	0	km/h	0	-	Vehicle speed
+0E	1	value	linear	0	1	u	1	2	-64	°	1	-	Timing advance (cylinder 1)
+0F	1	value	linear	0	1	u	1	1	-40	°C	0	-	Intake air temperature
+10	2	value	linear	0	2	u	1	100	0	g/s	2	-	MAF air flow rate
+11	1	value	linear	0	1	u	100	255	0	%	2	-	Absolute throttle position
+12	1	value	enum:secondary_air	0	1	u	1	1	0	-	0	-	Commanded secondary air status
+13	1	value	bits	0	1	u	1	1	0	-	0	-	O2 sensors present (2 banks)
+14	2	voltage	linear	0	1	u	1	200	0	V	3	-	O2 sensor B1S1 voltage
+14	2	trim	linear	1	1	u	100	128	-100	%	2	FF	O2 sensor B1S1 short term fuel trim
+15	2	voltage	linear	0	1	u	1	200	0	V	3	-	O2 sensor B1S2 voltage
+15	2	trim	linear	1	1	u	100	128	-100	%	2	FF	O2 sensor B1S2 short term fuel trim
+16	2	voltage	linear	0	1	u	1	200	0	V	3	-	O2 sensor B1S3 voltage
+16	2	trim	linear	1	1	u	100	128	-100	%	2	FF	O2 sensor B1S3 short term fuel trim
+17	2	voltage	linear	0	1	u	1	200	0	V	3	-	O2 sensor B1S4 voltage
+17	2	trim	linear	1	1	u	100	128	-100	%	2	FF	O2 sensor B1S4 short term fuel trim
+18	2	voltage	linear	0	1	u	1	200	0	V	3	-	O2 sensor B2S1 voltage
+18	2	trim	linear	1	1	u	100	128	-100	%	2	FF	O2 sensor B2S1 short term fuel trim
+19	2	voltage	linear	0	1	u	1	200	0	V	3	-	O2 sensor B2S2 voltage
+19	2	trim	linear	1	1	u	100	128	-100	%	2	FF	O2 sensor B2S2 short term fuel trim
+1A	2	voltage	linear	0	1	u	1	200	0	V	3	-	O2 sensor B2S3 voltage
+1A	2	trim	linear	1	1	u	100	128	-100	%	2	FF	O2 sensor B2S3 short term fuel trim
+1B	2	voltage	linear	0	1	u	1	200	0	V	3	-	O2 sensor B2S4 voltage
+1B	2	trim	linear	1	1	u	100	128	-100	%	2	FF	O2 sensor B2S4 short term fuel trim
+1C	1	value	enum:obd_standard	0	1	u	1	1	0	-	0	-	OBD standard this vehicle conforms to
+1D	1	value	bits	0	1	u	1	1	0	-	0	-	O2 sensors present (4 banks)
+1E	1	value	bits	0	1	u	1	1	0	-	0	-	Auxiliary input status (bit 0 = PTO active)
+1F	2	value	linear	0	2	u	1	1	0	s	0	-	Run time since engine start
+20	4	value	bitmap	0	4	u	1	1	0	-	0	-	PIDs supported [21-40]
+21	2	value	linear	0	2	u	1	1	0	km	0	-	Distance travelled with MIL on
+22	2	value	linear	0	2	u	0.079	1	0	kPa	3	-	Fuel rail pressure (relative to manifold vacuum)
+23	2	value	linear	0	2	u	10	1	0	kPa	0	-	Fuel rail gauge pressure (diesel or direct injection)
+24	4	ratio	linear	0	2	u	2	65536	0	ratio	3	-	O2 sensor 1 equivalence ratio (wide range)
+24	4	voltage	linear	2	2	u	8	65536	0	V	3	-	O2 sensor 1 voltage (wide range)
+25	4	ratio	linear	0	2	u	2	65536	0	ratio	3	-	O2 sensor 2 equivalence ratio (wide range)
+25	4	voltage	linear	2	2	u	8	65536	0	V	3	-	O2 sensor 2 voltage (wide range)
+26	4	ratio	linear	0	2	u	2	65536	0	ratio	3	-	O2 sensor 3 equivalence ratio (wide range)
+26	4	voltage	linear	2	2	u	8	65536	0	V	3	-	O2 sensor 3 voltage (wide range)
+27	4	ratio	linear	0	2	u	2	65536	0	ratio	3	-	O2 sensor 4 equivalence ratio (wide range)
+27	4	voltage	linear	2	2	u	8	65536	0	V	3	-	O2 sensor 4 voltage (wide range)
+28	4	ratio	linear	0	2	u	2	65536	0	ratio	3	-	O2 sensor 5 equivalence ratio (wide range)
+28	4	voltage	linear	2	2	u	8	65536	0	V	3	-	O2 sensor 5 voltage (wide range)
+29	4	ratio	linear	0	2	u	2	65536	0	ratio	3	-	O2 sensor 6 equivalence ratio (wide range)
+29	4	voltage	linear	2	2	u	8	65536	0	V	3	-	O2 sensor 6 voltage (wide range)
+2A	4	ratio	linear	0	2	u	2	65536	0	ratio	3	-	O2 sensor 7 equivalence ratio (wide range)
+2A	4	voltage	linear	2	2	u	8	65536	0	V	3	-	O2 sensor 7 voltage (wide range)
+2B	4	ratio	linear	0	2	u	2	65536	0	ratio	3	-	O2 sensor 8 equivalence ratio (wide range)
+2B	4	voltage	linear	2	2	u	8	65536	0	V	3	-	O2 sensor 8 voltage (wide range)
+2C	1	value	linear	0	1	u	100	255	0	%	2	-	Commanded EGR
+2D	1	value	linear	0	1	u	100	128	-100	%	2	-	EGR error
+2E	1	value	linear	0	1	u	100	255	0	%	2	-	Commanded evaporative purge
+2F	1	value	linear	0	1	u	100	255	0	%	2	-	Fuel tank level input
+30	1	value	linear	0	1	u	1	1	0	count	0	-	Warm-ups since codes cleared
+31	2	value	linear	0	2	u	1	1	0	km	0	-	Distance travelled since codes cleared
+32	2	value	linear	0	2	s	1	4	0	Pa	2	-	EVAP system vapour pressure
+33	1	value	linear	0	1	u	1	1	0	kPa	0	-	Absolute barometric pressure
+34	4	ratio	linear	0	2	u	2	65536	0	ratio	3	-	O2 sensor 1 equivalence ratio (wide range)
+34	4	current	linear	2	2	u	1	256	-128	mA	2	-	O2 sensor 1 current (wide range)
+35	4	ratio	linear	0	2	u	2	65536	0	ratio	3	-	O2 sensor 2 equivalence ratio (wide range)
+35	4	current	linear	2	2	u	1	256	-128	mA	2	-	O2 sensor 2 current (wide range)
+36	4	ratio	linear	0	2	u	2	65536	0	ratio	3	-	O2 sensor 3 equivalence ratio (wide range)
+36	4	current	linear	2	2	u	1	256	-128	mA	2	-	O2 sensor 3 current (wide range)
+37	4	ratio	linear	0	2	u	2	65536	0	ratio	3	-	O2 sensor 4 equivalence ratio (wide range)
+37	4	current	linear	2	2	u	1	256	-128	mA	2	-	O2 sensor 4 current (wide range)
+38	4	ratio	linear	0	2	u	2	65536	0	ratio	3	-	O2 sensor 5 equivalence ratio (wide range)
+38	4	current	linear	2	2	u	1	256	-128	mA	2	-	O2 sensor 5 current (wide range)
+39	4	ratio	linear	0	2	u	2	65536	0	ratio	3	-	O2 sensor 6 equivalence ratio (wide range)
+39	4	current	linear	2	2	u	1	256	-128	mA	2	-	O2 sensor 6 current (wide range)
+3A	4	ratio	linear	0	2	u	2	65536	0	ratio	3	-	O2 sensor 7 equivalence ratio (wide range)
+3A	4	current	linear	2	2	u	1	256	-128	mA	2	-	O2 sensor 7 current (wide range)
+3B	4	ratio	linear	0	2	u	2	65536	0	ratio	3	-	O2 sensor 8 equivalence ratio (wide range)
+3B	4	current	linear	2	2	u	1	256	-128	mA	2	-	O2 sensor 8 current (wide range)
+3C	2	value	linear	0	2	u	1	10	-40	°C	1	-	Catalyst temperature B1S1
+3D	2	value	linear	0	2	u	1	10	-40	°C	1	-	Catalyst temperature B2S1
+3E	2	value	linear	0	2	u	1	10	-40	°C	1	-	Catalyst temperature B1S2
+3F	2	value	linear	0	2	u	1	10	-40	°C	1	-	Catalyst temperature B2S2
+40	4	value	bitmap	0	4	u	1	1	0	-	0	-	PIDs supported [41-60]
+41	4	value	monitor	0	4	u	1	1	0	-	0	-	Monitor status this drive cycle
+42	2	value	linear	0	2	u	1	1000	0	V	3	-	Control module voltage
+43	2	value	linear	0	2	u	100	255	0	%	2	-	Absolute load value
+44	2	value	linear	0	2	u	2	65536	0	ratio	3	-	Commanded equivalence ratio
+45	1	value	linear	0	1	u	100	255	0	%	2	-	Relative throttle position
+46	1	value	linear	0	1	u	1	1	-40	°C	0	-	Ambient air temperature
+47	1	value	linear	0	1	u	100	255	0	%	2	-	Absolute throttle position B
+48	1	value	linear	0	1	u	100	255	0	%	2	-	Absolute throttle position C
+49	1	value	linear	0	1	u	100	255	0	%	2	-	Accelerator pedal position D
+4A	1	value	linear	0	1	u	100	255	0	%	2	-	Accelerator pedal position E
+4B	1	value	linear	0	1	u	100	255	0	%	2	-	Accelerator pedal position F
+4C	1	value	linear	0	1	u	100	255	0	%	2	-	Commanded throttle actuator
+4D	2	value	linear	0	2	u	1	1	0	min	0	-	Time run with MIL on
+4E	2	value	linear	0	2	u	1	1	0	min	0	-	Time since trouble codes cleared
+4F	4	ratio_max	linear	0	1	u	1	1	0	ratio	0	-	Maximum equivalence ratio
+4F	4	o2_voltage_max	linear	1	1	u	1	1	0	V	0	-	Maximum O2 sensor voltage
+4F	4	o2_current_max	linear	2	1	u	1	1	0	mA	0	-	Maximum O2 sensor current
+4F	4	map_max	linear	3	1	u	10	1	0	kPa	0	-	Maximum intake manifold absolute pressure
+50	4	value	linear	0	1	u	10	1	0	g/s	0	-	Maximum MAF air flow rate
+51	1	value	enum:fuel_type	0	1	u	1	1	0	-	0	-	Fuel type
+52	1	value	linear	0	1	u	100	255	0	%	2	-	Ethanol fuel percentage
+53	2	value	linear	0	2	u	1	200	0	kPa	3	-	Absolute EVAP system vapour pressure
+54	2	value	linear	0	2	s	1	1	0	Pa	0	-	EVAP system vapour pressure (wide range)
+55	2	bank1	linear	0	1	u	100	128	-100	%	2	-	Short term secondary O2 sensor trim, bank 1
+55	2	bank3	linear	1	1	u	100	128	-100	%	2	-	Short term secondary O2 sensor trim, bank 3
+56	2	bank1	linear	0	1	u	100	128	-100	%	2	-	Long term secondary O2 sensor trim, bank 1
+56	2	bank3	linear	1	1	u	100	128	-100	%	2	-	Long term secondary O2 sensor trim, bank 3
+57	2	bank2	linear	0	1	u	100	128	-100	%	2	-	Short term secondary O2 sensor trim, bank 2
+57	2	bank4	linear	1	1	u	100	128	-100	%	2	-	Short term secondary O2 sensor trim, bank 4
+58	2	bank2	linear	0	1	u	100	128	-100	%	2	-	Long term secondary O2 sensor trim, bank 2
+58	2	bank4	linear	1	1	u	100	128	-100	%	2	-	Long term secondary O2 sensor trim, bank 4
+59	2	value	linear	0	2	u	10	1	0	kPa	0	-	Fuel rail absolute pressure
+5A	1	value	linear	0	1	u	100	255	0	%	2	-	Relative accelerator pedal position
+5B	1	value	linear	0	1	u	100	255	0	%	2	-	Hybrid battery pack remaining life
+5C	1	value	linear	0	1	u	1	1	-40	°C	0	-	Engine oil temperature
+5D	2	value	linear	0	2	u	1	128	-210	°	2	-	Fuel injection timing
+5E	2	value	linear	0	2	u	1	20	0	L/h	2	-	Engine fuel rate
+5F	1	value	enum:emission_requirements	0	1	u	1	1	0	-	0	-	Emission requirements to which vehicle is designed
+60	4	value	bitmap	0	4	u	1	1	0	-	0	-	PIDs supported [61-80]
+61	1	value	linear	0	1	u	1	1	-125	%	0	-	Driver's demand engine percent torque
+62	1	value	linear	0	1	u	1	1	-125	%	0	-	Actual engine percent torque
+63	2	value	linear	0	2	u	1	1	0	N·m	0	-	Engine reference torque
+80	4	value	bitmap	0	4	u	1	1	0	-	0	-	PIDs supported [81-A0]
+A0	4	value	bitmap	0	4	u	1	1	0	-	0	-	PIDs supported [A1-C0]
+A6	4	value	linear	0	4	u	1	10	0	km	1	-	Odometer
+C0	4	value	bitmap	0	4	u	1	1	0	-	0	-	PIDs supported [C1-E0]
+E0	4	value	bitmap	0	4	u	1	1	0	-	0	-	PIDs supported [E1-100]

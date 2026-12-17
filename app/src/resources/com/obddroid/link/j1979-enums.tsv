@@ -1,0 +1,51 @@
+# Labels for the enumerated PIDs of j1979-pids.tsv (obd-5hk). Values from SAE J1979-DA /
+# ISO 15031-5 as listed in docs/protocol-spec.md section 6.2, wording OBD-Droid's own.
+# Tab separated: set, value (hex), label. A value with no row shows as "code <hex>".
+set	value	label
+fuel_system	00	not present
+fuel_system	01	open loop (not yet ready for closed loop)
+fuel_system	02	closed loop (O2 feedback)
+fuel_system	04	open loop (engine load or deceleration)
+fuel_system	08	open loop (system fault)
+fuel_system	10	closed loop (fault in at least one O2 sensor)
+secondary_air	01	upstream
+secondary_air	02	downstream of catalytic converter
+secondary_air	04	from the outside atmosphere or off
+secondary_air	08	pump commanded on for diagnostics
+obd_standard	01	OBD-II as defined by CARB
+obd_standard	02	OBD as defined by the EPA
+obd_standard	03	OBD and OBD-II
+obd_standard	04	OBD-I
+obd_standard	05	not OBD compliant
+obd_standard	06	EOBD (Europe)
+obd_standard	07	EOBD and OBD-II
+obd_standard	08	EOBD and OBD
+obd_standard	09	EOBD, OBD and OBD-II
+obd_standard	0A	JOBD (Japan)
+obd_standard	0B	JOBD and OBD-II
+obd_standard	0C	JOBD and EOBD
+obd_standard	0D	JOBD, EOBD and OBD-II
+fuel_type	00	not available
+fuel_type	01	gasoline
+fuel_type	02	methanol
+fuel_type	03	ethanol
+fuel_type	04	diesel
+fuel_type	05	LPG
+fuel_type	06	CNG
+fuel_type	07	propane
+fuel_type	08	electric
+fuel_type	09	bifuel running gasoline
+fuel_type	0A	bifuel running methanol
+fuel_type	0B	bifuel running ethanol
+fuel_type	0C	bifuel running LPG
+fuel_type	0D	bifuel running CNG
+fuel_type	0E	bifuel running propane
+fuel_type	0F	bifuel running electricity
+fuel_type	10	bifuel running electric and combustion engine
+fuel_type	11	hybrid gasoline
+fuel_type	12	hybrid ethanol
+fuel_type	13	hybrid diesel
+fuel_type	14	hybrid electric
+fuel_type	15	hybrid running electric and combustion engine
+fuel_type	16	hybrid regenerative
+fuel_type	17	bifuel running diesel

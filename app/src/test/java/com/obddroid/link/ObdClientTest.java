@@ -1,0 +1,652 @@
+package com.obddroid.link;
+
+import static com.obddroid.link.TestSupport.assertNumber;
+import static com.obddroid.link.TestSupport.client;
+import static com.obddroid.link.TestSupport.connectedCan;
+import static com.obddroid.link.TestSupport.expectAdapterInit;
+import static com.obddroid.link.TestSupport.expectCanVehicle;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+
+import com.obddroid.link.decode.DecodedValue;
+import com.obddroid.link.decode.Dtc;
+import com.obddroid.link.decode.VehicleInfo;
+import com.obddroid.link.elm.ElmProtocol;
+import com.obddroid.link.elm.ElmReply;
+import com.obddroid.link.elm.ElmStatus;
+import com.obddroid.link.elm.RawLineListener;
+import com.obddroid.link.transport.ScriptedTransport;
+import com.obddroid.link.transport.ScriptedTransport.Reply;
+
+import org.junit.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Layer L3: the client over a scripted adapter. Initialisation (spec 4.2), error handling
+ * (section 9), link states (section 10), multi-ECU requests (4.5) and the adapter quirks of
+ * 4.7 that need more than one exchange. Strict scripts: every command the client sends is
+ * checked in order.
+ */
+public class ObdClientTest {
+
+    private static final String TEST_VIN = "1HGBH41JXMN109186";
+    private static final String VIN_HEADERS_OFF =
+            "014\r0: 49 02 01 31 48 47\r1: 42 48 34 31 4A 58 4D\r2: 4E 31 30 39 31 38 36\r\r>";
+
+    private final ScriptedTransport t = TestSupport.transport();
+
+    private static final class Recorder implements LinkListener {
+        final List<String> states = new ArrayList<>();
+        final List<Integer> steps = new ArrayList<>();
+
+        @Override
+        public void onStateChanged(LinkState previous, LinkState current) {
+            states.add(previous + ">" + current);
+        }
+
+        @Override
+        public void onInitStep(int step, String command, String outcome) {
+            steps.add(step);
+        }
+    }
+
+    private static LinkOptions noVin() {
+        return LinkOptions.builder().readVinAtInit(false).build();
+    }
+
+    private static List<String> tail(List<String> list, int n) {
+        return new ArrayList<>(list.subList(list.size() - n, list.size()));
+    }
+
+    private static List<String> list(String... s) {
+        List<String> out = new ArrayList<>();
+        for (String x : s) {
+            out.add(x);
+        }
+        return out;
+    }
+
+    // ---- initialisation ------------------------------------------------------------------------
+
+    @Test
+    public void fullInitOnCan_elm01_elm03_elm04_elm07_elm08_m09_02() {
+        expectAdapterInit(t)
+                .expect("0100", "SEARCHING...\r41 00 BE 3E B8 11\r\r>")
+                .expect("ATDPN", "A6\r\r>")
+                .expect("0120", "41 20 80 01 A0 01\r\r>")
+                .expect("0140", "41 40 00 00 00 00\r\r>")
+                .expect("0902", VIN_HEADERS_OFF);
+        ObdClient client = client(t, LinkOptions.defaults());
+        Recorder rec = new Recorder();
+        client.addListener(rec);
+
+        InitResult r = client.initialize();
+
+        assertEquals(0, t.remainingExpectations());
+        assertTrue(r.vehicleConnected());
+        assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
+        assertEquals(list("DISCONNECTED>ADAPTER_INIT", "ADAPTER_INIT>ADAPTER_READY", "ADAPTER_READY>SEARCHING",
+                "SEARCHING>VEHICLE_CONNECTED"), rec.states);
+        for (int step = 1; step <= 13; step++) {
+            if (step != 9) { // no custom commands configured
+                assertTrue("progress for step " + step, rec.steps.contains(step));
+            }
+        }
+        AdapterInfo a = r.adapter();
+        assertEquals("ELM327 v1.5", a.identity());
+        assertEquals("ELM327", a.chip());
+        assertEquals("1.5", a.version());
+        assertEquals(12.6, a.voltage(), 0.001);
+        assertEquals(ElmProtocol.ISO_15765_4_CAN_11_500, a.protocol());
+        assertTrue(a.protocolAutomatic());
+        assertTrue(a.unsupportedCommands().contains("AT@1"));
+        assertEquals(LinkOptions.AdaptiveTiming.ADAPTER, a.adaptiveTiming());
+        assertTrue(r.supportedPids().isSupported(0x0C));
+        assertTrue(r.supportedPids().isSupported(0x21));
+        assertTrue(r.supportedPids().isSupported(0x40));
+        assertFalse(r.supportedPids().isSupported(0x41));
+        assertEquals(TEST_VIN, r.vin().get(0).text());
+        assertEquals("ATZ", t.sent().get(0)); // Q-16: no wait for a banner after connect
+    }
+
+    @Test
+    public void q01_versionIsOnlyAHint() {
+        expectAdapterInit(t, "ATAT1", "ATZ", "ELM327 v2.1\r\r>", "ATAT1", "?\r\r>", "ATI", "ELM327 v2.1\r\r>");
+        expectCanVehicle(t);
+        InitResult r = client(t, noVin()).initialize();
+        assertTrue(r.vehicleConnected());
+        assertEquals("2.1", r.adapter().version());
+        assertEquals(LinkOptions.AdaptiveTiming.APP, r.adapter().adaptiveTiming());
+        assertTrue(r.adapter().unsupportedCommands().contains("ATAT1"));
+    }
+
+    @Test
+    public void q08_garbageBeforeResetBanner() {
+        expectAdapterInit(t, "ATAT1", "ATZ", "\u00FE\u00FE\r\rELM327 v1.5\r\r>", "ATI", "?\r\r>");
+        expectCanVehicle(t);
+        InitResult r = client(t, noVin()).initialize();
+        assertEquals("ELM327 v1.5", r.adapter().identity());
+        assertEquals("1.5", r.adapter().version());
+    }
+
+    @Test
+    public void q11_voltageUnsupportedIsNotAnError() {
+        expectAdapterInit(t, "ATAT1", "ATRV", "?\r\r>");
+        expectCanVehicle(t);
+        InitResult r = client(t, noVin()).initialize();
+        assertTrue(r.vehicleConnected());
+        assertNull(r.adapter().voltage());
+        assertTrue(r.adapter().spacesControlSupported());
+    }
+
+    @Test
+    public void oldAdapterWithoutSpacesControl() {
+        expectAdapterInit(t, "ATAT1", "ATS1", "?\r\r>");
+        expectCanVehicle(t);
+        InitResult r = client(t, noVin()).initialize();
+        assertTrue(r.vehicleConnected());
+        assertFalse(r.adapter().spacesControlSupported());
+    }
+
+    @Test
+    public void q16_wifiAdapterSilentUntilFirstCommand() {
+        expectAdapterInit(t);
+        expectCanVehicle(t);
+        assertTrue(client(t, noVin()).initialize().vehicleConnected());
+        assertEquals("ATZ", t.sent().get(0));
+    }
+
+    @Test
+    public void q17_stnAdapterIsTreatedAsElm() {
+        expectAdapterInit(t, "ATAT1", "ATI", "ELM327 v1.4b\r\r>");
+        expectCanVehicle(t);
+        InitResult r = client(t, noVin()).initialize();
+        assertEquals("ELM327 v1.4b", r.adapter().identity());
+        assertEquals("ELM327", r.adapter().chip());
+        assertEquals("1.4b", r.adapter().version());
+    }
+
+    @Test
+    public void silentResetFallsBackToWarmStart() {
+        t.expect("ATZ", Reply.silence()).expect("ATWS", "\r\rELM327 v1.5\r\r>");
+        t.expect("ATE0", "OK\r\r>").expect("ATL0", "OK\r\r>").expect("ATS1", "OK\r\r>").expect("ATH0", "OK\r\r>")
+                .expect("ATAT1", "OK\r\r>").expect("ATSP0", "OK\r\r>").expect("ATI", "ELM327 v1.5\r\r>")
+                .expect("AT@1", "?\r\r>").expect("ATRV", "12.6V\r\r>");
+        expectCanVehicle(t);
+        InitResult r = client(t, noVin()).initialize();
+        assertTrue(r.vehicleConnected());
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    @Test
+    public void adapterNotResponding() {
+        t.expect("ATZ", Reply.silence()).expect("ATWS", Reply.silence());
+        ObdClient client = client(t, noVin());
+        InitResult r = client.initialize();
+        assertEquals(ObdError.ADAPTER_NOT_RESPONDING, r.error());
+        assertFalse(r.adapterReady());
+        assertEquals(LinkState.DISCONNECTED, client.state());
+    }
+
+    @Test
+    public void elm09_noVehicleBusKeepsTheAdapter() {
+        expectAdapterInit(t).expect("0100", "SEARCHING...\rUNABLE TO CONNECT\r\r>");
+        ObdClient client = client(t, noVin());
+        InitResult r = client.initialize();
+        assertEquals(LinkState.NO_VEHICLE_DATA, r.state());
+        assertEquals(ObdError.NO_VEHICLE_BUS, r.error());
+        assertTrue(r.adapterReady());
+        assertEquals(LinkState.NO_VEHICLE_DATA, client.state());
+    }
+
+    @Test
+    public void elm12_busInitFailed() {
+        expectAdapterInit(t).expect("0100", "BUS INIT: ...ERROR\r\r>");
+        InitResult r = client(t, noVin()).initialize();
+        assertEquals(ObdError.BUS_INIT_FAILED, r.error());
+        assertEquals(LinkState.NO_VEHICLE_DATA, r.state());
+    }
+
+    @Test
+    public void q07_kLineInitPreferredProtocolDisabledAndCustomCommands() {
+        LinkOptions options = LinkOptions.builder()
+                .preferredProtocol(ElmProtocol.ISO_9141_2)
+                .disableCommand("AT @1")
+                .customInitCommand("AT KEY 5EC2E7")
+                .readVinAtInit(false)
+                .build();
+        // steps 8 and 9: the preferred protocol, then the custom command; AT@1 is disabled
+        List<String> order = list("ATSP3", "ATKEY5EC2E7");
+        ScriptedTransport real = TestSupport.transport();
+        real.expect("ATZ", "ELM327 v1.5\r\r>").expect("ATE0", "OK\r\r>").expect("ATL0", "OK\r\r>")
+                .expect("ATS1", "OK\r\r>").expect("ATH0", "OK\r\r>").expect("ATAT1", "OK\r\r>")
+                .expect("ATSP3", "OK\r\r>").expect("ATKEY5EC2E7", "OK\r\r>")
+                .expect("ATI", "ELM327 v1.5\r\r>").expect("ATRV", "12.6V\r\r>")
+                .expect("0100", "BUS INIT: ...OK\r41 00 BE 3E B8 10\r\r>")
+                .expect("ATDPN", "3\r\r>");
+        final List<String> logged = new ArrayList<>();
+        ObdClient client = new ObdClient(real, real.clock(), options, TestSupport.table(), new LinkLogger() {
+            @Override
+            public void debug(String message) {
+                logged.add(message);
+            }
+        });
+        client.addRawListener(new RawLineListener() {
+            @Override
+            public void onLine(String command, String line) {
+                logged.add(command + " " + line);
+            }
+        });
+        InitResult r = client.initialize();
+        assertTrue(r.vehicleConnected());
+        assertEquals(0, real.remainingExpectations());
+        assertEquals(ElmProtocol.ISO_9141_2, r.adapter().protocol());
+        assertFalse(r.adapter().protocolAutomatic());
+        for (String line : logged) {
+            assertFalse("custom init command leaked into the log: " + line, line.contains("5EC2E7"));
+        }
+        assertFalse(logged.isEmpty());
+        assertEquals(order, list(real.sent().get(6), real.sent().get(7)));
+    }
+
+    @Test
+    public void refusedPreferredProtocolFallsBackToAuto() {
+        LinkOptions options = LinkOptions.builder().preferredProtocol(ElmProtocol.ISO_14230_4_KWP_FAST)
+                .readVinAtInit(false).build();
+        t.expect("ATZ", "ELM327 v1.5\r\r>").expect("ATE0", "OK\r\r>").expect("ATL0", "OK\r\r>")
+                .expect("ATS1", "OK\r\r>").expect("ATH0", "OK\r\r>").expect("ATAT1", "OK\r\r>")
+                .expect("ATSP5", "?\r\r>").expect("ATSP0", "OK\r\r>")
+                .expect("ATI", "ELM327 v1.5\r\r>").expect("AT@1", "OBDII to RS232 Interpreter\r\r>")
+                .expect("ATRV", "12.6V\r\r>");
+        expectCanVehicle(t);
+        InitResult r = client(t, options).initialize();
+        assertTrue(r.vehicleConnected());
+        assertEquals("OBDII to RS232 Interpreter", r.adapter().description());
+    }
+
+    // ---- requests and errors -----------------------------------------------------------------
+
+    @Test
+    public void elm10_noDataIsNotLinkLoss() {
+        ObdClient client = connectedCan(t);
+        t.expect("010C", "NO DATA\r\r>");
+        ObdResult<List<DecodedValue>> r = client.readCurrent(0x0C);
+        assertEquals(ObdError.NO_DATA, r.error());
+        assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
+    }
+
+    @Test
+    public void elm11_canErrorDetectsProtocolAgain() {
+        ObdClient client = connectedCan(t);
+        t.expect("010C", "CAN ERROR\r\r>")
+                .expect("0100", "41 00 BE 3E B8 10\r\r>")
+                .expect("ATDPN", "A6\r\r>")
+                .expect("010C", "41 0C 1A F8\r\r>");
+        ObdResult<List<DecodedValue>> r = client.readCurrent(0x0C);
+        assertTrue(r.toString(), r.isOk());
+        assertNumber("1726.00", r.value().get(0));
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    @Test
+    public void elm13_unsupportedCommandRemembered() {
+        ObdClient client = connectedCan(t);
+        t.expect("ATXYZ", "?\r\r>");
+        assertEquals(ElmStatus.UNKNOWN_COMMAND, client.raw("ATXYZ", 1_000).status());
+        int sent = t.sent().size();
+        assertEquals(ElmStatus.UNKNOWN_COMMAND, client.raw("AT XYZ", 1_000).status());
+        assertEquals(sent, t.sent().size());
+        assertTrue(client.adapterInfo().unsupportedCommands().contains("ATXYZ"));
+        assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
+    }
+
+    @Test
+    public void elm14_stoppedIsResentOnce() {
+        ObdClient client = connectedCan(t);
+        t.expect("010C", "STOPPED\r\r>").expect("010C", "41 0C 1A F8\r\r>");
+        assertNumber("1726.00", client.readCurrent(0x0C).value().get(0));
+    }
+
+    @Test
+    public void elm15_bufferFullSlowsPolling() {
+        ObdClient client = connectedCan(t);
+        t.expect("010C", "BUFFER FULL\r\r>");
+        assertEquals(ObdError.BUFFER_FULL, client.readCurrent(0x0C).error());
+        assertTrue(client.isPollingSlowed());
+    }
+
+    @Test
+    public void nrc01_responsePendingThenAnswer() {
+        ObdClient client = connectedCan(t);
+        t.expect("010C", Reply.text("7F 01 78\r").then(1_000, "41 0C 1A F8\r\r>"));
+        assertNumber("1726.00", client.readCurrent(0x0C).value().get(0));
+    }
+
+    @Test
+    public void nrc02_serviceNotSupported() {
+        ObdClient client = connectedCan(t);
+        t.expect("0902", "7F 09 11\r\r>");
+        ObdResult<List<VehicleInfo>> r = client.readVehicleInfo(VehicleInfo.VIN);
+        assertEquals(ObdError.NEGATIVE_RESPONSE, r.error());
+        assertEquals(ObdError.NRC_SERVICE_NOT_SUPPORTED, r.nrc());
+    }
+
+    @Test
+    public void nrc03_requestOutOfRange() {
+        ObdClient client = connectedCan(t);
+        t.expect("010C", "7F 01 31\r\r>");
+        ObdResult<List<DecodedValue>> r = client.readCurrent(0x0C);
+        assertEquals(ObdError.NEGATIVE_RESPONSE, r.error());
+        assertEquals(ObdError.NRC_REQUEST_OUT_OF_RANGE, r.nrc());
+    }
+
+    @Test
+    public void sim06_negativeResponseWithHeadersDoesNotCrash() {
+        ObdClient client = connectedCan(t);
+        t.expect("ATH1", "OK\r\r>").expect("01FF", "7E8 03 7F 01 FF 12\r\r>");
+        assertTrue(client.raw("ATH1", 1_000).isOk());
+        ObdResult<List<DecodedValue>> r = client.readCurrent(0xFF);
+        assertEquals(ObdError.NEGATIVE_RESPONSE, r.error());
+        assertEquals(0xFF, r.nrc());
+        assertEquals(1, r.ecuFailures().size());
+        assertEquals(0x01, r.ecuFailures().get(0).service());
+        assertEquals(0x7E8, r.ecuFailures().get(0).ecu());
+    }
+
+    @Test
+    public void m01_46_multiPidOnCan() {
+        ObdClient client = connectedCan(t);
+        t.expect("010C0D", "41 0C 1A F8 0D 3C\r\r>");
+        ObdResult<List<DecodedValue>> r = client.readCurrent(0x0C, 0x0D);
+        assertEquals(2, r.value().size());
+        assertNumber("1726.00", r.value().get(0));
+        assertNumber("60", r.value().get(1));
+        assertEquals(Boolean.TRUE, client.multiPidAccepted());
+    }
+
+    @Test
+    public void q09_multiPidRefusedFallsBackForTheSession() {
+        ObdClient client = connectedCan(t);
+        t.expect("010C0D", "NO DATA\r\r>")
+                .expect("010C", "41 0C 1A F8\r\r>")
+                .expect("010D", "41 0D 3C\r\r>")
+                .expect("010C", "41 0C 1A F8\r\r>")
+                .expect("010D", "41 0D 3C\r\r>");
+        ObdResult<List<DecodedValue>> r = client.readCurrent(0x0C, 0x0D);
+        assertEquals(2, r.value().size());
+        assertNumber("1726.00", r.value().get(0));
+        assertEquals(Boolean.FALSE, client.multiPidAccepted());
+        assertEquals(2, client.readCurrent(0x0C, 0x0D).value().size());
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    @Test
+    public void multiPidOnlyFirstAnsweredFetchesTheRestSingly() {
+        ObdClient client = connectedCan(t);
+        t.expect("010C0D05", "41 0C 1A F8\r\r>")
+                .expect("010D", "41 0D 3C\r\r>")
+                .expect("0105", "41 05 7B\r\r>");
+        assertEquals(3, client.readCurrent(0x0C, 0x0D, 0x05).value().size());
+        assertEquals(Boolean.FALSE, client.multiPidAccepted());
+    }
+
+    @Test
+    public void q10_appTimingRaisesAtstAfterNoDataOnAnAnsweredPid() {
+        LinkOptions.Builder options = LinkOptions.builder().adaptiveTiming(LinkOptions.AdaptiveTiming.APP);
+        expectAdapterInit(t, "ATAT0");
+        expectCanVehicle(t);
+        ObdClient client = client(t, options.readVinAtInit(false).build());
+        assertTrue(client.initialize().vehicleConnected());
+        t.expect("010C", "41 0C 1A F8\r\r>")
+                .expect("010C", "NO DATA\r\r>")
+                .expect("ATST64", "OK\r\r>")
+                .expect("010C", "41 0C 1A F8\r\r>");
+        assertTrue(client.readCurrent(0x0C).isOk());
+        assertEquals(ObdError.NO_DATA, client.readCurrent(0x0C).error());
+        assertTrue(client.readCurrent(0x0C).isOk());
+        assertEquals(list("010C", "ATST64", "010C"), tail(t.sent(), 3));
+        assertEquals(0x64, client.appTimingValue());
+    }
+
+    @Test
+    public void appTimingLowersTowardObservedTimePlusMarginNeverBelowTwentyMilliseconds() {
+        AppTiming timing = new AppTiming();
+        for (int i = 0; i < AppTiming.SAMPLES; i++) {
+            timing.onAnswer(0);
+        }
+        int expected = Math.max(AppTiming.MIN_ATST, (int) Math.ceil(AppTiming.MARGIN_MILLIS / 4.0));
+        assertEquals(expected, timing.takePending());
+        assertTrue(timing.current() >= AppTiming.MIN_ATST);
+        assertEquals(-1, timing.takePending());
+        timing.onNoDataAfterAnswer();
+        assertEquals(2 * expected, timing.takePending());
+    }
+
+    @Test
+    public void q12_interleavedMultiEcuReplies() {
+        ObdClient client = connectedCan(t);
+        t.expect("ATH1", "OK\r\r>")
+                .expect("0902", "7E8 10 14 49 02 01 31 48 47\r7E9 03 7F 09 11\r7E8 21 42 48 34 31 4A 58 4D\r"
+                        + "7E8 22 4E 31 30 39 31 38 36\r\r>")
+                .expect("ATH0", "OK\r\r>");
+        ObdResult<List<VehicleInfo>> r = client.readVehicleInfo(VehicleInfo.VIN, true);
+        assertTrue(r.toString(), r.isOk());
+        assertEquals(1, r.value().size());
+        assertEquals(0x7E8, r.value().get(0).ecu());
+        assertEquals(TEST_VIN, r.value().get(0).text());
+        assertEquals(1, r.ecuFailures().size());
+        assertEquals(0x7E9, r.ecuFailures().get(0).ecu());
+        assertEquals(ObdError.NEGATIVE_RESPONSE, r.ecuFailures().get(0).error());
+        assertEquals(0x11, r.ecuFailures().get(0).nrc());
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    @Test
+    public void headersRestoredAfterAFailedRequest() {
+        ObdClient client = connectedCan(t);
+        t.expect("ATH1", "OK\r\r>").expect("03", "NO DATA\r\r>").expect("ATH0", "OK\r\r>");
+        assertEquals(ObdError.NO_DATA, client.readDtcs(Dtc.Kind.STORED, true).error());
+        assertEquals("ATH0", t.sent().get(t.sent().size() - 1));
+    }
+
+    @Test
+    public void storedDtcsMultiLineHeadersOff() {
+        ObdClient client = connectedCan(t);
+        t.expect("03", "00A\r0: 43 04 01 33 03 00\r1: 04 20 C1 00\r\r>");
+        ObdResult<List<Dtc>> r = client.readDtcs(Dtc.Kind.STORED);
+        assertEquals(4, r.value().size());
+        assertEquals("U0100", r.value().get(3).code());
+    }
+
+    @Test
+    public void pendingAndPermanentDtcs() {
+        ObdClient client = connectedCan(t);
+        t.expect("07", "47 01 01 71\r\r>").expect("0A", "4A 01 04 20\r\r>");
+        assertEquals("P0171", client.readDtcs(Dtc.Kind.PENDING).value().get(0).code());
+        assertEquals(Dtc.Kind.PERMANENT, client.readDtcs(Dtc.Kind.PERMANENT).value().get(0).kind());
+    }
+
+    @Test
+    public void m04_01_clearAcceptedAndConfirmed() {
+        ObdClient client = connectedCan(t);
+        t.expect("04", "44\r\r>")
+                .expect("03", "43 01 01 33\r\r>")
+                .expect("07", "47 00\r\r>")
+                .expect("0A", "4A 00\r\r>")
+                .expect("0101", "41 01 00 07 65 00\r\r>");
+        ClearResult r = client.clearDtcs(ClearConfirmation.userConfirmed());
+        assertEquals(ClearResult.Outcome.ACCEPTED, r.outcome());
+        assertEquals(1, r.remainingDtcs().size());
+        assertFalse(r.monitorStatus().get(0).monitorStatus().milOn());
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    @Test
+    public void m04_02_clearRefusedIsNotRetried() {
+        ObdClient client = connectedCan(t);
+        t.expect("04", "7F 04 22\r\r>");
+        ClearResult r = client.clearDtcs(ClearConfirmation.userConfirmed());
+        assertEquals(ClearResult.Outcome.REFUSED, r.outcome());
+        assertEquals(0x22, r.nrc());
+        assertTrue(r.message(), r.message().contains("engine off"));
+        int clears = 0;
+        for (String s : t.sent()) {
+            if (s.equals("04")) {
+                clears++;
+            }
+        }
+        assertEquals(1, clears);
+    }
+
+    @Test
+    public void q14_clearWaitsWhileResponsePendingRepeats() {
+        ObdClient client = connectedCan(t);
+        t.expect("04", Reply.text("7F 04 78\r\r").then(1_000, "7F 04 78\r\r").then(1_000, "44\r\r>"))
+                .expect("03", "43 00\r\r>")
+                .expect("07", "47 00\r\r>")
+                .expect("0A", "4A 00\r\r>")
+                .expect("0101", "41 01 00 07 65 00\r\r>");
+        ClearResult r = client.clearDtcs(ClearConfirmation.userConfirmed());
+        assertEquals(ClearResult.Outcome.ACCEPTED, r.outcome());
+        assertTrue(r.remainingDtcs().isEmpty());
+    }
+
+    @Test
+    public void clearWithoutConfirmationIsRefusedByTheLayer() {
+        ObdClient client = connectedCan(t);
+        try {
+            client.clearDtcs(null);
+            fail("expected IllegalArgumentException");
+        } catch (IllegalArgumentException expected) {
+            assertEquals(0, t.remainingExpectations());
+        }
+    }
+
+    @Test
+    public void freezeFrameSnapshot() {
+        ObdClient client = connectedCan(t);
+        t.expect("020200", "42 02 00 01 00\r\r>")
+                .expect("020000", "42 00 00 40 10 00 00\r\r>")
+                .expect("020C00", "42 0C 00 1A F8\r\r>");
+        ObdResult<FreezeFrame> r = client.snapshotFreezeFrame(0);
+        assertTrue(r.toString(), r.isOk());
+        assertEquals("P0100", r.value().dtc().code());
+        DecodedValue rpm = r.value().values().get(1);
+        assertEquals(0x0C, rpm.pid());
+        assertNumber("1726.00", rpm);
+        assertNotNull(client.cachedFreezeFrame());
+    }
+
+    @Test
+    public void noFreezeFrameStored() {
+        ObdClient client = connectedCan(t);
+        t.expect("020200", "42 02 00 00 00\r\r>");
+        ObdResult<FreezeFrame> r = client.snapshotFreezeFrame(0);
+        assertFalse(r.value().exists());
+    }
+
+    @Test
+    public void supportedInfoTypes() {
+        ObdClient client = connectedCan(t);
+        t.expect("0900", "49 00 55 40 10 00\r\r>");
+        ObdResult<com.obddroid.link.decode.SupportedPids> r = client.discoverSupported(0x09);
+        assertTrue(r.value().isSupported(0x02));
+        assertTrue(r.value().isSupported(0x14));
+    }
+
+    @Test
+    public void threeTimeoutsInARowLoseTheLink() {
+        ObdClient client = connectedCan(t);
+        for (int i = 0; i < 6; i++) {
+            t.expect("010C", Reply.silence());
+        }
+        assertEquals(ObdError.TIMEOUT, client.readCurrent(0x0C).error());
+        assertEquals(ObdError.TIMEOUT, client.readCurrent(0x0C).error());
+        assertEquals(ObdError.LINK_LOST, client.readCurrent(0x0C).error());
+        assertEquals(LinkState.LINK_LOST, client.state());
+        assertEquals(0, t.remainingExpectations()); // one resend per request
+        assertEquals(ObdError.LINK_LOST, client.readCurrent(0x0D).error());
+    }
+
+    @Test
+    public void endOfStreamIsLinkLost() {
+        ObdClient client = connectedCan(t);
+        t.expect("010C", Reply.text("41 0C").thenEndOfStream());
+        assertEquals(ObdError.LINK_LOST, client.readCurrent(0x0C).error());
+        assertEquals(LinkState.LINK_LOST, client.state());
+    }
+
+    @Test
+    public void dataDisableMaxSuspendsAPid() {
+        ObdClient client = connectedCan(t);
+        t.expect("010C", "NO DATA\r\r>").expect("010C", "NO DATA\r\r>").expect("010C", "7F 01 31\r\r>");
+        client.readCurrent(0x0C);
+        client.readCurrent(0x0C);
+        assertFalse(client.isSuspended(0x0C));
+        client.readCurrent(0x0C);
+        assertTrue(client.isSuspended(0x0C));
+        client.resume(0x0C);
+        assertFalse(client.isSuspended(0x0C));
+    }
+
+    @Test
+    public void resetOnErrorCountRunsInitAgain() {
+        ObdClient client = connectedCan(t, LinkOptions.builder().resetOnErrorCount(2));
+        t.expect("010C", "7F 01 22\r\r>").expect("010C", "7F 01 22\r\r>");
+        expectAdapterInit(t, "ATAT1", "AT@1", null); // "?" once: not sent again this session
+        expectCanVehicle(t);
+        client.readCurrent(0x0C);
+        client.readCurrent(0x0C);
+        assertEquals(0, t.remainingExpectations());
+        assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
+    }
+
+    @Test
+    public void adapterResetRunsInitAgain() {
+        ObdClient client = connectedCan(t);
+        t.expect("010C", "LV RESET\r\r>");
+        expectAdapterInit(t, "ATAT1", "AT@1", null);
+        expectCanVehicle(t);
+        assertEquals(ObdError.ADAPTER_RESET, client.readCurrent(0x0C).error());
+        assertEquals(0, t.remainingExpectations());
+        assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
+    }
+
+    @Test
+    public void selectOneEcuAndBack() {
+        ObdClient client = connectedCan(t);
+        t.expect("ATSH7E0", "OK\r\r>").expect("ATCRA7E8", "OK\r\r>")
+                .expect("ATSH7DF", "OK\r\r>").expect("ATCRA", "OK\r\r>");
+        assertTrue(client.selectEcu(0x7E8).isOk());
+        assertEquals(LinkState.ECU_SELECTED, client.state());
+        assertEquals(0x7E8, client.selectedEcu());
+        assertTrue(client.selectAllEcus().isOk());
+        assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
+    }
+
+    @Test
+    public void customValuesAreNeverSent() {
+        ObdClient client = connectedCan(t);
+        try {
+            client.readCurrent(0xF101);
+            fail("expected IllegalArgumentException");
+        } catch (IllegalArgumentException expected) {
+            assertEquals(0, t.remainingExpectations());
+        }
+    }
+
+    @Test
+    public void rawReplyKeepsHeaders() {
+        ObdClient client = connectedCan(t);
+        t.expect("ATH1", "OK\r\r>").expect("0100", "7E8 06 41 00 BE 3E B8 11\r\r>");
+        client.raw("ATH1", 1_000);
+        ElmReply r = client.raw("0100", 1_200);
+        assertEquals("7E8 06 41 00 BE 3E B8 11", r.firstLine());
+    }
+}

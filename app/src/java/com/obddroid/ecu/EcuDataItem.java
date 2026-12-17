@@ -1,6 +1,8 @@
 package com.obddroid.ecu;
 
 import com.obddroid.obd.ProtUtils;
+import com.obddroid.utils.DebugLog;
+import com.obddroid.utils.VinMask;
 import com.obddroid.common.ProtoHeader;
 
 import java.util.logging.Logger;
@@ -313,8 +315,8 @@ public class EcuDataItem
 			{
 				// String conversion (for VIN, ECU name, etc.)
 				if (label != null && label.toLowerCase().contains("vehicle identification")) {
-					android.util.Log.i("EcuDataItem", "VIN extraction: ofs=" + ofs + " bytes=" + bytes + " buffer.length=" + buffer.length);
-					android.util.Log.i("EcuDataItem", "VIN buffer content: " + ProtUtils.hexDumpBuffer(buffer));
+					DebugLog.d("EcuDataItem", "VIN extraction: ofs=" + ofs + " bytes=" + bytes + " buffer.length=" + buffer.length);
+					DebugLog.d("EcuDataItem", "VIN buffer content: " + ProtUtils.hexDumpBuffer(buffer));
 				}
 
 				// get number of padding \0 characters
@@ -323,7 +325,7 @@ public class EcuDataItem
 				result = String.copyValueOf(buffer, ofs + padChars, bytes);
 
 				if (label != null && label.toLowerCase().contains("vehicle identification")) {
-					android.util.Log.i("EcuDataItem", "VIN extracted: " + result);
+					DebugLog.d("EcuDataItem", "VIN extracted: " + VinMask.mask(String.valueOf(result)));
 				}
 			}
             // decrement error counter

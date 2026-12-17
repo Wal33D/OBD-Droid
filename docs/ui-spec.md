@@ -384,8 +384,7 @@ question 3). Defaults are the values observed on a fresh install.
 | General | immersive mode: hide the system bars | switch | off | new (replaces `MainActivity.PREF_FULLSCREEN`; also read by `UnifiedAdapterSelectionActivity`) | all screens (2.8) |
 | Connection | reconnect to the last adapter at start | switch | on | `auto_reconnect_on_startup` | main screen (3.1) |
 | Remote telemetry | server host | text | not set | `remote_telemetry_host` | `RemoteTelemetryManager` |
-| Remote telemetry | server port | number | 1883 | `remote_telemetry_port` | same |
-| Remote telemetry | protocol | single choice: TCP / SSL-TLS | TCP | `remote_telemetry_protocol` | same |
+| Remote telemetry | server port (the connection is always TLS; there is no protocol choice) | number | 8883 | `remote_telemetry_port` | same |
 | Remote telemetry | topic prefix | text | `obddroid/` | `remote_telemetry_prefix` | same |
 | Remote telemetry | user name | text | not set | `remote_telemetry_username` | same |
 | Remote telemetry | password | secret text | not set | `remote_telemetry_password` (in `SecurePreferences`) | same |

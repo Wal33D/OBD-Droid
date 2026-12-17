@@ -309,14 +309,6 @@
         <item>\n</item>
         <item>\r\n</item>
     </string-array>
-    <string-array name="remote_telemetry_protocol_options">
-        <item>TCP (tcp://)</item>
-        <item>SSL/TLS (ssl://)</item>
-    </string-array>
-    <string-array name="remote_telemetry_protocol_values" translatable="false">
-        <item>tcp</item>
-        <item>ssl</item>
-    </string-array>
     <string-array name="remote_telemetry_qos_options">
         <item>At most once (QoS 0)</item>
         <item>At least once (QoS 1)</item>
@@ -387,8 +379,7 @@
     <string name="remote_telemetry_host_title">Server Host</string>
     <string name="remote_telemetry_host_summary">Hostname or IP address of your remote telemetry server.</string>
     <string name="remote_telemetry_port_title">Server Port</string>
-    <string name="remote_telemetry_port_summary">TCP port for the server (default 1883).</string>
-    <string name="remote_telemetry_protocol_title">Protocol</string>
+    <string name="remote_telemetry_port_summary">Port of the MQTT server. The connection always uses TLS (default 8883).</string>
     <string name="remote_telemetry_prefix_title">Topic Prefix</string>
     <string name="remote_telemetry_prefix_summary">Prefix prepended to each published topic (e.g. obddroid/vehicle/).</string>
     <string name="remote_telemetry_username_title">Username</string>
@@ -423,7 +414,7 @@
     <string name="remote_telemetry_status_snackbar_failure">Remote telemetry failed: %1$s</string>
     <string name="remote_telemetry_status_snackbar_recovered">Remote telemetry recovered</string>
     <string name="remote_telemetry_not_configured_title">Remote Telemetry Not Configured</string>
-    <string name="remote_telemetry_not_configured_message">Remote Telemetry requires configuration before it can be enabled.\n\nPlease configure the following in Settings:\n• Server Host (required)\n• Port (default: 1883)\n• Topic Prefix\n• Username/Password (if required)</string>
+    <string name="remote_telemetry_not_configured_message">Remote Telemetry requires configuration before it can be enabled.\n\nPlease configure the following in Settings:\n• Server Host (required)\n• Port (default: 8883, TLS)\n• Topic Prefix\n• Username/Password (if required)</string>
     <string name="remote_telemetry_not_configured_open_settings">Open Settings</string>
 
     <!-- CoPilot settings -->

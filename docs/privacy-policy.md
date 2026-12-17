@@ -115,9 +115,9 @@ knowingly collect personal information from children.
 ## Security
 
 Data the app stores lives in its private storage on your phone, which Android does not let other
-apps read. Requests to the services above use HTTPS. A Remote Telemetry server you configure uses
-TLS only if you choose the SSL option for it. Do not reuse a password for your telemetry server
-that you use elsewhere.
+apps read. Requests to the services above use HTTPS. The app connects to a Remote Telemetry server
+you configure only over TLS. Do not reuse a password for your telemetry server that you use
+elsewhere.
 
 ## Changes
 

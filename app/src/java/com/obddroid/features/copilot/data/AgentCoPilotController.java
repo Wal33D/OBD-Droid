@@ -1,5 +1,6 @@
 package com.obddroid.features.copilot.data;
 
+import com.obddroid.utils.VinMask;
 import android.content.Context;
 import android.text.TextUtils;
 import android.util.Log;
@@ -107,7 +108,7 @@ public class AgentCoPilotController {
         executor.execute(() -> {
             try {
                 currentThreadId = threadManager.getOrCreateThread(finalVin, vehicleMetadata);
-                Log.i(TAG, "Started session for VIN " + finalVin + ", thread: " + currentThreadId);
+                Log.i(TAG, "Started session for VIN " + VinMask.mask(finalVin) + ", thread: " + currentThreadId);
             } catch (Exception e) {
                 Log.e(TAG, "Failed to start session", e);
             }
@@ -115,7 +116,7 @@ public class AgentCoPilotController {
     }
 
     public synchronized void endSession() {
-        Log.i(TAG, "Ending session for VIN: " + currentVin);
+        Log.i(TAG, "Ending session for VIN: " + VinMask.mask(currentVin));
         currentThreadId = null;
         currentVin = null;
     }
@@ -283,7 +284,7 @@ public class AgentCoPilotController {
         executor.execute(() -> {
             try {
                 threadManager.deleteThread(vin);
-                Log.i(TAG, "Deleted conversation for VIN: " + vin);
+                Log.i(TAG, "Deleted conversation for VIN: " + VinMask.mask(vin));
             } catch (Exception e) {
                 Log.e(TAG, "Failed to delete conversation", e);
             }

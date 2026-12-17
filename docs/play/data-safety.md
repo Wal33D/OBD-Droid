@@ -44,7 +44,7 @@ the manifest and the list drift apart.
 | Question | Answer | Why |
 |---|---|---|
 | Does your app collect or share any of the required user data types? | **Yes** | VIN, chat messages and (through Remote Telemetry) location leave the phone |
-| Is all of the user data collected by your app encrypted in transit? | **No** (see note) | Every HTTP request is HTTPS only (`network_security_config.xml` refuses cleartext), but Remote Telemetry to the user's MQTT server uses TLS only if the user picks the SSL protocol. Answer **Yes** only after MQTT is made TLS-only (owner decision, obd-jln.3) |
+| Is all of the user data collected by your app encrypted in transit? | **Yes** | Every HTTP request is HTTPS only (`network_security_config.xml` refuses cleartext), and Remote Telemetry to the user's MQTT server always uses TLS (`RemoteTelemetryManager` builds the client with `sslWithDefaultConfig()`; there is no plaintext option, obd-jln.15) |
 | Do you provide a way for users to request that their data is deleted? | **Yes** | No accounts and nothing on our servers. In the app: Settings > CoPilot > Delete all conversations (removes threads from OpenAI and the phone); clearing app storage or uninstalling removes everything else. The privacy policy says so |
 
 Account creation: the app has none, so the account deletion URL requirement does not apply.

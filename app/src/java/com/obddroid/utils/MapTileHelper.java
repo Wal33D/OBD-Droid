@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.RectF;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -17,23 +18,29 @@ import com.obddroid.R;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Loads one map tile around a GPS position into an ImageView (Track Mode, the GPS Telemetry tile).
+ * Shows the map around a GPS position in an ImageView, with a pin on the position (Track Mode, the GPS
+ * Telemetry tile). The picture is one tile's worth of map centred on the position, stitched from the
+ * up to four tiles it overlaps.
  * <p>
  * The tile source, credit and User-Agent come from {@link MapTileConfig} (review P-9). Callers ask
  * every UI tick (Track Mode: ten times a second), so a tile is downloaded only when the view needs a
  * tile it has not got: tiles are kept in a small memory cache, a view that already shows (or is
- * fetching) a tile is left alone, and a tile that failed is not asked for again for a while.
+ * fetching) a window is left alone, a view has one fetch in flight at a time, and a tile that failed
+ * is not asked for again for a while.
  */
 public class MapTileHelper {
     private static final String TAG = "MapTileHelper";
     private static final int DEFAULT_ZOOM = 15; // Street-level zoom
-    private static final int CACHE_TILES = 12;
+    private static final int CACHE_TILES = 16; // a window needs up to four tiles
+    private static final int BLANK_MAP = 0xFFE0E0E0;
     private static final long RETRY_AFTER_FAILURE_MS = 30_000L;
     private static final ExecutorService executor = Executors.newSingleThreadExecutor();
     private static final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -64,51 +71,97 @@ public class MapTileHelper {
             return; // no tile source in this build: never ask tile.openstreetmap.org
         }
 
-        // Convert lat/lon to tile coordinates
-        int tileX = (int) Math.floor((longitude + 180.0) / 360.0 * Math.pow(2.0, zoom));
-        int tileY = (int) Math.floor((1.0 - Math.log(Math.tan(Math.toRadians(latitude)) + 1.0 / Math.cos(Math.toRadians(latitude))) / Math.PI) / 2.0 * Math.pow(2.0, zoom));
-        String tileUrl = MapTileConfig.tileUrl(zoom, tileX, tileY);
+        // The map square centred on the position, stitched from up to four tiles, so the marker at
+        // its centre is on the position itself (and stays in view when the ImageView crops the square).
+        MapTileWindow window = MapTileWindow.centredOn(latitude, longitude, zoom);
+        ViewState state = stateOf(imageView);
+        if (window.equals(state.wanted)) {
+            return; // the view already shows this window, or is fetching its tiles
+        }
+        state.wanted = window;
+        show(imageView, state);
+    }
 
-        // The view already shows this tile, or is fetching it: nothing to do.
-        if (tileUrl.equals(imageView.getTag(R.id.map_tile_url))) {
-            return;
+    private static ViewState stateOf(ImageView imageView) {
+        Object tag = imageView.getTag(R.id.map_tile_state);
+        if (tag instanceof ViewState) {
+            return (ViewState) tag;
         }
-        Bitmap cached = cache.get(tileUrl);
-        if (cached != null) {
-            imageView.setTag(R.id.map_tile_url, tileUrl);
-            imageView.setImageBitmap(cached);
-            return;
-        }
-        Long failed = failedAt.get(tileUrl);
-        if (failed != null && System.currentTimeMillis() - failed < RETRY_AFTER_FAILURE_MS) {
-            return;
-        }
-        imageView.setTag(R.id.map_tile_url, tileUrl);
+        ViewState state = new ViewState();
+        imageView.setTag(R.id.map_tile_state, state);
+        return state;
+    }
 
-        executor.execute(() -> {
-            Bitmap marked = cache.get(tileUrl);
-            if (marked == null) {
-                marked = download(tileUrl, tileX, tileY);
-            }
-            Bitmap result = marked;
-            mainHandler.post(() -> {
-                // The view may have moved on to another tile (or been recycled) meanwhile.
-                if (!tileUrl.equals(imageView.getTag(R.id.map_tile_url))) {
+    /**
+     * Draws the window the view wants if every tile it needs is cached; otherwise fetches the missing
+     * tiles (one fetch per view at a time) and comes back here when they are in. Main thread.
+     */
+    private static void show(ImageView imageView, ViewState state) {
+        MapTileWindow window = state.wanted;
+        if (window == null) {
+            return;
+        }
+        List<MapTileWindow.Tile> tiles = window.tiles();
+        List<Bitmap> bitmaps = new ArrayList<>(tiles.size());
+        List<String> missing = new ArrayList<>();
+        for (MapTileWindow.Tile tile : tiles) {
+            String url = MapTileConfig.tileUrl(window.zoom, tile.x, tile.y);
+            Bitmap bitmap = cache.get(url);
+            if (bitmap == null) {
+                if (failedRecently(url)) {
+                    state.wanted = null; // retry once RETRY_AFTER_FAILURE_MS has passed
                     return;
                 }
-                if (result != null) {
-                    imageView.setImageBitmap(result);
-                    DebugLog.d(TAG, "Map tile set to ImageView successfully");
-                } else {
-                    imageView.setTag(R.id.map_tile_url, null); // retry once RETRY_AFTER_FAILURE_MS has passed
+                missing.add(url);
+            }
+            bitmaps.add(bitmap);
+        }
+        if (missing.isEmpty()) {
+            imageView.setImageBitmap(compose(tiles, bitmaps));
+            return;
+        }
+        if (state.fetching) {
+            return; // the fetch in flight calls show() again when it is done
+        }
+        state.fetching = true;
+        executor.execute(() -> {
+            for (String url : missing) {
+                if (cache.get(url) == null && !failedRecently(url)) {
+                    download(url);
                 }
+            }
+            mainHandler.post(() -> {
+                state.fetching = false;
+                show(imageView, state); // the view may want another window by now: show that one
             });
         });
     }
 
-    /** Downloads one tile and marks its centre, caching the result; null on failure. Executor thread. */
-    private static Bitmap download(String tileUrl, int tileX, int tileY) {
-        DebugLog.d(TAG, String.format("Downloading map tile X=%d, Y=%d", tileX, tileY));
+    private static boolean failedRecently(String tileUrl) {
+        Long failed = failedAt.get(tileUrl);
+        return failed != null && System.currentTimeMillis() - failed < RETRY_AFTER_FAILURE_MS;
+    }
+
+    /** Stitches the window from its tiles (in {@link MapTileWindow#tiles()} order) and pins the position at its centre. */
+    private static Bitmap compose(List<MapTileWindow.Tile> tiles, List<Bitmap> bitmaps) {
+        int size = MapTileWindow.SIZE;
+        Bitmap result = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(result);
+        canvas.drawColor(BLANK_MAP); // beyond the top or bottom of the world there are no tiles
+        Paint tilePaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+        for (int i = 0; i < tiles.size(); i++) {
+            MapTileWindow.Tile tile = tiles.get(i);
+            // Scaled to SIZE so a provider's high-resolution (512px) tiles fit the same grid.
+            canvas.drawBitmap(bitmaps.get(i), null,
+                    new RectF(tile.offsetX, tile.offsetY, tile.offsetX + size, tile.offsetY + size), tilePaint);
+        }
+        drawLocationMarker(canvas, size / 2f, size / 2f);
+        return result;
+    }
+
+    /** Downloads one tile into the cache; on failure notes the time instead. Executor thread. */
+    private static void download(String tileUrl) {
+        DebugLog.d(TAG, "Downloading map tile");
         HttpURLConnection connection = null;
         try {
             connection = (HttpURLConnection) new URL(tileUrl).openConnection();
@@ -121,7 +174,7 @@ public class MapTileHelper {
             if (responseCode != 200) {
                 Log.e(TAG, "Map tile request failed with HTTP " + responseCode);
                 failedAt.put(tileUrl, System.currentTimeMillis());
-                return null;
+                return;
             }
             Bitmap tileBitmap;
             try (InputStream input = connection.getInputStream()) {
@@ -130,18 +183,14 @@ public class MapTileHelper {
             if (tileBitmap == null) {
                 Log.e(TAG, "Failed to decode map tile");
                 failedAt.put(tileUrl, System.currentTimeMillis());
-                return null;
+                return;
             }
-            // Add location marker to the center
-            Bitmap marked = addLocationMarker(tileBitmap);
-            cache.put(tileUrl, marked);
+            cache.put(tileUrl, tileBitmap);
             failedAt.remove(tileUrl);
-            return marked;
         } catch (Exception e) {
             // The URL can carry a provider key: log the failure, not the URL.
             Log.e(TAG, "Failed to load map tile: " + e.getClass().getSimpleName());
             failedAt.put(tileUrl, System.currentTimeMillis());
-            return null;
         } finally {
             if (connection != null) {
                 connection.disconnect();
@@ -177,33 +226,23 @@ public class MapTileHelper {
         });
     }
 
-    /**
-     * Add a red location marker pin to the center of the tile
-     */
-    private static Bitmap addLocationMarker(Bitmap original) {
-        Bitmap result = original.copy(original.getConfig(), true);
-        Canvas canvas = new Canvas(result);
-
-        int centerX = result.getWidth() / 2;
-        int centerY = result.getHeight() / 2;
-
-        // Draw red circle marker
+    /** A red location pin with a white rim and centre dot. */
+    private static void drawLocationMarker(Canvas canvas, float x, float y) {
         Paint paint = new Paint();
         paint.setAntiAlias(true);
-
-        // Outer circle (white border)
-        paint.setColor(Color.WHITE);
         paint.setStyle(Paint.Style.FILL);
-        canvas.drawCircle(centerX, centerY, 12, paint);
 
-        // Inner circle (red)
-        paint.setColor(Color.RED);
-        canvas.drawCircle(centerX, centerY, 10, paint);
-
-        // Center dot (white)
         paint.setColor(Color.WHITE);
-        canvas.drawCircle(centerX, centerY, 4, paint);
+        canvas.drawCircle(x, y, 12, paint);
+        paint.setColor(Color.RED);
+        canvas.drawCircle(x, y, 10, paint);
+        paint.setColor(Color.WHITE);
+        canvas.drawCircle(x, y, 4, paint);
+    }
 
-        return result;
+    /** What an ImageView wants from this helper; kept in its {@code R.id.map_tile_state} tag. Main thread. */
+    private static final class ViewState {
+        MapTileWindow wanted;
+        boolean fetching;
     }
 }

@@ -30,9 +30,20 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 
-/** The new engine behind the app's link interface: the demo source, a refused socket, a fake adapter. */
+/**
+ * The new engine behind the app's link interface: the demo source, a refused socket, a fake adapter.
+ * The link reports from its own I/O thread, so tests wait for the event they check last; every
+ * recorded event wakes the wait, and nothing sleeps.
+ */
 public class NewEngineLinkTest {
+
+    /** How long a test waits for an event: generous, so a loaded machine does not fail it. */
+    private static final long WAIT_MS = 30_000;
+
+    /** Notified whenever a listener or the fake adapter records something. */
+    private final Object events = new Object();
 
     private final List<ConnectionState> states = new CopyOnWriteArrayList<>();
     private final List<String> statuses = new CopyOnWriteArrayList<>();
@@ -55,17 +66,17 @@ public class NewEngineLinkTest {
         link.addListener(new ObdLink.Listener() {
             @Override
             public void onConnectionState(ConnectionState state) {
-                states.add(state);
+                record(states, state);
             }
 
             @Override
             public void onStatus(String status) {
-                statuses.add(status);
+                record(statuses, status);
             }
 
             @Override
             public void onMessage(String text) {
-                messages.add(text);
+                record(messages, text);
             }
         });
     }
@@ -89,7 +100,7 @@ public class NewEngineLinkTest {
             codes.set(r);
             done.countDown();
         });
-        assertTrue(done.await(5, TimeUnit.SECONDS));
+        assertTrue(done.await(WAIT_MS, TimeUnit.MILLISECONDS));
         assertTrue(codes.get().toString(), codes.get().isOk());
         List<String> stored = new ArrayList<>();
         for (Dtc d : codes.get().value()) {
@@ -109,10 +120,8 @@ public class NewEngineLinkTest {
             port = s.getLocalPort();
         }
         link.connectNetwork("127.0.0.1", port);
-        long end = System.currentTimeMillis() + 10_000;
-        while (link.state() != ConnectionState.OFFLINE && System.currentTimeMillis() < end) {
-            Thread.sleep(20);
-        }
+        // The link goes OFFLINE first and reports the message after: wait for the message.
+        await("the failure message", messages, () -> messages.contains("unable to connect"));
         assertEquals(ConnectionState.OFFLINE, link.state());
         assertEquals(ConnectionMedium.NETWORK, link.medium());
         assertEquals(ConnectionState.CONNECTING, states.get(0));
@@ -134,10 +143,8 @@ public class NewEngineLinkTest {
                     .preferredProtocol(ElmProtocol.ISO_15765_4_CAN_11_500)
                     .build());
             link.connectNetwork("127.0.0.1", server.getLocalPort());
-            long end = System.currentTimeMillis() + 10_000;
-            while (!received.contains("ATCAF1") && System.currentTimeMillis() < end) {
-                Thread.sleep(20);
-            }
+            // The custom command comes last in the initialisation (after ATAT and ATSP).
+            await("ATCAF1", received, () -> received.contains("ATCAF1"));
             link.disconnect();
         }
         assertTrue("sent: " + received, received.contains("ATAT2"));
@@ -159,10 +166,7 @@ public class NewEngineLinkTest {
                 throw new IllegalStateException("no preferences");
             });
             link.connectNetwork("127.0.0.1", server.getLocalPort());
-            long end = System.currentTimeMillis() + 10_000;
-            while (!received.contains("ATSP0") && System.currentTimeMillis() < end) {
-                Thread.sleep(20);
-            }
+            await("ATSP0", received, () -> received.contains("ATSP0"));
             link.disconnect();
         }
         assertEquals(LinkOptions.AdaptiveTiming.ADAPTER, LinkOptions.defaults().adaptiveTiming());
@@ -174,7 +178,7 @@ public class NewEngineLinkTest {
      * A minimal ELM327 on the first connection: a banner for ATZ, OK for other AT commands,
      * NO DATA for requests. Records every command it receives.
      */
-    private static void fakeElm(ServerSocket server, List<String> received) {
+    private void fakeElm(ServerSocket server, List<String> received) {
         try (Socket s = server.accept()) {
             InputStream in = s.getInputStream();
             OutputStream out = s.getOutputStream();
@@ -192,7 +196,7 @@ public class NewEngineLinkTest {
                 if (command.isEmpty()) {
                     continue;
                 }
-                received.add(command);
+                record(received, command);
                 String reply;
                 if (command.equals("ATZ") || command.equals("ATWS")) {
                     reply = "\r\rELM327 v1.5\r\r>";
@@ -210,11 +214,31 @@ public class NewEngineLinkTest {
     }
 
     private void awaitStatus(String status) throws InterruptedException {
-        long end = System.currentTimeMillis() + 10_000;
-        while (!statuses.contains(status) && System.currentTimeMillis() < end) {
-            Thread.sleep(20);
+        await(status, statuses, () -> statuses.contains(status));
+    }
+
+    /** Adds {@code item} to {@code list} and wakes {@link #await}. */
+    private <T> void record(List<T> list, T item) {
+        list.add(item);
+        synchronized (events) {
+            events.notifyAll();
         }
-        assertTrue("statuses: " + statuses, statuses.contains(status));
+    }
+
+    /**
+     * Waits until {@code done} holds, re-checking it on every recorded event. Fails after
+     * {@link #WAIT_MS}, showing {@code seen} (the list being waited on) as it is then. The check runs under the lock that {@link #record} notifies on, so no
+     * event is missed between a check and the wait.
+     */
+    private void await(String what, List<?> seen, BooleanSupplier done) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(WAIT_MS);
+        synchronized (events) {
+            while (!done.getAsBoolean()) {
+                long left = deadline - System.nanoTime();
+                assertTrue("timed out waiting for " + what + ", seen: " + seen, left > 0);
+                TimeUnit.NANOSECONDS.timedWait(events, left);
+            }
+        }
     }
 
     /** The shipped PID table, from the class path or the source tree. */

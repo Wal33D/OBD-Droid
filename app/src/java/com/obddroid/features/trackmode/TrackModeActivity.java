@@ -1,14 +1,10 @@
 package com.obddroid.features.trackmode;
 
-import android.content.ComponentName;
-import android.content.Intent;
-import android.content.ServiceConnection;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.location.Location;
 import android.os.Bundle;
 import android.os.Handler;
-import android.os.IBinder;
 import android.os.Looper;
 import androidx.preference.PreferenceManager;
 import android.util.Log;
@@ -27,10 +23,9 @@ import androidx.cardview.widget.CardView;
 import com.github.anastr.speedviewlib.AwesomeSpeedometer;
 import com.obddroid.ui.helpers.SafetyNotices;
 import com.obddroid.R;
-import com.obddroid.common.ProcessVariables.PvChangeEvent;
-import com.obddroid.common.ProcessVariables.PvChangeListener;
-import com.obddroid.ecu.EcuDataPv;
-import com.obddroid.obd.ObdProt;
+import com.obddroid.connection.LinkService;
+import com.obddroid.connection.LiveValues;
+import com.obddroid.link.value.ValueStore;
 import com.obddroid.features.trackmode.data.LapTime;
 import com.obddroid.features.trackmode.data.Track;
 import com.obddroid.features.trackmode.data.TrackDatabase;
@@ -39,7 +34,6 @@ import com.obddroid.features.trackmode.detection.LapTimingManager;
 import com.obddroid.features.trackmode.recording.TelemetryRecorder;
 import com.obddroid.features.trackmode.ui.GForceMeterView;
 import com.obddroid.features.trackmode.ui.LapTimerView;
-import com.obddroid.services.CommService;
 import com.obddroid.ui.components.VehicleInfoFooter;
 import com.obddroid.utils.PermissionManager;
 import com.obddroid.utils.SnackbarHelper;
@@ -53,8 +47,7 @@ import java.util.Locale;
  * Activity for track mode - lap timing and telemetry recording
  */
 public class TrackModeActivity extends AppCompatActivity implements
-        LapTimingManager.LapTimingListener,
-        PvChangeListener {
+        LapTimingManager.LapTimingListener {
 
     private static final String TAG = "TrackModeActivity";
 
@@ -91,11 +84,6 @@ public class TrackModeActivity extends AppCompatActivity implements
     private LapTimingManager lapTimingManager;
     private TelemetryRecorder telemetryRecorder;
 
-    // Communication service
-    private CommService commService;
-    private ObdProt obdProtocol;
-    private boolean isServiceBound = false;
-
     // Update handler
     private Handler updateHandler = new Handler(Looper.getMainLooper());
     private Runnable updateRunnable;
@@ -127,7 +115,7 @@ public class TrackModeActivity extends AppCompatActivity implements
 
         // Start telemetry recorder to get GPS updates (even before session)
         // This allows us to show the map and current location
-        telemetryRecorder.startRecording(null);
+        telemetryRecorder.startRecording();
 
         // Setup UI
         setupViews();
@@ -151,20 +139,14 @@ public class TrackModeActivity extends AppCompatActivity implements
     @Override
     protected void onResume() {
         super.onResume();
-        bindCommService();
         startUpdates();
 
-        // Register for live OBD data updates (same as LiveDataActivity)
-        ObdProt.PidPvs.addPvChangeListener(this,
-            PvChangeEvent.PV_ADDED | PvChangeEvent.PV_MODIFIED);
-
-        // CRITICAL: Set OBD service to live data mode to start streaming
-        // This is what FuelEconomyActivity does to get live data
+        // Start polling the vehicle's live data
         try {
-            CommService.elm.setService(ObdProt.OBD_SVC_DATA);
-            Log.i(TAG, "Set OBD service to OBD_SVC_DATA (Live Data mode)");
+            LinkService.get().link().startLiveData();
+            Log.i(TAG, "Live data polling requested");
         } catch (Exception e) {
-            Log.w(TAG, "Failed to request Live Data service: " + e.getMessage());
+            Log.w(TAG, "Failed to request live data: " + e.getMessage());
         }
     }
 
@@ -173,17 +155,14 @@ public class TrackModeActivity extends AppCompatActivity implements
         super.onPause();
         stopUpdates();
 
-        // Unregister from live data updates
-        ObdProt.PidPvs.removePvChangeListener(this);
-
         // Only stop OBD polling if we're finishing (user leaving Track Mode)
         // Keep polling active if just pausing temporarily
         if (isFinishing()) {
             try {
-                CommService.elm.setService(ObdProt.OBD_SVC_NONE);
-                Log.i(TAG, "Set OBD service to NONE (stopped polling - activity finishing)");
+                LinkService.get().link().stopActivity();
+                Log.i(TAG, "Stopped live data polling (activity finishing)");
             } catch (Exception e) {
-                Log.w(TAG, "Failed to stop Live Data service: " + e.getMessage());
+                Log.w(TAG, "Failed to stop live data: " + e.getMessage());
             }
         } else {
             Log.i(TAG, "Activity pausing but not finishing - keeping OBD service active");
@@ -194,11 +173,6 @@ public class TrackModeActivity extends AppCompatActivity implements
     protected void onDestroy() {
         super.onDestroy();
 
-        // Unbind from CommService when activity is destroyed
-        if (isServiceBound) {
-            unbindService(serviceConnection);
-            isServiceBound = false;
-        }
         if (isSessionActive) {
             endSession();
         }
@@ -457,7 +431,7 @@ public class TrackModeActivity extends AppCompatActivity implements
         // Start session
         currentSession.startSession();
         lapTimingManager.startSession(selectedTrack, currentSession);
-        telemetryRecorder.startRecording(obdProtocol);
+        telemetryRecorder.startRecording();
 
         isSessionActive = true;
         btnStartSession.setEnabled(false);
@@ -639,30 +613,6 @@ public class TrackModeActivity extends AppCompatActivity implements
         }
     }
 
-    /**
-     * Bind to communication service
-     */
-    private void bindCommService() {
-        Intent intent = new Intent(this, CommService.class);
-        bindService(intent, serviceConnection, BIND_AUTO_CREATE);
-    }
-
-    private final ServiceConnection serviceConnection = new ServiceConnection() {
-        @Override
-        public void onServiceConnected(ComponentName name, IBinder service) {
-            // TODO: Properly integrate with CommService when binder is available
-            // For now, we'll skip the OBD protocol integration
-            isServiceBound = true;
-        }
-
-        @Override
-        public void onServiceDisconnected(ComponentName name) {
-            commService = null;
-            obdProtocol = null;
-            isServiceBound = false;
-        }
-    };
-
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
         getMenuInflater().inflate(R.menu.track_mode_menu, menu);
@@ -687,101 +637,39 @@ public class TrackModeActivity extends AppCompatActivity implements
     }
 
     /**
-     * Update gauges and displays with live OBD data
+     * Update gauges and displays with live OBD data from the app's value store
      */
-    @SuppressWarnings({"deprecation", "unchecked"})
     private void updateLiveData() {
         try {
-            // Get RPM from PID 0x0C (same as FuelEconomyActivity)
-            EcuDataPv rpmPv = ObdProt.PidPvs.getTyped("0C.0.0");
-            if (rpmPv != null) {
-                Object value = rpmPv.get(EcuDataPv.FID_VALUE);
-                if (value != null) {
-                    float rpm = Float.parseFloat(value.toString());
+            ValueStore store = LinkService.get().values();
 
-                    // Update RPM gauge
-                    if (gaugeRpm != null) {
-                        gaugeRpm.speedTo(rpm, 500); // Animate to new value
-                    }
+            // RPM (PID 0x0C)
+            Double rpm = LiveValues.number(store, 0x0C);
+            if (rpm != null) {
+                if (gaugeRpm != null) {
+                    gaugeRpm.speedTo(rpm.floatValue(), 500); // Animate to new value
+                }
+                tvRpm.setText(String.format(Locale.US, "%.0f", rpm));
+            }
 
-                    // Update RPM text
-                    tvRpm.setText(String.format(Locale.US, "%.0f", rpm));
+            // Vehicle speed (PID 0x0D)
+            Double speed = LiveValues.number(store, 0x0D);
+            if (speed != null) {
+                if (gaugeSpeed != null) {
+                    gaugeSpeed.speedTo(speed.floatValue(), 500); // Animate to new value
+                }
+                tvSpeed.setText(String.format(Locale.US, "%.0f", speed));
+
+                // Calculate gear if we have RPM
+                if (rpm != null) {
+                    int gear = calculateGear(speed.floatValue(), rpm.floatValue());
+                    tvGear.setText(gear > 0 ? String.valueOf(gear) : "N");
                 }
             }
 
-            // Get speed from PID 0x0D
-            EcuDataPv speedPv = ObdProt.PidPvs.getTyped("0D.0.0");
-            if (speedPv != null) {
-                Object value = speedPv.get(EcuDataPv.FID_VALUE);
-                if (value != null) {
-                    float speed = Float.parseFloat(value.toString());
-
-                    // Update speed gauge
-                    if (gaugeSpeed != null) {
-                        gaugeSpeed.speedTo(speed, 500); // Animate to new value
-                    }
-
-                    // Update speed text
-                    tvSpeed.setText(String.format(Locale.US, "%.0f", speed));
-
-                    // Calculate gear if we have RPM
-                    if (rpmPv != null) {
-                        Object rpmValue = rpmPv.get(EcuDataPv.FID_VALUE);
-                        if (rpmValue != null) {
-                            float rpm = Float.parseFloat(rpmValue.toString());
-                            int gear = calculateGear(speed, rpm);
-                            tvGear.setText(gear > 0 ? String.valueOf(gear) : "N");
-                        }
-                    }
-                }
-            }
-
-            // Get throttle position from PID 0x11
-            EcuDataPv throttlePv = ObdProt.PidPvs.getTyped("11.0.0");
-            if (throttlePv != null) {
-                Object value = throttlePv.get(EcuDataPv.FID_VALUE);
-                if (value != null) {
-                    float throttle = Float.parseFloat(value.toString());
-                    // Could add a throttle gauge here if desired
-                }
-            }
-
-            // Get engine load from PID 0x04
-            EcuDataPv loadPv = ObdProt.PidPvs.getTyped("04.0.0");
-            if (loadPv != null) {
-                Object value = loadPv.get(EcuDataPv.FID_VALUE);
-                if (value != null) {
-                    float load = Float.parseFloat(value.toString());
-                    // Could display engine load if desired
-                }
-            }
-
-            // GPS data now handled by TelemetryRecorder using LocationManager
-            // The map is updated in the main updateUI() method
-
-            // Get accelerometer data for G-forces
-            EcuDataPv accelXPv = ObdProt.PidPvs.getTyped("F200.0.0"); // X acceleration
-            EcuDataPv accelYPv = ObdProt.PidPvs.getTyped("F201.0.0"); // Y acceleration
-            if (accelXPv != null && accelYPv != null && gForceMeter != null) {
-                Object xValue = accelXPv.get(EcuDataPv.FID_VALUE);
-                Object yValue = accelYPv.get(EcuDataPv.FID_VALUE);
-                if (xValue != null && yValue != null) {
-                    float gLateral = Float.parseFloat(xValue.toString()) / 9.81f;
-                    float gLongitudinal = Float.parseFloat(yValue.toString()) / 9.81f;
-                    gForceMeter.updateGForce(gLateral, gLongitudinal);
-                }
-            }
-
+            // GPS data and G-forces come from TelemetryRecorder's own location and motion sensors
         } catch (Exception e) {
             Log.e(TAG, "Error updating live data", e);
         }
-    }
-
-
-    // PvChangeListener implementation
-    @Override
-    public void pvChanged(PvChangeEvent event) {
-        // Live data has changed, update will happen in the update loop
-        // No need to update here as updateUI is called regularly
     }
 }

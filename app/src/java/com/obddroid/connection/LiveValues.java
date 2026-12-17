@@ -1,0 +1,101 @@
+package com.obddroid.connection;
+
+import android.content.Context;
+
+import androidx.preference.PreferenceManager;
+
+import com.obddroid.link.decode.DecodedValue;
+import com.obddroid.link.decode.Units;
+import com.obddroid.link.value.ValueKey;
+import com.obddroid.link.value.ValueStore;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+/**
+ * Reads the live values the screens show from the app's {@link ValueStore}, whichever engine
+ * put them there.
+ */
+public final class LiveValues {
+
+    /** Current powertrain data, the service the live data screens poll. */
+    public static final int SERVICE_01 = 0x01;
+
+    /** The settings key of the unit system: "0" metric, "1" imperial. */
+    public static final String PREF_MEASURE_SYSTEM = "measure_system";
+
+    private LiveValues() {
+    }
+
+    /** The unit system chosen in settings. */
+    public static Units.UnitSystem unitSystem(Context context) {
+        try {
+            String chosen = PreferenceManager.getDefaultSharedPreferences(context)
+                    .getString(PREF_MEASURE_SYSTEM, "0");
+            return "1".equals(chosen) ? Units.UnitSystem.IMPERIAL : Units.UnitSystem.METRIC;
+        } catch (ClassCastException e) {
+            return Units.UnitSystem.METRIC;
+        }
+    }
+
+    /**
+     * The newest number stored for a Service 01 PID, from any field and ECU, in metric units;
+     * null when none has arrived. For the single-value PIDs the screens read (speed, RPM, load).
+     */
+    public static Double number(ValueStore store, int pid) {
+        DecodedValue newest = null;
+        long newestAt = Long.MIN_VALUE;
+        for (DecodedValue v : store.values(SERVICE_01, pid)) {
+            if (!v.hasNumber()) {
+                continue;
+            }
+            long at = store.timestamp(ValueKey.of(v));
+            if (newest == null || at > newestAt) {
+                newest = v;
+                newestAt = at;
+            }
+        }
+        return newest != null ? newest.value() : null;
+    }
+
+    /** {@link #number(ValueStore, int)} in the app's shared store. */
+    public static Double number(int pid) {
+        return number(LinkService.get().values(), pid);
+    }
+
+    /** True when a number is stored for the PID. */
+    public static boolean has(ValueStore store, int pid) {
+        return number(store, pid) != null;
+    }
+
+    /** The newest number stored for the key's field from any ECU, or null. */
+    public static Double number(ValueStore store, ValueKey key) {
+        DecodedValue v = store.latest(key.service(), key.pid(), key.field());
+        return v != null && v.hasNumber() ? v.value() : null;
+    }
+
+    /**
+     * Every Service 01 value the live data list shows: vehicle values, custom values and phone
+     * sensors, ordered by PID. Left out: the supported-PID bitmaps, and custom or sensor values whose definition
+     * was unregistered (a sensor switched off, a custom value deleted), since the store keeps a
+     * value until its service is cleared.
+     */
+    public static List<DecodedValue> shown(ValueStore store) {
+        List<DecodedValue> out = new ArrayList<>();
+        for (DecodedValue v : store.values(SERVICE_01, ValueStore.ANY)) {
+            if (v.supportedPids() != null) {
+                continue;
+            }
+            if (ValueStore.isReserved(v.service(), v.pid())
+                    && store.definition(v.service(), v.pid(), v.field()) == null) {
+                continue;
+            }
+            out.add(v);
+        }
+        out.sort(Comparator.comparingInt(DecodedValue::pid)
+                .thenComparing(DecodedValue::field)
+                .thenComparingInt(DecodedValue::ecu));
+        return out;
+    }
+}

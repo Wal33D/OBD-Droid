@@ -14,19 +14,27 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.recyclerview.widget.StaggeredGridLayoutManager;
 
 import com.obddroid.R;
-import com.obddroid.common.ProcessVariables.TypedPvList;
-import com.obddroid.ecu.Conversion;
-import com.obddroid.ecu.EcuDataItem;
-import com.obddroid.ecu.EcuDataPv;
+import com.obddroid.connection.LinkService;
+import com.obddroid.connection.LiveValues;
+import com.obddroid.link.decode.DecodedValue;
+import com.obddroid.link.decode.Units;
+import com.obddroid.link.value.ValueDefinition;
+import com.obddroid.link.value.ValueKey;
+import com.obddroid.link.value.ValueStore;
+import com.obddroid.telemetry.GpsTelemetryManager;
+import com.obddroid.telemetry.SensorTelemetryManager;
+import com.obddroid.ui.model.ValuePalette;
 import com.obddroid.utils.DebugLog;
 
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /**
- * RecyclerView adapter for displaying OBD data items in a staggered grid with sections
+ * RecyclerView adapter for displaying live values from the app's {@link ValueStore} in a staggered
+ * grid with sections. Each tile shows the newest value stored under its key when bound.
  */
 public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
@@ -36,6 +44,7 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
     private static final int VIEW_TYPE_TILT = 4;
 
     private final Context context;
+    private final ValueStore store;
     private List<ListItem> items = new ArrayList<>();
     private final Set<Integer> selectedPositions = new HashSet<>();
     private OnSelectionChangedListener selectionListener;
@@ -51,7 +60,7 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         final boolean isMap;
         final boolean isTilt;
         final String headerTitle;
-        final EcuDataPv dataPv;
+        final DecodedValue dataPv;
 
         ListItem(String headerTitle) {
             this.isHeader = true;
@@ -62,7 +71,7 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
             this.dataPv = null;
         }
 
-        ListItem(EcuDataPv dataPv, boolean isFullWidth) {
+        ListItem(DecodedValue dataPv, boolean isFullWidth) {
             this.isHeader = false;
             this.isFullWidth = isFullWidth;
             this.isMap = false;
@@ -90,13 +99,23 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         }
     }
 
-    public ObdRecyclerAdapter(Context context, TypedPvList<String, EcuDataPv> pvList, OnSelectionChangedListener listener) {
+    public ObdRecyclerAdapter(Context context, List<DecodedValue> pvList, OnSelectionChangedListener listener) {
         this.context = context;
+        this.store = LinkService.get().values();
         this.selectionListener = listener;
         updateData(pvList);
     }
 
-    public void updateData(TypedPvList<String, EcuDataPv> pvList) {
+    /** The label of a value: its definition's, else the name it came with. */
+    private String labelOf(DecodedValue v) {
+        ValueDefinition d = store.definition(v.service(), v.pid(), v.field());
+        if (d != null && d.label() != null) {
+            return d.label();
+        }
+        return v.name() != null ? v.name() : "";
+    }
+
+    public void updateData(List<DecodedValue> pvList) {
         items.clear();
 
         if (pvList == null || pvList.isEmpty()) {
@@ -108,25 +127,20 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         DebugLog.d("ObdRecyclerAdapter", "updateData: pvList size = " + pvList.size());
 
         // Categorize items
-        List<EcuDataPv> gpsItems = new ArrayList<>();
-        List<EcuDataPv> motionItems = new ArrayList<>();
-        List<EcuDataPv> temperatureItems = new ArrayList<>();
-        List<EcuDataPv> pressureItems = new ArrayList<>();
-        List<EcuDataPv> fuelSystemItems = new ArrayList<>();
-        List<EcuDataPv> oxygenSensorItems = new ArrayList<>();
-        List<EcuDataPv> testStatusItems = new ArrayList<>();
-        List<EcuDataPv> diagnosticItems = new ArrayList<>();
-        List<EcuDataPv> unidentifiedItems = new ArrayList<>();
-        List<EcuDataPv> obdItems = new ArrayList<>();
+        List<DecodedValue> gpsItems = new ArrayList<>();
+        List<DecodedValue> motionItems = new ArrayList<>();
+        List<DecodedValue> temperatureItems = new ArrayList<>();
+        List<DecodedValue> pressureItems = new ArrayList<>();
+        List<DecodedValue> fuelSystemItems = new ArrayList<>();
+        List<DecodedValue> oxygenSensorItems = new ArrayList<>();
+        List<DecodedValue> testStatusItems = new ArrayList<>();
+        List<DecodedValue> diagnosticItems = new ArrayList<>();
+        List<DecodedValue> unidentifiedItems = new ArrayList<>();
+        List<DecodedValue> obdItems = new ArrayList<>();
 
-        // Create a snapshot to avoid ConcurrentModificationException
-        List<java.util.Map.Entry<String, EcuDataPv>> entries = new ArrayList<>(pvList.entrySetTyped());
-
-        for (java.util.Map.Entry<String, EcuDataPv> entry : entries) {
-            EcuDataPv pv = entry.getValue();
-            String key = String.valueOf(entry.getKey());
-            Object description = pv.get(EcuDataPv.FID_DESCRIPT);
-            String desc = description != null ? String.valueOf(description) : "";
+        for (DecodedValue pv : new ArrayList<>(pvList)) {
+            String key = String.format(Locale.US, "%02X", pv.pid());
+            String desc = labelOf(pv);
             String descUpper = desc.toUpperCase();
 
             // Categorize based on key or description
@@ -144,9 +158,9 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
                        descUpper.contains("MISFIRE")) {
                 // Test/Monitor/System status fields + Misfire go to Readiness Monitors (full-width)
                 testStatusItems.add(pv);
-            } else if (key.startsWith("F100") || descUpper.contains("GPS")) {
+            } else if (GpsTelemetryManager.isGpsPid(pv.pid()) || descUpper.contains("GPS")) {
                 gpsItems.add(pv);
-            } else if (key.startsWith("F200") || descUpper.contains("ACCEL") || descUpper.contains("GYRO")) {
+            } else if (SensorTelemetryManager.isMotionPid(pv.pid()) || descUpper.contains("ACCEL") || descUpper.contains("GYRO")) {
                 motionItems.add(pv);
             } else if ((descUpper.contains("TEMP") || descUpper.contains("TEMPERATURE")) &&
                        !descUpper.contains("SENSOR") &&
@@ -184,7 +198,7 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         // Build sectioned list - Diagnostic Status first
         if (!diagnosticItems.isEmpty()) {
             items.add(new ListItem("🔧 Diagnostic Status"));
-            for (EcuDataPv pv : diagnosticItems) {
+            for (DecodedValue pv : diagnosticItems) {
                 items.add(new ListItem(pv, false)); // 2-column grid
             }
         }
@@ -192,7 +206,7 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         // Live OBD Data after Diagnostic Status
         if (!obdItems.isEmpty()) {
             items.add(new ListItem("🚗 Live OBD Data"));
-            for (EcuDataPv pv : obdItems) {
+            for (DecodedValue pv : obdItems) {
                 items.add(new ListItem(pv, false)); // 2-column grid
             }
         }
@@ -200,7 +214,7 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         // Temperature sensors section
         if (!temperatureItems.isEmpty()) {
             items.add(new ListItem("🌡️ Temperature Sensors"));
-            for (EcuDataPv pv : temperatureItems) {
+            for (DecodedValue pv : temperatureItems) {
                 items.add(new ListItem(pv, false)); // 2-column grid
             }
         }
@@ -208,7 +222,7 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         // Pressure sensors section
         if (!pressureItems.isEmpty()) {
             items.add(new ListItem("🔘 Pressure Sensors"));
-            for (EcuDataPv pv : pressureItems) {
+            for (DecodedValue pv : pressureItems) {
                 items.add(new ListItem(pv, false)); // 2-column grid
             }
         }
@@ -216,7 +230,7 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         // Fuel system section
         if (!fuelSystemItems.isEmpty()) {
             items.add(new ListItem("⛽ Fuel System"));
-            for (EcuDataPv pv : fuelSystemItems) {
+            for (DecodedValue pv : fuelSystemItems) {
                 items.add(new ListItem(pv, false)); // 2-column grid
             }
         }
@@ -224,7 +238,7 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         // Oxygen sensors in specific section
         if (!oxygenSensorItems.isEmpty()) {
             items.add(new ListItem("💨 Oxygen Sensors"));
-            for (EcuDataPv pv : oxygenSensorItems) {
+            for (DecodedValue pv : oxygenSensorItems) {
                 items.add(new ListItem(pv, true)); // FULL WIDTH
             }
         }
@@ -232,7 +246,7 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         // Test/Monitor/System status fields in separate section
         if (!testStatusItems.isEmpty()) {
             items.add(new ListItem("📋 Readiness Monitors"));
-            for (EcuDataPv pv : testStatusItems) {
+            for (DecodedValue pv : testStatusItems) {
                 items.add(new ListItem(pv, true)); // FULL WIDTH
             }
         }
@@ -240,7 +254,7 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         // Separate section for unidentified PIDs/VIDs
         if (!unidentifiedItems.isEmpty()) {
             items.add(new ListItem("❓ Unidentified PID/VID"));
-            for (EcuDataPv pv : unidentifiedItems) {
+            for (DecodedValue pv : unidentifiedItems) {
                 items.add(new ListItem(pv, true)); // FULL WIDTH
             }
         }
@@ -248,7 +262,7 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         // GPS Telemetry moved to bottom
         if (!gpsItems.isEmpty()) {
             items.add(new ListItem("📍 GPS Telemetry"));
-            for (EcuDataPv pv : gpsItems) {
+            for (DecodedValue pv : gpsItems) {
                 items.add(new ListItem(pv, false)); // 2-column grid
             }
             // Add map preview tile at the end, when this build has a tile source (review P-9)
@@ -262,7 +276,7 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         // Motion Telemetry at the very bottom
         if (!motionItems.isEmpty()) {
             items.add(new ListItem("📱 Motion Telemetry"));
-            for (EcuDataPv pv : motionItems) {
+            for (DecodedValue pv : motionItems) {
                 items.add(new ListItem(pv, false)); // 2-column grid
             }
             // Add tilt indicator tile at the end
@@ -355,9 +369,12 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         } else if (holder instanceof ItemViewHolder) {
             // Bind data item
             ItemViewHolder itemHolder = (ItemViewHolder) holder;
-            EcuDataPv pv = item.dataPv;
-
-            if (pv == null) return;
+            if (item.dataPv == null) return;
+            // The newest value under the tile's key, so a refresh shows current readings
+            DecodedValue pv = store.get(ValueKey.of(item.dataPv));
+            if (pv == null) {
+                pv = item.dataPv;
+            }
 
             // Set full-width for test items
             StaggeredGridLayoutManager.LayoutParams layoutParams =
@@ -365,30 +382,24 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
             layoutParams.setFullSpan(item.isFullWidth);
 
             // Description
-            Object description = pv.get(EcuDataPv.FID_DESCRIPT);
-            itemHolder.label.setText(description != null ? String.valueOf(description) : "");
+            itemHolder.label.setText(labelOf(pv));
 
-            // Format value
-            Object colVal = pv.get(EcuDataPv.FID_VALUE);
-            Object cnvObj = pv.get(EcuDataPv.FID_CNVID);
+            // Value and unit in the unit system chosen in settings
             String fmtText;
-
-            try {
-                if (cnvObj instanceof Conversion[] && ((Conversion[]) cnvObj)[EcuDataItem.cnvSystem] != null) {
-                    Conversion cnv = ((Conversion[]) cnvObj)[EcuDataItem.cnvSystem];
-                    fmtText = cnv.physToPhysFmtString((Number) colVal, (String) pv.get(EcuDataPv.FID_FORMAT));
-                } else {
-                    fmtText = String.valueOf(colVal);
-                }
-            } catch (Exception e) {
-                fmtText = String.valueOf(colVal);
+            String unitText;
+            if (pv.hasNumber()) {
+                Units.Measurement m = Units.convert(pv.value(), pv.unit(), LiveValues.unitSystem(context));
+                fmtText = String.format(Locale.US, "%." + pv.decimals() + "f", m.value);
+                unitText = m.unit != null ? m.unit : "";
+            } else {
+                fmtText = pv.text() != null ? pv.text() : "";
+                unitText = "";
             }
-
             itemHolder.value.setText(fmtText);
-            itemHolder.units.setText(pv.getUnits());
+            itemHolder.units.setText(unitText);
 
             // Color coding
-            int pidColor = ColorAdapter.getItemColor(pv);
+            int pidColor = ValuePalette.shared(context).colourFor(ValueKey.of(pv));
             itemHolder.value.setTextColor(pidColor);
 
             // Progress bar (optional)
@@ -448,15 +459,15 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
     }
 
     /**
-     * Get the actual EcuDataPv objects for selected positions (for chart compatibility)
+     * The keys of the values at the selected positions
      */
-    public List<EcuDataPv> getSelectedItems() {
-        List<EcuDataPv> selectedItems = new ArrayList<>();
+    public List<ValueKey> getSelectedItems() {
+        List<ValueKey> selectedItems = new ArrayList<>();
         for (int pos : selectedPositions) {
             if (pos >= 0 && pos < items.size()) {
                 ListItem item = items.get(pos);
                 if (!item.isHeader && item.dataPv != null) {
-                    selectedItems.add(item.dataPv);
+                    selectedItems.add(ValueKey.of(item.dataPv));
                 }
             }
         }
@@ -527,68 +538,58 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         DebugLog.d("ObdRecyclerAdapter", "loadMapForGpsData called");
 
         try {
-            // Find GPS lat/lon from ObdProt.PidPvs
-            // GPS fields use sequential PIDs: F100=Lat, F101=Lon, F102=Alt, F103=Bearing, F104=Speed
-            com.obddroid.ecu.EcuDataPv latPv = com.obddroid.obd.ObdProt.PidPvs.getTyped("F100.0.0");
-            com.obddroid.ecu.EcuDataPv lonPv = com.obddroid.obd.ObdProt.PidPvs.getTyped("F101.0.0");
+            // GPS latitude and longitude from the phone-sensor values in the store
+            Double latValue = LiveValues.number(store, GpsTelemetryManager.LATITUDE);
+            Double lonValue = LiveValues.number(store, GpsTelemetryManager.LONGITUDE);
 
-            DebugLog.d("ObdRecyclerAdapter", String.format("GPS PVs found: lat=%s, lon=%s", latPv != null, lonPv != null));
+            DebugLog.d("ObdRecyclerAdapter", String.format("GPS values: lat=%s, lon=%s", latValue, lonValue));
 
-            if (latPv != null && lonPv != null) {
-                Object latValue = latPv.get(com.obddroid.ecu.EcuDataPv.FID_VALUE);
-                Object lonValue = lonPv.get(com.obddroid.ecu.EcuDataPv.FID_VALUE);
-
-                DebugLog.d("ObdRecyclerAdapter", String.format("GPS values: lat=%s, lon=%s", latValue, lonValue));
-
-                if (latValue instanceof Number && lonValue instanceof Number) {
-                    double latitude = ((Number) latValue).doubleValue();
-                    double longitude = ((Number) lonValue).doubleValue();
-
-                    // Check if GPS coordinates are valid (not 0,0 or near 0,0 which indicates no GPS lock)
-                    if (Math.abs(latitude) < 0.0001 && Math.abs(longitude) < 0.0001) {
-                        DebugLog.d("ObdRecyclerAdapter", "Skipping map update - invalid GPS coordinates (0,0)");
-                        return;
-                    }
-
-                    // Calculate distance from last position (in degrees, rough approximation)
-                    double latDiff = Math.abs(latitude - holder.lastLatitude);
-                    double lonDiff = Math.abs(longitude - holder.lastLongitude);
-                    double distanceChanged = Math.sqrt(latDiff * latDiff + lonDiff * lonDiff);
-
-                    // Check if location changed significantly (>0.001 degrees ≈ 100 meters)
-                    boolean locationChangedSignificantly = distanceChanged > 0.001;
-
-                    // Check if enough time has passed
-                    long currentTime = System.currentTimeMillis();
-                    boolean enoughTimePassed = (currentTime - holder.lastUpdateTime) >= 15000;
-
-                    // Update if: first load, location changed significantly, or 15 seconds passed
-                    boolean shouldUpdate = (holder.lastUpdateTime == 0) || locationChangedSignificantly || enoughTimePassed;
-
-                    if (!shouldUpdate) {
-                        DebugLog.d("ObdRecyclerAdapter", "Skipping map update - no significant change");
-                        return;
-                    }
-
-                    DebugLog.d("ObdRecyclerAdapter", String.format("Loading map for coords: lat=%f, lon=%f (distance changed: %f)",
-                        latitude, longitude, distanceChanged));
-
-                    // Update tracking variables
-                    holder.lastUpdateTime = currentTime;
-                    holder.lastLatitude = latitude;
-                    holder.lastLongitude = longitude;
-
-                    // Load map tile at zoom level 15 (street level)
-                    com.obddroid.utils.MapTileHelper.loadMapTile(latitude, longitude, 15, holder.mapPreview);
-
-                    // Make map clickable to open external maps app
-                    holder.itemView.setOnClickListener(v -> openExternalMap(latitude, longitude));
-                } else {
-                    android.util.Log.w("ObdRecyclerAdapter", "GPS values are not numbers");
-                }
-            } else {
-                android.util.Log.w("ObdRecyclerAdapter", "GPS PVs are null");
+            if (latValue == null || lonValue == null) {
+                android.util.Log.w("ObdRecyclerAdapter", "No GPS values yet");
+                return;
             }
+            double latitude = latValue;
+            double longitude = lonValue;
+
+            // Check if GPS coordinates are valid (not 0,0 or near 0,0 which indicates no GPS lock)
+            if (Math.abs(latitude) < 0.0001 && Math.abs(longitude) < 0.0001) {
+                DebugLog.d("ObdRecyclerAdapter", "Skipping map update - invalid GPS coordinates (0,0)");
+                return;
+            }
+
+            // Calculate distance from last position (in degrees, rough approximation)
+            double latDiff = Math.abs(latitude - holder.lastLatitude);
+            double lonDiff = Math.abs(longitude - holder.lastLongitude);
+            double distanceChanged = Math.sqrt(latDiff * latDiff + lonDiff * lonDiff);
+
+            // Check if location changed significantly (>0.001 degrees ≈ 100 meters)
+            boolean locationChangedSignificantly = distanceChanged > 0.001;
+
+            // Check if enough time has passed
+            long currentTime = System.currentTimeMillis();
+            boolean enoughTimePassed = (currentTime - holder.lastUpdateTime) >= 15000;
+
+            // Update if: first load, location changed significantly, or 15 seconds passed
+            boolean shouldUpdate = (holder.lastUpdateTime == 0) || locationChangedSignificantly || enoughTimePassed;
+
+            if (!shouldUpdate) {
+                DebugLog.d("ObdRecyclerAdapter", "Skipping map update - no significant change");
+                return;
+            }
+
+            DebugLog.d("ObdRecyclerAdapter", String.format("Loading map for coords: lat=%f, lon=%f (distance changed: %f)",
+                latitude, longitude, distanceChanged));
+
+            // Update tracking variables
+            holder.lastUpdateTime = currentTime;
+            holder.lastLatitude = latitude;
+            holder.lastLongitude = longitude;
+
+            // Load map tile at zoom level 15 (street level)
+            com.obddroid.utils.MapTileHelper.loadMapTile(latitude, longitude, 15, holder.mapPreview);
+
+            // Make map clickable to open external maps app
+            holder.itemView.setOnClickListener(v -> openExternalMap(latitude, longitude));
         } catch (Exception e) {
             android.util.Log.e("ObdRecyclerAdapter", "Failed to load GPS map: " + e.getMessage(), e);
         }
@@ -614,32 +615,17 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         DebugLog.d("ObdRecyclerAdapter", "loadTiltDataForMotion called");
 
         try {
-            // Find acceleration X/Y from ObdProt.PidPvs
-            // Motion fields use F2xx PIDs: F200=AccelX, F201=AccelY, F202=AccelZ
-            com.obddroid.ecu.EcuDataPv accelXPv = com.obddroid.obd.ObdProt.PidPvs.getTyped("F200.0.0");
-            com.obddroid.ecu.EcuDataPv accelYPv = com.obddroid.obd.ObdProt.PidPvs.getTyped("F201.0.0");
+            // Acceleration X/Y from the phone-sensor values in the store
+            Double accelX = LiveValues.number(store, SensorTelemetryManager.ACC_X);
+            Double accelY = LiveValues.number(store, SensorTelemetryManager.ACC_Y);
 
-            DebugLog.d("ObdRecyclerAdapter", String.format("Accel PVs found: X=%s, Y=%s", accelXPv != null, accelYPv != null));
+            DebugLog.d("ObdRecyclerAdapter", String.format("Accel values: X=%s, Y=%s", accelX, accelY));
 
-            if (accelXPv != null && accelYPv != null) {
-                Object accelXValue = accelXPv.get(com.obddroid.ecu.EcuDataPv.FID_VALUE);
-                Object accelYValue = accelYPv.get(com.obddroid.ecu.EcuDataPv.FID_VALUE);
-
-                DebugLog.d("ObdRecyclerAdapter", String.format("Accel values: X=%s, Y=%s", accelXValue, accelYValue));
-
-                if (accelXValue instanceof Number && accelYValue instanceof Number) {
-                    float accelX = ((Number) accelXValue).floatValue();
-                    float accelY = ((Number) accelYValue).floatValue();
-
-                    DebugLog.d("ObdRecyclerAdapter", String.format("Updating tilt indicator: X=%f, Y=%f", accelX, accelY));
-
-                    // Update the tilt indicator view
-                    holder.tiltIndicator.setAcceleration(accelX, accelY);
-                } else {
-                    android.util.Log.w("ObdRecyclerAdapter", "Acceleration values are not numbers");
-                }
+            if (accelX != null && accelY != null) {
+                // Update the tilt indicator view
+                holder.tiltIndicator.setAcceleration(accelX.floatValue(), accelY.floatValue());
             } else {
-                android.util.Log.w("ObdRecyclerAdapter", "Acceleration PVs are null");
+                android.util.Log.w("ObdRecyclerAdapter", "No acceleration values yet");
             }
         } catch (Exception e) {
             android.util.Log.e("ObdRecyclerAdapter", "Failed to load tilt data: " + e.getMessage(), e);

@@ -15,7 +15,7 @@ import com.obddroid.features.fueleconomy.ui.FuelEconomyActivity;
 import com.obddroid.features.recalls.ui.RecallActivity;
 import com.obddroid.features.trackmode.TrackModeActivity;
 import com.obddroid.features.vehiclehistory.ui.AutoCheckActivity;
-import com.obddroid.obd.ElmProt;
+import com.obddroid.connection.VehicleStatus;
 
 import org.junit.Test;
 
@@ -143,11 +143,11 @@ public class DashboardCardsTest {
 
     @Test
     public void testControlNeedsAnAnsweringEcu() {
-        for (ElmProt.STAT stat : ElmProt.STAT.values()) {
-            boolean expected = stat == ElmProt.STAT.ECU_DETECTED
-                    || stat == ElmProt.STAT.CONNECTED
-                    || stat == ElmProt.STAT.ECU_SELECTED;
-            assertEquals(stat.name(), expected, DashboardCards.testControlAllowed(stat));
+        for (VehicleStatus status : VehicleStatus.values()) {
+            boolean expected = status == VehicleStatus.ECUS_DETECTED
+                    || status == VehicleStatus.CONNECTED
+                    || status == VehicleStatus.ECU_SELECTED;
+            assertEquals(status.name(), expected, DashboardCards.testControlAllowed(status));
         }
         assertFalse(DashboardCards.testControlAllowed(null));
     }

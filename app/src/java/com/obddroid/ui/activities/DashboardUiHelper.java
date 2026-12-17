@@ -7,20 +7,22 @@ import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.animation.DecelerateInterpolator;
 
+import com.obddroid.connection.LinkService;
+import com.obddroid.connection.VehicleStatus;
 import com.obddroid.features.copilot.CoPilotFeature;
 import com.obddroid.features.vehiclehistory.data.VehicleHistoryConfig;
-import com.obddroid.obd.ElmProt;
-import com.obddroid.obd.ObdProt;
 import com.obddroid.utils.SnackbarHelper;
 
 import java.util.logging.Logger;
-import com.obddroid.connection.VehicleStatus;
 
 /**
  * Helper utilities for configuring the dashboard cards shown on the main screen.
  */
 final class DashboardUiHelper {
     private static final Logger log = Logger.getLogger(DashboardUiHelper.class.getName());
+
+    /** Service 08, control of on-board systems (the main screen's Test Control view). */
+    private static final int SERVICE_08 = 0x08;
 
     private DashboardUiHelper() {
         // Utility class
@@ -66,13 +68,13 @@ final class DashboardUiHelper {
      * Test Control card: switch the main screen to OBD service 08 once the ECU answered.
      */
     private static void startTestControl(MainActivity activity) {
-        ElmProt.STAT ecuState = activity.getEcuConnectionState();
-        if (DashboardCards.testControlAllowed(ecuState)) {
+        VehicleStatus status = LinkService.get().vehicleStatus();
+        if (DashboardCards.testControlAllowed(status)) {
             UnsupportedModeHelper helper = activity.getUnsupportedModeHelper();
             if (helper != null) {
-                helper.recordPreUnsupportedState(VehicleStatus.of(ecuState.name()));
+                helper.recordPreUnsupportedState(status);
             }
-            activity.setObdService(ObdProt.OBD_SVC_CTRL_MODE, DashboardCards.TEST_CONTROL_TITLE);
+            activity.setObdService(SERVICE_08, DashboardCards.TEST_CONTROL_TITLE);
         } else {
             SnackbarHelper.showWarning(activity, "Please connect to vehicle first");
         }

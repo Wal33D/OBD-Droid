@@ -212,6 +212,11 @@ public final class LegacyEngineLink extends AbstractObdLink {
     // ---- requests ----------------------------------------------------------------------------
 
     @Override
+    public void startLiveData() {
+        CommService.elm.setService(ObdProt.OBD_SVC_DATA);
+    }
+
+    @Override
     public void stopActivity() {
         if (CommService.elm.getService() != ObdProt.OBD_SVC_NONE) {
             CommService.elm.setService(ObdProt.OBD_SVC_NONE, false);

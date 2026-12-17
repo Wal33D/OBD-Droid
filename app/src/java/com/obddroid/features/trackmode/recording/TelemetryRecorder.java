@@ -10,8 +10,9 @@ import android.location.LocationListener;
 import android.location.LocationManager;
 import android.os.Bundle;
 import android.util.Log;
-import com.obddroid.ecu.EcuDataPv;
-import com.obddroid.obd.ObdProt;
+import com.obddroid.connection.LinkService;
+import com.obddroid.connection.LiveValues;
+import com.obddroid.link.value.ValueStore;
 import com.obddroid.features.trackmode.data.LapTime;
 import com.obddroid.features.trackmode.detection.LapTimingManager;
 import com.obddroid.utils.DebugLog;
@@ -32,7 +33,6 @@ public class TelemetryRecorder implements LocationListener, SensorEventListener 
     private final LocationManager locationManager;
     private final SensorManager sensorManager;
     private final LapTimingManager lapTimingManager;
-    private ObdProt obdProtocol;
 
     // Sensors
     private Sensor accelerometer;
@@ -85,10 +85,9 @@ public class TelemetryRecorder implements LocationListener, SensorEventListener 
      * Start recording telemetry
      */
     @android.annotation.SuppressLint("MissingPermission")
-    public void startRecording(ObdProt obdProtocol) {
+    public void startRecording() {
         if (isRecording) return;
 
-        this.obdProtocol = obdProtocol;
         isRecording = true;
 
         // Start GPS location updates
@@ -215,68 +214,46 @@ public class TelemetryRecorder implements LocationListener, SensorEventListener 
     }
 
     /**
-     * Update OBD data from vehicle live data
+     * Update OBD data from the vehicle's live values in the app's value store
      */
-    @SuppressWarnings({"deprecation", "unchecked"})
     private void updateObdData() {
-        // Access live OBD data the same way FuelEconomyActivity does
         try {
-            // Get RPM from PID 0x0C - Key format is "PID.SENSOR.BANK"
-            EcuDataPv rpmPv = ObdProt.PidPvs.getTyped("0C.0.0");
-            if (rpmPv != null) {
-                Object value = rpmPv.get(EcuDataPv.FID_VALUE);
-                if (value != null) {
-                    currentRpm = Float.parseFloat(value.toString());
-                }
+            ValueStore store = LinkService.get().values();
+
+            // RPM (PID 0x0C)
+            Double rpm = LiveValues.number(store, 0x0C);
+            if (rpm != null) {
+                currentRpm = rpm.floatValue();
             }
 
-            // Get throttle position from PID 0x11
-            EcuDataPv throttlePv = ObdProt.PidPvs.getTyped("11.0.0");
-            if (throttlePv != null) {
-                Object value = throttlePv.get(EcuDataPv.FID_VALUE);
-                if (value != null) {
-                    currentThrottle = Float.parseFloat(value.toString());
-                }
+            // Throttle position (PID 0x11)
+            Double throttle = LiveValues.number(store, 0x11);
+            if (throttle != null) {
+                currentThrottle = throttle.floatValue();
             }
 
-            // Get engine load from PID 0x04
-            EcuDataPv loadPv = ObdProt.PidPvs.getTyped("04.0.0");
-            if (loadPv != null) {
-                Object value = loadPv.get(EcuDataPv.FID_VALUE);
-                if (value != null) {
-                    currentEngineLoad = Float.parseFloat(value.toString());
-                }
+            // Engine load (PID 0x04)
+            Double load = LiveValues.number(store, 0x04);
+            if (load != null) {
+                currentEngineLoad = load.floatValue();
             }
 
-            // Get coolant temperature from PID 0x05
-            EcuDataPv coolantPv = ObdProt.PidPvs.getTyped("05.0.0");
-            if (coolantPv != null) {
-                Object value = coolantPv.get(EcuDataPv.FID_VALUE);
-                if (value != null) {
-                    currentCoolantTemp = Float.parseFloat(value.toString());
-                }
+            // Coolant temperature (PID 0x05)
+            Double coolant = LiveValues.number(store, 0x05);
+            if (coolant != null) {
+                currentCoolantTemp = coolant.floatValue();
             }
 
-            // Get intake temperature from PID 0x0F
-            EcuDataPv intakePv = ObdProt.PidPvs.getTyped("0F.0.0");
-            if (intakePv != null) {
-                Object value = intakePv.get(EcuDataPv.FID_VALUE);
-                if (value != null) {
-                    currentIntakeTemp = Float.parseFloat(value.toString());
-                }
+            // Intake air temperature (PID 0x0F)
+            Double intake = LiveValues.number(store, 0x0F);
+            if (intake != null) {
+                currentIntakeTemp = intake.floatValue();
             }
 
-            // Get vehicle speed from PID 0x0D (as backup/verification)
-            EcuDataPv speedPv = ObdProt.PidPvs.getTyped("0D.0.0");
-            if (speedPv != null) {
-                Object value = speedPv.get(EcuDataPv.FID_VALUE);
-                if (value != null) {
-                    float obdSpeed = Float.parseFloat(value.toString());
-                    // Use OBD speed if GPS is not available
-                    if (currentLocation == null) {
-                        currentSpeed = obdSpeed;
-                    }
-                }
+            // Vehicle speed (PID 0x0D), used when GPS is not available
+            Double obdSpeed = LiveValues.number(store, 0x0D);
+            if (obdSpeed != null && currentLocation == null) {
+                currentSpeed = obdSpeed.floatValue();
             }
 
             // Calculate gear from speed and RPM

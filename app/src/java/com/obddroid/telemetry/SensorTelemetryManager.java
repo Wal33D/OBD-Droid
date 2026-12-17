@@ -1,7 +1,6 @@
 package com.obddroid.telemetry;
 
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
@@ -10,38 +9,41 @@ import android.util.Log;
 
 import androidx.annotation.MainThread;
 import androidx.annotation.NonNull;
-import androidx.preference.PreferenceManager;
 
 import com.obddroid.R;
-import com.obddroid.ecu.Conversion;
-import com.obddroid.ecu.EcuDataItem;
-import com.obddroid.ecu.EcuDataItems;
-import com.obddroid.ecu.EcuDataPv;
-import com.obddroid.ecu.Conversions;
-import com.obddroid.obd.ObdProt;
-import com.obddroid.ui.activities.SettingsActivity;
+import com.obddroid.connection.LinkService;
+import com.obddroid.link.value.ValueDefinition;
+import com.obddroid.link.value.ValueKey;
+import com.obddroid.link.value.ValueStore;
 import com.obddroid.utils.DebugLog;
 
 import java.util.EnumMap;
-import java.util.HashSet;
 import java.util.Map;
-import java.util.Set;
 
 /**
- * Streams device motion sensor data (accelerometer) into the PID list so it can be graphed,
- * logged, and exported alongside standard OBD telemetry.
+ * Streams device motion sensor data (accelerometer) into the app's {@link ValueStore} as
+ * phone-sensor values (reserved PIDs F120-F122, spec 6.4), so it can be graphed, logged, and
+ * exported alongside standard OBD telemetry.
  */
 public class SensorTelemetryManager implements SensorEventListener {
 
     private static final String TAG = "SensorTelemetry";
-    private static final int SERVICE = ObdProt.OBD_SVC_DATA;
     private static final int CUSTOM_PID_BASE = 0xF120;
+
+    /** Acceleration along the phone's X axis, in m/s². */
+    public static final ValueKey ACC_X = DataField.ACC_X.key();
+    /** Acceleration along the phone's Y axis, in m/s². */
+    public static final ValueKey ACC_Y = DataField.ACC_Y.key();
+
+    /** True for the reserved PIDs of the motion values. */
+    public static boolean isMotionPid(int pid) {
+        return pid >= CUSTOM_PID_BASE && pid < CUSTOM_PID_BASE + DataField.values().length;
+    }
 
     private final Context appContext;
     private final SensorManager sensorManager;
-    private final Map<DataField, EcuDataItem> items = new EnumMap<>(DataField.class);
-    private final Map<DataField, EcuDataPv> dataPvs = new EnumMap<>(DataField.class);
-    private final Set<String> registeredKeys = new HashSet<>();
+    private final ValueStore store;
+    private final Map<DataField, ValueDefinition> definitions = new EnumMap<>(DataField.class);
     private final Map<String, TelemetryFieldLoader.FieldDefinition> customFields;
 
     private Sensor accelerometer;
@@ -50,6 +52,7 @@ public class SensorTelemetryManager implements SensorEventListener {
     public SensorTelemetryManager(@NonNull Context context) {
         this.appContext = context.getApplicationContext();
         this.sensorManager = (SensorManager) appContext.getSystemService(Context.SENSOR_SERVICE);
+        this.store = LinkService.get().values();
 
         // Load custom field definitions from CSV if available
         this.customFields = TelemetryFieldLoader.loadMotionFields(context);
@@ -87,32 +90,23 @@ public class SensorTelemetryManager implements SensorEventListener {
         sensorManager.unregisterListener(this);
         active = false;
 
-        // Remove sensor fields from PidPvs so they disappear from Live Data
+        // Unregister the sensor fields so they disappear from Live Data
         unregisterDataItems();
     }
 
     private void unregisterDataItems() {
-        DebugLog.d(TAG, "Unregistering " + registeredKeys.size() + " sensor fields from PidPvs");
-        for (String key : registeredKeys) {
-            ObdProt.PidPvs.remove(key);
+        DebugLog.d(TAG, "Unregistering " + definitions.size() + " sensor fields");
+        for (ValueDefinition definition : definitions.values()) {
+            store.unregister(definition.key());
         }
-
-        // Clear local tracking
-        items.clear();
-        dataPvs.clear();
-        registeredKeys.clear();
-
-        DebugLog.d(TAG, "Sensor fields removed from PidPvs");
+        definitions.clear();
     }
 
     private void registerDataItems() {
         for (DataField field : DataField.values()) {
-            if (items.containsKey(field)) {
+            if (definitions.containsKey(field)) {
                 continue;
             }
-
-            int pid = CUSTOM_PID_BASE + field.ordinal();
-            Conversion[] conversions = createIdentityConversions(field.units);
 
             // Use custom CSV label if available, otherwise fall back to string resource
             String description;
@@ -124,41 +118,12 @@ public class SensorTelemetryManager implements SensorEventListener {
                 description = appContext.getString(field.labelResId);
             }
 
-            EcuDataItem item = new EcuDataItem(
-                pid,
-                0,
-                0,
-                0,
-                32,
-                0xFFFFFFFFL,
-                conversions,
-                field.formatPattern,
-                field.min,
-                field.max,
-                0,
-                description,
-                field.mnemonic
-            );
-            item.pv.put(EcuDataPv.FID_VALUE, Double.valueOf(0d));
-            item.pv.put(EcuDataPv.FID_UNITS, field.units);
-            item.pv.put(EcuDataPv.FID_FORMAT, field.formatPattern);
-
-            EcuDataItems.byMnemonic.put(field.mnemonic, item);
-            ObdProt.dataItems.appendItemToService(SERVICE, item);
-            String key = item.toString();
-            registeredKeys.add(key);
-            ObdProt.PidPvs.putTyped(key, item.pv);
-
-            items.put(field, item);
-            dataPvs.put(field, item.pv);
+            ValueDefinition definition = SensorValues.define(field.pid(), field.mnemonic, description,
+                    field.units, field.decimals, field.min, field.max);
+            store.register(definition);
+            definitions.put(field, definition);
         }
-        ensureLiveDataPreferences();
-    }
-
-    private static Conversion[] createIdentityConversions(String units) {
-        Conversion metric = new Conversions.Linear(1, 1, 0, 0, units);
-        Conversion imperial = new Conversions.Linear(1, 1, 0, 0, units);
-        return new Conversion[]{metric, imperial};
+        DebugLog.d(TAG, "Sensor fields registered: " + definitions.size());
     }
 
     @Override
@@ -169,9 +134,6 @@ public class SensorTelemetryManager implements SensorEventListener {
         updateField(DataField.ACC_X, event.values[0]);
         updateField(DataField.ACC_Y, event.values[1]);
         updateField(DataField.ACC_Z, event.values[2]);
-
-        // Trigger change notification so LiveDataActivity picks up the updates
-        notifyDataChanged();
     }
 
     @Override
@@ -180,28 +142,11 @@ public class SensorTelemetryManager implements SensorEventListener {
     }
 
     private void updateField(DataField field, float value) {
-        EcuDataPv pv = dataPvs.get(field);
-        if (pv == null) {
+        if (!definitions.containsKey(field)) {
             return;
         }
         double clipped = clamp(value, field.min, field.max);
-        pv.put(EcuDataPv.FID_VALUE, Double.valueOf(clipped));
-        pv.put(EcuDataPv.FID_UNITS, field.units);
-        pv.put(EcuDataPv.FID_DESCRIPT, appContext.getString(field.labelResId));
-    }
-
-    /**
-     * Notify observers that sensor data has changed
-     * This triggers PvChangeEvent.PV_MODIFIED for all sensor fields
-     */
-    private void notifyDataChanged() {
-        // Trigger change events for all registered sensor fields
-        for (Map.Entry<DataField, EcuDataItem> entry : items.entrySet()) {
-            String key = entry.getValue().toString();
-            EcuDataPv pv = entry.getValue().pv;
-            // Use put with PV_MODIFIED action to trigger change listeners
-            ObdProt.PidPvs.put(key, pv, com.obddroid.common.ProcessVariables.PvChangeEvent.PV_MODIFIED);
-        }
+        store.publish(ValueStore.RESERVED_SERVICE, field.pid(), field.field(), clipped, null);
     }
 
     private double clamp(double value, double min, double max) {
@@ -214,51 +159,37 @@ public class SensorTelemetryManager implements SensorEventListener {
         return value;
     }
 
-    private void ensureLiveDataPreferences() {
-        // Add sensor fields to selected PIDs preference so they appear in Live Data
-        SharedPreferences prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(appContext);
-        Set<String> selectedPids = prefs.getStringSet(com.obddroid.ui.activities.SettingsActivity.KEY_DATA_ITEMS, null);
-
-        // Only update if user has a saved selection (if null/empty, adapter shows all by default)
-        if (selectedPids != null && !selectedPids.isEmpty()) {
-            // Make a mutable copy
-            Set<String> updatedPids = new HashSet<>(selectedPids);
-
-            // Add all sensor field keys
-            for (String key : registeredKeys) {
-                if (!updatedPids.contains(key)) {
-                    updatedPids.add(key);
-                    DebugLog.d(TAG, "Added sensor field to preferences: " + key);
-                }
-            }
-
-            // Save updated selection
-            prefs.edit().putStringSet(com.obddroid.ui.activities.SettingsActivity.KEY_DATA_ITEMS, updatedPids).apply();
-            DebugLog.d(TAG, "Sensor fields added to selected PIDs preference");
-        }
-
-        DebugLog.d(TAG, "Sensor fields registered in PidPvs: " + registeredKeys.size());
-    }
-
     private enum DataField {
-        ACC_X("ACC_X", R.string.sensor_field_acc_x, "m/s²", -9.81d, 9.81d, "%.2f"),
-        ACC_Y("ACC_Y", R.string.sensor_field_acc_y, "m/s²", -9.81d, 9.81d, "%.2f"),
-        ACC_Z("ACC_Z", R.string.sensor_field_acc_z, "m/s²", -9.81d, 9.81d, "%.2f");
+        ACC_X("ACC_X", R.string.sensor_field_acc_x, "m/s²", -9.81d, 9.81d, 2),
+        ACC_Y("ACC_Y", R.string.sensor_field_acc_y, "m/s²", -9.81d, 9.81d, 2),
+        ACC_Z("ACC_Z", R.string.sensor_field_acc_z, "m/s²", -9.81d, 9.81d, 2);
 
         final String mnemonic;
         final int labelResId;
         final String units;
         final double min;
         final double max;
-        final String formatPattern;
+        final int decimals;
 
-        DataField(String mnemonic, int labelResId, String units, double min, double max, String formatPattern) {
+        DataField(String mnemonic, int labelResId, String units, double min, double max, int decimals) {
             this.mnemonic = mnemonic;
             this.labelResId = labelResId;
             this.units = units;
             this.min = min;
             this.max = max;
-            this.formatPattern = formatPattern;
+            this.decimals = decimals;
+        }
+
+        int pid() {
+            return CUSTOM_PID_BASE + ordinal();
+        }
+
+        String field() {
+            return SensorValues.field(mnemonic);
+        }
+
+        ValueKey key() {
+            return ValueKey.of(ValueStore.RESERVED_SERVICE, pid(), field());
         }
     }
 }

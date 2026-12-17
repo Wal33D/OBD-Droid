@@ -12,15 +12,15 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.snackbar.Snackbar;
 import com.obddroid.R;
-import com.obddroid.ecu.EcuDataPv;
-import com.obddroid.obd.ObdProt;
-import com.obddroid.common.ProcessVariables.PvChangeEvent;
-import com.obddroid.common.ProcessVariables.PvChangeListener;
+import com.obddroid.connection.LinkService;
+import com.obddroid.connection.LiveValues;
+import com.obddroid.link.decode.DecodedValue;
+import com.obddroid.link.value.ValueKey;
+import com.obddroid.link.value.ValueStore;
 import com.obddroid.features.fueleconomy.data.FuelEconomyDataManager;
 import com.obddroid.features.fueleconomy.data.FuelEconomyDataManager.HistoricalData;
 import com.obddroid.features.fueleconomy.data.FuelEconomyPreferences;
 import com.obddroid.features.fueleconomy.data.FuelEconomyReportExporter;
-import com.obddroid.services.CommService;
 import com.obddroid.services.VehicleManager;
 import com.obddroid.ui.components.VehicleInfoFooter;
 import com.obddroid.utils.VehicleData;
@@ -41,7 +41,7 @@ import java.util.logging.Logger;
  * are {@link FuelCalibrationDialog} and {@link FuelEconomyReportDialog}. This class runs the once-a-second
  * update and the OBD listener.
  */
-public class FuelEconomyActivity extends AppCompatActivity implements PvChangeListener {
+public class FuelEconomyActivity extends AppCompatActivity {
 
     private static final Logger log = Logger.getLogger(FuelEconomyActivity.class.getName());
 
@@ -55,6 +55,22 @@ public class FuelEconomyActivity extends AppCompatActivity implements PvChangeLi
     private FuelEconomyPreferences fuelEconomyPreferences;
     private VehicleManager vehicleManager;
     private final FuelObdReader obd = new FuelObdReader();
+
+    /** Live Service 01 values from the app's value store; called on the link's thread. */
+    private final ValueStore.Observer valueObserver = new ValueStore.Observer() {
+        @Override
+        public void onValue(ValueKey key, DecodedValue value, long atMillis) {
+            runOnUiThread(() -> {
+                try {
+                    updateFromOBDData(value);
+                } catch (Exception e) {
+                    log.warning("Error processing value change: " + e.getMessage());
+                }
+            });
+        }
+    };
+
+    private ValueStore.Subscription valueSubscription;
     private FuelRateModel fuelRate;
     private TankCapacity tankCapacity;
     private FuelCalibrationDialog calibrationDialog;
@@ -171,10 +187,8 @@ public class FuelEconomyActivity extends AppCompatActivity implements PvChangeLi
 
         updateHandler = new Handler(Looper.getMainLooper());
 
-        log.info("Registering PV change listener...");
-        ObdProt.PidPvs.addPvChangeListener(this,
-                PvChangeEvent.PV_ADDED | PvChangeEvent.PV_MODIFIED);
-        log.info("PV change listener registered. PidPvs size: " + ObdProt.PidPvs.size());
+        valueSubscription = LinkService.get().values()
+                .observe(LiveValues.SERVICE_01, ValueStore.ANY, valueObserver);
 
         setupFooterOverlay();
 
@@ -213,11 +227,10 @@ public class FuelEconomyActivity extends AppCompatActivity implements PvChangeLi
         super.onResume();
         log.info("=== FuelEconomyActivity onResume() ===");
 
-        // Always request Live Data service to ensure OBD data is being collected
-        // This is needed even if PidPvs is not empty (e.g. when navigating from LiveDataActivity)
-        log.info("Requesting Live Data service (PidPvs size: " + ObdProt.PidPvs.size() + ")");
+        // Always request live data polling to ensure OBD data is being collected,
+        // even when values are stored already (e.g. when navigating from LiveDataActivity)
         try {
-            CommService.elm.setService(ObdProt.OBD_SVC_DATA);
+            LinkService.get().link().startLiveData();
         } catch (Exception e) {
             log.warning("Failed to request Live Data service: " + e.getMessage());
         }
@@ -233,8 +246,8 @@ public class FuelEconomyActivity extends AppCompatActivity implements PvChangeLi
         // Only stop OBD polling if we're finishing (user leaving Fuel Economy)
         // Keep polling active if just pausing temporarily
         if (isFinishing()) {
-            CommService.elm.setService(ObdProt.OBD_SVC_NONE);
-            log.info("Set OBD service to NONE (stopped polling - activity finishing)");
+            LinkService.get().link().stopActivity();
+            log.info("Stopped live data polling (activity finishing)");
         } else {
             log.info("Activity pausing but not finishing - keeping OBD service active");
         }
@@ -244,10 +257,9 @@ public class FuelEconomyActivity extends AppCompatActivity implements PvChangeLi
     protected void onDestroy() {
         super.onDestroy();
 
-        // Backup cleanup of PV listener in case onPause() didn't run
-        // Defense-in-depth pattern matching LiveDataActivity and EmissionsActivity
-        if (ObdProt.PidPvs != null) {
-            ObdProt.PidPvs.removePvChangeListener(this);
+        if (valueSubscription != null) {
+            valueSubscription.cancel();
+            valueSubscription = null;
         }
 
         if (vehicleManager != null) {
@@ -361,32 +373,11 @@ public class FuelEconomyActivity extends AppCompatActivity implements PvChangeLi
         updateHandler.removeCallbacks(updateRunnable);
     }
 
-    @Override
-    public void pvChanged(PvChangeEvent event) {
-        runOnUiThread(() -> {
-            try {
-                log.info("pvChanged() received! Event type: " + event.getType());
-                Object value = event.getValue();
-                if (value instanceof EcuDataPv) {
-                    EcuDataPv pv = (EcuDataPv) value;
-                    log.info("Processing PV with PID: " + pv.get(EcuDataPv.FID_PID));
-                    updateFromOBDData(pv);
-                }
-            } catch (Exception e) {
-                log.warning("Error processing PV change: " + e.getMessage());
-            }
-        });
-    }
+    private void updateFromOBDData(DecodedValue value) {
+        if (!value.hasNumber()) return;
 
-    private void updateFromOBDData(EcuDataPv pv) {
-        Object pidObj = pv.get(EcuDataPv.FID_PID);
-        if (pidObj == null) return;
-
-        int pid = (Integer) pidObj;
-        Object valueObj = pv.get(EcuDataPv.FID_VALUE);
-        if (valueObj == null) return;
-
-        String valueStr = valueObj.toString();
+        int pid = value.pid();
+        String valueStr = String.valueOf(value.value());
 
         try {
             switch (pid) {

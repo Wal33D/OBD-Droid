@@ -1,6 +1,10 @@
 apply plugin: 'com.android.application'
 apply plugin: 'kotlin-android'
 
+// CoPilot answer report target (review P-4); see the buildConfigFields and checkCopilotReportTarget.
+def copilotReportUrl = (project.findProperty('COPILOT_REPORT_URL') ?: '').toString().trim()
+def copilotReportEmail = (project.findProperty('COPILOT_REPORT_EMAIL') ?: '').toString().trim()
+
 android {
     compileSdk 36
     defaultConfig {
@@ -21,10 +25,14 @@ android {
         // BuildConfig can be read out of the APK.
         buildConfigField "String", "VEHICLE_HISTORY_PROXY_URL", "\"${project.findProperty('VEHICLE_HISTORY_PROXY_URL') ?: ''}\""
 
-        // Where "Report this answer" in CoPilot sends reports (Play AI-generated content policy).
-        // Empty: the report opens in the share sheet instead. Set the support address in
-        // gradle.properties or with -PCOPILOT_REPORT_EMAIL=... once the product domain exists (obd-0n9).
-        buildConfigField "String", "COPILOT_REPORT_EMAIL", "\"${project.findProperty('COPILOT_REPORT_EMAIL') ?: ''}\""
+        // Where "Report this answer" in CoPilot sends reports (Play AI-generated content policy, review P-4).
+        // COPILOT_REPORT_URL: an https endpoint the app POSTs each report to from inside the app (obd-jln.5).
+        // COPILOT_REPORT_EMAIL: a support address; the report opens in the user's mail app. Used when there
+        // is no endpoint, and offered when posting fails. With neither, the report opens in the share sheet
+        // and reaches no one, so a release build with CoPilot fails (checkCopilotReportTarget below).
+        // Set them in ~/.gradle/gradle.properties or with -P... once the product domain exists (obd-0n9).
+        buildConfigField "String", "COPILOT_REPORT_URL", "\"${copilotReportUrl}\""
+        buildConfigField "String", "COPILOT_REPORT_EMAIL", "\"${copilotReportEmail}\""
 
         // Map tiles for the GPS previews (Track Mode, GPS Telemetry), review P-9. tile.openstreetmap.org is
         // not for distributed apps, so the app never uses it (MapTileConfig refuses it). MAP_TILE_URL is an
@@ -70,6 +78,28 @@ android {
             sourceSets.getByName(type).manifest.srcFile 'src/copilot-off/AndroidManifest.xml'
         }
     }
+
+    // A release build with CoPilot must have somewhere for "Report this answer" to go (Play AI-generated
+    // content policy, review P-4): an https COPILOT_REPORT_URL or a COPILOT_REPORT_EMAIL address. Without
+    // one, users could flag an answer but the report would reach no one. Release builds without CoPilot
+    // (1.0, obd-jln.7) have no report control, so they need no target. Debug builds fall back to the
+    // share sheet.
+    def copilotReportTargetMissing = copilotFeature(copilotByDefault.release) &&
+            !(copilotReportUrl.toLowerCase(Locale.ROOT).startsWith('https://') && copilotReportUrl.length() > 'https://'.length()) &&
+            !(copilotReportEmail ==~ /[^@\s]+@[^@\s]+/)
+    def checkCopilotReportTarget = tasks.register('checkCopilotReportTarget') {
+        group = 'verification'
+        description = 'Fails a release build with CoPilot that has no report target (review P-4).'
+        def missing = copilotReportTargetMissing
+        doLast {
+            if (missing) {
+                throw new GradleException('Release build with CoPilot has no report target for "Report this answer" ' +
+                        '(review P-4). Set COPILOT_REPORT_URL (https endpoint, obd-jln.5) or COPILOT_REPORT_EMAIL ' +
+                        '(support address) with -P... or in ~/.gradle/gradle.properties, or build with -PCOPILOT_FEATURE=false.')
+            }
+        }
+    }
+    tasks.matching { it.name == 'preReleaseBuild' }.configureEach { dependsOn checkCopilotReportTarget }
 
     applicationVariants.configureEach { variant ->
         variant.resValue "string", "app_version", variant.versionName

@@ -45,6 +45,8 @@ import com.obddroid.features.copilot.data.CoPilotAnswerReport;
 import com.obddroid.features.copilot.data.ChatMessage;
 import com.obddroid.features.copilot.data.CoPilotCallback;
 import com.obddroid.features.copilot.data.CoPilotController;
+import com.obddroid.features.copilot.data.CoPilotReportSender;
+import com.obddroid.features.copilot.data.CoPilotReportTarget;
 import com.obddroid.features.copilot.data.CoPilotTtsManager;
 import com.obddroid.features.copilot.ui.ChatMessageAdapter;
 
@@ -199,14 +201,20 @@ public class CoPilotActivity extends AppCompatActivity {
     }
 
     /**
-     * Report a CoPilot answer (Play AI-generated content policy). The user picks a reason and can
-     * add a comment; the report opens in their mail app (or the share sheet when no report address
-     * is configured) so they see exactly what is sent. Nothing leaves the phone without that step.
+     * Report a CoPilot answer (Play AI-generated content policy, review P-4). The user picks a reason
+     * and can add a comment. Builds with a report endpoint post the report from inside the app and
+     * confirm it; otherwise, or when posting fails, the report opens in the user's mail app (or the
+     * share sheet in a debug build with no report address). The answer is marked Reported only once
+     * the endpoint has accepted it: the app cannot tell whether a mail was really sent.
      */
     private void showReportDialog(ChatMessage answer, ChatMessage question, int position) {
         View view = LayoutInflater.from(this).inflate(R.layout.dialog_copilot_report, null);
         RadioGroup reasonGroup = view.findViewById(R.id.copilot_report_reasons);
         EditText noteInput = view.findViewById(R.id.copilot_report_note);
+        TextView messageView = view.findViewById(R.id.copilot_report_message);
+        String endpoint = CoPilotReportTarget.endpoint();
+        boolean inApp = !endpoint.isEmpty();
+        messageView.setText(inApp ? R.string.copilot_report_message_in_app : R.string.copilot_report_message);
         String[] labels = getResources().getStringArray(R.array.copilot_report_reasons);
         CoPilotAnswerReport.Reason[] reasons = CoPilotAnswerReport.Reason.values();
         for (int i = 0; i < reasons.length && i < labels.length; i++) {
@@ -223,7 +231,8 @@ public class CoPilotActivity extends AppCompatActivity {
         new AlertDialog.Builder(this)
                 .setTitle(R.string.copilot_report_title)
                 .setView(view)
-                .setPositiveButton(R.string.copilot_report_send, (dialog, which) -> {
+                .setPositiveButton(inApp ? R.string.copilot_report_send_now : R.string.copilot_report_send,
+                        (dialog, which) -> {
                     View checked = reasonGroup.findViewById(reasonGroup.getCheckedRadioButtonId());
                     CoPilotAnswerReport.Reason reason = checked != null
                             ? (CoPilotAnswerReport.Reason) checked.getTag()
@@ -231,38 +240,66 @@ public class CoPilotActivity extends AppCompatActivity {
                     CoPilotAnswerReport report = new CoPilotAnswerReport(reason,
                             noteInput.getText().toString(), answer.getContent(),
                             question != null ? question.getContent() : null, answer.getTimestamp());
-                    if (sendReport(report)) {
-                        chatAdapter.markReported(position);
+                    if (inApp) {
+                        postReport(endpoint, report, position);
+                    } else {
+                        openReportInMailApp(report);
                     }
                 })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
     }
 
-    private boolean sendReport(CoPilotAnswerReport report) {
-        String body = report.body(BuildConfig.VERSION_NAME);
-        String address = BuildConfig.COPILOT_REPORT_EMAIL;
+    /** Posts the report off the main thread, then confirms it or offers the mail fallback. */
+    private void postReport(String endpoint, CoPilotAnswerReport report, int position) {
+        Toast.makeText(this, R.string.copilot_report_sending, Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            boolean sent = CoPilotReportSender.post(endpoint, report, BuildConfig.VERSION_NAME);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                if (sent) {
+                    chatAdapter.markReported(position);
+                    new AlertDialog.Builder(this)
+                            .setTitle(R.string.copilot_report_sent_title)
+                            .setMessage(R.string.copilot_report_sent)
+                            .setPositiveButton(android.R.string.ok, null)
+                            .show();
+                } else {
+                    new AlertDialog.Builder(this)
+                            .setTitle(R.string.copilot_report_failed_title)
+                            .setMessage(R.string.copilot_report_failed)
+                            .setPositiveButton(R.string.copilot_report_send_by_mail,
+                                    (dialog, which) -> openReportInMailApp(report))
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .show();
+                }
+            });
+        }, "copilot-report").start();
+    }
+
+    /**
+     * Opens the report in a mail app addressed to the build's report address, with subject and body
+     * in the mailto: URI, or in the share sheet when the build has no address (debug builds only).
+     */
+    private void openReportInMailApp(CoPilotAnswerReport report) {
+        String address = CoPilotReportTarget.email();
         Intent intent;
-        if (!TextUtils.isEmpty(address)) {
-            intent = new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + address));
-            intent.putExtra(Intent.EXTRA_EMAIL, new String[]{address});
+        if (!address.isEmpty()) {
+            intent = new Intent(Intent.ACTION_SENDTO, Uri.parse(report.mailto(address, BuildConfig.VERSION_NAME)));
         } else {
-            intent = new Intent(Intent.ACTION_SEND);
-            intent.setType("text/plain");
+            Intent share = new Intent(Intent.ACTION_SEND);
+            share.setType("text/plain");
+            share.putExtra(Intent.EXTRA_SUBJECT, report.subject());
+            share.putExtra(Intent.EXTRA_TEXT, report.body(BuildConfig.VERSION_NAME));
+            intent = Intent.createChooser(share, getString(R.string.copilot_report_chooser));
         }
-        intent.putExtra(Intent.EXTRA_SUBJECT, report.subject());
-        intent.putExtra(Intent.EXTRA_TEXT, body);
         try {
-            if (TextUtils.isEmpty(address)) {
-                startActivity(Intent.createChooser(intent, getString(R.string.copilot_report_chooser)));
-            } else {
-                startActivity(intent);
-            }
-            Toast.makeText(this, R.string.copilot_report_thanks, Toast.LENGTH_SHORT).show();
-            return true;
+            startActivity(intent);
+            Toast.makeText(this, R.string.copilot_report_finish_in_mail, Toast.LENGTH_LONG).show();
         } catch (ActivityNotFoundException e) {
             Toast.makeText(this, R.string.copilot_report_no_app, Toast.LENGTH_LONG).show();
-            return false;
         }
     }
 

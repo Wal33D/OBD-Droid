@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Report a CoPilot answer (Play AI-generated content policy). Reason buttons are added in code
-     from @array/copilot_report_reasons. -->
+     from @array/copilot_report_reasons; the message is swapped in code when the build posts reports. -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content">
@@ -14,6 +14,7 @@
         android:paddingTop="8dp">
 
         <TextView
+            android:id="@+id/copilot_report_message"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/copilot_report_message"

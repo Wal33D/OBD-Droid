@@ -61,7 +61,7 @@ VIN with its built-in database instead).
 | CoPilot spoken replies | The text of CoPilot's replies | OpenAI text-to-speech, using your API key |
 | CoPilot voice input | Your spoken request | Your phone's speech recognition service (for example Google), through Android's standard speech API; the app receives only the recognized text |
 | Remote Telemetry (off by default) | The sensor values you select, which can include GPS position and speed if GPS telemetry is on and you select those fields | The MQTT server **you** configure, with the login you provide |
-| Report a CoPilot answer | The reason you pick, your comment, the reported answer, the question before it, the answer time and the app version | The email address or app you choose to send it with; you see the full report before it is sent |
+| Report a CoPilot answer | The reason you pick, your comment, the reported answer, the question before it, the answer time and the app version (never your VIN or API key) | Somnus Labs, sent from inside the app when you tap **Send report**, in app versions with a report service; otherwise the mail app you choose, where you see the full report before you send it [owner: keep only the line that matches the release build, obd-jln.5] |
 | GPS map preview (Track Mode, GPS Telemetry; only in app builds where a map tile service is set up) | Map tile requests for the area shown, which reveal roughly where you are | The map tile service named on the map [owner: name the tile provider once one is chosen, obd-jln.12] |
 | Vehicle database update | No personal data; the app downloads a VIN-decoding database file | jsDelivr CDN |
 | Help videos | Opens a link | YouTube, in your browser or the YouTube app |
@@ -70,8 +70,10 @@ VIN with its built-in database instead).
 Like any internet request, these services can see your device's IP address and the time of the
 request. Their handling of data is covered by their own privacy policies.
 
-The app does not send anything to Somnus Labs servers. CoPilot answer reports reach us only if
-you send them to us yourself.
+The only thing the app ever sends to Somnus Labs is a CoPilot answer report, and only when you
+choose to send one. Nothing else reaches Somnus Labs servers. [owner: once the report endpoint
+ships (obd-jln.5) this is the text; until then, a build without it sends nothing to Somnus Labs and
+reports reach us only by the email you send.]
 
 ## AI-generated answers
 

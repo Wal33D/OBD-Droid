@@ -40,7 +40,7 @@ the manifest and the list drift apart.
 | GPS position, speed | Through Remote Telemetry, a file the user shares, and (position only, to about 1 km) map tile requests | See the Remote Telemetry row above and the map row below | Track Mode / GPS telemetry are otherwise stored on the phone |
 | Map area shown, which locates the phone | Yes (tile requests), only in builds with `MAP_TILE_URL` set | The tile provider in `MAP_TILE_URL` (never tile.openstreetmap.org) [owner: name it once chosen] | Track Mode and the GPS Telemetry tile, while they show a position. Each request names the zoom-15 tile around the current position (`MapTileHelper`), a square about 1.2 km wide at the equator and narrower further from it (about 0.9 km at 42° N) |
 | No user data (vPIC database download) | Only the request itself | jsDelivr CDN (cdn.jsdelivr.net), for the pinned `@cardog/corgi` vPIC database (`DatabaseUpdateManager`) | Automatically at app start, at most every 30 days, on Wi-Fi only. Like every request it shows the phone's IP address; it carries no VIN or other user data, so it is not a Play data type |
-| CoPilot answer report | Yes, sent by the user | Mail or share app the user picks | Report this answer |
+| CoPilot answer report (reason, comment, the answer, the question before it, answer time, app version; no VIN) | Yes, sent by the user | Somnus Labs, posted over HTTPS to `COPILOT_REPORT_URL` in builds that set it (obd-jln.5); otherwise, or if posting fails, the mail app the user picks, addressed to `COPILOT_REPORT_EMAIL` | Report this answer, builds with CoPilot only |
 | Exports, reports | Yes, sent by the user | App picked in the share sheet | Share/export |
 | Crash logs, analytics, advertising ID | Never | No SDK for any of these is in the app | n/a |
 
@@ -133,6 +133,10 @@ Recommended now: **Required**.
 | Required or optional | **Optional** (CoPilot is off by default and asks for consent first) |
 | Purposes | **App functionality** |
 
+Builds with CoPilot and `COPILOT_REPORT_URL` also post answer reports to Somnus Labs (Section 4). In
+those builds this type is collected by the developer as well: add **Purposes: App functionality**
+(moderating AI answers) and keep **Optional**; reports are sent only when the user taps **Send report**.
+
 The OpenAI API key and the MQTT login are credentials the user enters for their own accounts. They
 are not a Play data type. They stay in `EncryptedSharedPreferences` (`obddroid_secure_prefs.xml`),
 which is excluded from cloud backup and device transfer (`backup_rules.xml`,
@@ -185,20 +189,33 @@ offensive AI output: <https://support.google.com/googleplay/android-developer/an
   messages (the welcome text, error notices) do not.
 - The dialog explains that answers come from an AI model, offers reasons (Offensive or
   inappropriate, Unsafe advice, Wrong or misleading, Other) and an optional comment.
-- **Continue** builds a report with the reason, comment, the answer, the question before it, the
-  answer time (UTC) and the app version, and opens it in a mail app addressed to
-  `COPILOT_REPORT_EMAIL`, or in the share sheet if that build property is empty. The answer is then
-  marked **Reported**. Nothing is sent without the user seeing it.
-- Code: `features/copilot/data/CoPilotAnswerReport.java`, `ChatMessageAdapter.bindReport`,
-  `CoPilotActivity.showReportDialog`; tests in `CoPilotAnswerReportTest`.
+- **Send report** builds a report with the reason, comment, the answer, the question before it,
+  the answer time (UTC) and the app version (never the VIN or the API key), and posts it as JSON over
+  HTTPS to `COPILOT_REPORT_URL` from inside the app (`CoPilotReportSender`). Only when the endpoint
+  answers 2xx does the app show **Report sent** and mark the answer **Reported**. If posting fails,
+  it says so and offers **Send by email**.
+- Builds without an endpoint, and the email fallback, open the report in the user's mail app
+  addressed to `COPILOT_REPORT_EMAIL`, with subject and body in the `mailto:` URI (some mail apps
+  drop `EXTRA_TEXT`). The answer is not marked then: the app cannot tell whether the mail was sent.
+  A debug build with neither property opens the share sheet.
+- **A release build with CoPilot fails** (`:app:checkCopilotReportTarget`, run before every release
+  variant, so `bundleRelease` too) unless it has an https `COPILOT_REPORT_URL` or a
+  `COPILOT_REPORT_EMAIL` address. A release build without CoPilot (1.0) has no report control and
+  needs neither.
+- The Reported mark lives with the chat on screen; CoPilotActivity does not reload past chats, so
+  there is nothing to persist it with.
+- Code: `features/copilot/data/CoPilotAnswerReport.java`, `CoPilotReportTarget`,
+  `CoPilotReportSender`, `ChatMessageAdapter.bindReport`, `CoPilotActivity.showReportDialog`; tests
+  in `CoPilotAnswerReportTest` and `CoPilotReportTargetTest`.
 
-Before release (owner): set `COPILOT_REPORT_EMAIL` for release builds to a monitored support address
-on the product domain (obd-0n9; tracked in obd-jln.4). An empty value still lets users flag and send the report, but it
-reaches no one at Somnus Labs unless they pick our address themselves. Note: obddroid.com, named in
-docs/launch-plan.md, belongs to someone else (docs/website/README.md); do not use support@obddroid.com.
-
-Reports leave the app through a mail or share app. If a Play reviewer asks for flagging that never
-leaves the app, the next step is a small report endpoint the app posts to (obd-jln.5).
+Before turning CoPilot on in release (owner, obd-1b0): set `COPILOT_REPORT_URL` to the report
+endpoint (obd-jln.5; it needs an owner-run backend), or at least `COPILOT_REPORT_EMAIL` to a
+monitored support address on the product domain (obd-0n9; tracked in obd-jln.4). Play's policy asks
+for reporting from inside the app, so the endpoint is the target to aim for; the mail hand-off is
+the fallback. Note: obddroid.com, named in docs/launch-plan.md, belongs to someone else
+(docs/website/README.md); do not use support@obddroid.com. When the endpoint ships, update
+docs/privacy-policy.md (the Report a CoPilot answer row and "does not send anything to Somnus Labs
+servers") and the Messages answer in Section 2.
 
 ## Other App content answers
 

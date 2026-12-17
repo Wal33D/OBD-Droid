@@ -1,0 +1,512 @@
+package com.obddroid.link;
+
+import com.obddroid.link.decode.DecodedValue;
+import com.obddroid.link.decode.Dtc;
+import com.obddroid.link.decode.PidTable;
+import com.obddroid.link.decode.SupportedPids;
+import com.obddroid.link.decode.VehicleInfo;
+import com.obddroid.link.elm.ElmProtocol;
+import com.obddroid.link.elm.ElmReply;
+import com.obddroid.link.elm.ElmStatus;
+import com.obddroid.link.elm.RawLineListener;
+import com.obddroid.link.poll.PollPlan;
+import com.obddroid.link.poll.Poller;
+import com.obddroid.link.transport.Transport;
+import com.obddroid.link.value.ValueStore;
+
+import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+/**
+ * The app's long-lived connection to a vehicle (spec 2.2): one I/O thread running an
+ * {@link ObdClient}, with one request in flight at a time (spec 12, C20).
+ *
+ * <ul>
+ *   <li>Every request returns a {@link LinkCall} at once (a future with callbacks); nothing
+ *       blocks the caller. Calls run in the order they were made.</li>
+ *   <li>Between calls the I/O thread polls the {@link PollPlan} into the {@link ValueStore}
+ *       (spec 5.2). A call made while polling runs after the poll request in flight, before the
+ *       next one: one-shot requests pre-empt polling but never interrupt a request.</li>
+ *   <li>{@link #state()} is the client's link state (spec 10), plus {@link LinkState#CONNECTING}
+ *       while the transport opens and {@link LinkState#STOPPED} after {@link #stopPolling()}.</li>
+ * </ul>
+ *
+ * <p>Listeners and callbacks run on the I/O thread; UI code must post to the main thread.
+ */
+public final class VehicleLink {
+
+    /** Opens a transport. Runs on the I/O thread, so it may block (Bluetooth, TCP connect). */
+    public interface TransportOpener {
+        Transport open() throws IOException;
+    }
+
+    /** Work on the client, run on the I/O thread. */
+    public interface Task<T> {
+        T run(ObdClient client);
+    }
+
+    /** How the I/O thread waits for the next due poll; tests replace it to move a virtual clock. */
+    interface Idler {
+        void idle(Object lock, long millis) throws InterruptedException;
+    }
+
+    private static final Idler WAIT = (lock, millis) -> lock.wait(millis);
+
+    private final ValueStore store;
+    private final SupportedPidCache cache;
+    private final Clock clock;
+    private final PidTable table;
+    private final LinkLogger log;
+    private final Idler idler;
+    private final List<LinkListener> listeners = new CopyOnWriteArrayList<>();
+    private final List<RawLineListener> rawListeners = new CopyOnWriteArrayList<>();
+
+    private final Object lock = new Object();
+    private final ArrayDeque<LinkCall<?>> queue = new ArrayDeque<>();
+    private boolean shutdown;
+    private final Thread worker;
+
+    // Owned by the I/O thread.
+    private ObdClient client;
+    private Poller poller;
+    private PollPlan plan;
+    private boolean pollingStopped;
+    private boolean pollIdle;
+    private LinkState clientState = LinkState.DISCONNECTED;
+
+    // Snapshots for any thread.
+    private volatile LinkState state = LinkState.DISCONNECTED;
+    private volatile AdapterInfo adapterInfo;
+    private volatile ElmProtocol protocol;
+    private volatile SupportedPids supportedPids;
+    private volatile PollPlan currentPlan;
+
+    private final LinkListener clientListener = new LinkListener() {
+        @Override
+        public void onStateChanged(LinkState previous, LinkState current) {
+            clientState = current;
+            publishState();
+        }
+
+        @Override
+        public void onInitStep(int step, String command, String outcome) {
+            for (LinkListener l : listeners) {
+                l.onInitStep(step, command, outcome);
+            }
+        }
+    };
+
+    private final RawLineListener rawForwarder = (command, line) -> {
+        for (RawLineListener l : rawListeners) {
+            l.onLine(command, line);
+        }
+    };
+
+    /**
+     * @param store where polled and one-shot Service 01 values go; it outlives connections
+     * @param cache supported-PID cache (spec 5.1), or null for none
+     */
+    public VehicleLink(ValueStore store, SupportedPidCache cache, Clock clock, PidTable table, LinkLogger log) {
+        this(store, cache, clock, table, log, WAIT);
+    }
+
+    /** With the system clock, the shipped PID table and no logging. */
+    public VehicleLink(ValueStore store, SupportedPidCache cache) {
+        this(store, cache, Clock.SYSTEM, PidTable.standard(), LinkLogger.NONE);
+    }
+
+    VehicleLink(ValueStore store, SupportedPidCache cache, Clock clock, PidTable table, LinkLogger log, Idler idler) {
+        this.store = store;
+        this.cache = cache;
+        this.clock = clock;
+        this.table = table;
+        this.log = log == null ? LinkLogger.NONE : log;
+        this.idler = idler;
+        this.worker = new Thread(this::loop, "obd-link-io");
+        this.worker.setDaemon(true);
+        this.worker.start();
+    }
+
+    // ---- observation -------------------------------------------------------------------------
+
+    public void addListener(LinkListener listener) {
+        listeners.add(listener);
+    }
+
+    public void removeListener(LinkListener listener) {
+        listeners.remove(listener);
+    }
+
+    /** Adapter lines before header stripping (spec C13, C14), for this and later connections. */
+    public void addRawListener(RawLineListener listener) {
+        rawListeners.add(listener);
+    }
+
+    public void removeRawListener(RawLineListener listener) {
+        rawListeners.remove(listener);
+    }
+
+    public LinkState state() {
+        return state;
+    }
+
+    /** What initialisation learned about the adapter, or null. */
+    public AdapterInfo adapterInfo() {
+        return adapterInfo;
+    }
+
+    /** The detected vehicle protocol, or null. */
+    public ElmProtocol protocol() {
+        return protocol;
+    }
+
+    /** Service 01 supported PIDs per ECU from the last discovery, or null (C5). */
+    public SupportedPids supportedPids() {
+        return supportedPids;
+    }
+
+    public ValueStore valueStore() {
+        return store;
+    }
+
+    /** The plan being polled, or null. */
+    public PollPlan pollPlan() {
+        return currentPlan;
+    }
+
+    // ---- connection --------------------------------------------------------------------------
+
+    /**
+     * Opens the transport and runs initialisation (spec 4.2) on the I/O thread. A connection
+     * already open is closed first.
+     *
+     * @param adapterId names the adapter for the supported-PID cache when the vehicle has no VIN
+     *     (Bluetooth address, host and port); null uses the adapter's identity line
+     */
+    public LinkCall<InitResult> connect(TransportOpener opener, LinkOptions options, String adapterId) {
+        return enqueue("connect", () -> {
+            closeClient();
+            setLinkState(LinkState.CONNECTING);
+            Transport transport;
+            try {
+                transport = opener.open();
+            } catch (IOException | RuntimeException e) {
+                log.debug("opening the transport failed: " + e);
+                setLinkState(LinkState.DISCONNECTED);
+                return new InitResult(LinkState.DISCONNECTED, ObdError.LINK_LOST, null, null, null);
+            }
+            ObdClient c = new ObdClient(transport, clock, options, table, log);
+            c.addListener(clientListener);
+            c.addRawListener(rawForwarder);
+            if (cache != null) {
+                c.useSupportedPidCache(cache, adapterId);
+            }
+            client = c;
+            poller = new Poller(c, store, clock, log);
+            poller.setPlan(plan);
+            pollIdle = false;
+            InitResult r = c.initialize();
+            snapshot();
+            return r;
+        });
+    }
+
+    /** Opens an already constructed transport. */
+    public LinkCall<InitResult> connect(Transport transport, LinkOptions options, String adapterId) {
+        return connect(() -> transport, options, adapterId);
+    }
+
+    /** Stops polling and closes the transport. The plan is kept for the next connection. */
+    public LinkCall<Void> disconnect() {
+        return enqueue("disconnect", () -> {
+            closeClient();
+            setLinkState(LinkState.DISCONNECTED);
+            return null;
+        });
+    }
+
+    /** Disconnects and ends the I/O thread. The link cannot be used afterwards. */
+    public LinkCall<Void> shutdown() {
+        LinkCall<Void> call = disconnect();
+        synchronized (lock) {
+            shutdown = true;
+            lock.notifyAll();
+        }
+        return call;
+    }
+
+    // ---- polling (spec 5.2, C6) --------------------------------------------------------------
+
+    /** Polls this plan from now on, replacing any other; leaves {@link LinkState#STOPPED}. */
+    public LinkCall<Void> poll(PollPlan newPlan) {
+        return enqueue("poll", () -> {
+            setPlan(newPlan);
+            pollingStopped = false;
+            publishState();
+            return null;
+        });
+    }
+
+    /** Stops polling; the link stays open ({@link LinkState#STOPPED}). */
+    public LinkCall<Void> stopPolling() {
+        return enqueue("stop polling", () -> {
+            setPlan(null);
+            pollingStopped = true;
+            publishState();
+            return null;
+        });
+    }
+
+    /** Polls one PID exclusively, back to back (focus mode), until {@link #clearFocus()}. */
+    public LinkCall<Void> focus(int pid) {
+        return enqueue("focus", () -> {
+            setPlan(plan == null ? PollPlan.builder().focus(pid).build() : plan.withFocus(pid));
+            return null;
+        });
+    }
+
+    public LinkCall<Void> clearFocus() {
+        return enqueue("clear focus", () -> {
+            if (plan != null) {
+                setPlan(plan.withoutFocus());
+            }
+            return null;
+        });
+    }
+
+    /** Re-enables a PID suspended after {@code data_disable_max} failures (a user action, spec 5.2). */
+    public LinkCall<Void> resume(int pid) {
+        return enqueue("resume", () -> {
+            if (client != null) {
+                client.resume(pid);
+            }
+            if (poller != null) {
+                poller.forget(pid);
+            }
+            store.clearUnavailable(0x01, pid);
+            pollIdle = false;
+            return null;
+        });
+    }
+
+    // ---- one-shot requests (C7–C15) ----------------------------------------------------------
+
+    /** Runs any client operation on the I/O thread; fails with {@link IllegalStateException} when not connected. */
+    public <T> LinkCall<T> submit(String name, Task<T> task) {
+        return enqueue(name, () -> {
+            if (client == null) {
+                throw new IllegalStateException("not connected");
+            }
+            T result = task.run(client);
+            snapshot();
+            return result;
+        });
+    }
+
+    /** Reads Service 01 PIDs once (C7); the values also go to the store. */
+    public LinkCall<ObdResult<List<DecodedValue>>> readCurrent(int... pids) {
+        for (int pid : pids) {
+            if (pid < 0 || pid > 0xFF) {
+                throw new IllegalArgumentException("not a Service 01 PID (custom values are never sent): " + pid);
+            }
+        }
+        final int[] copy = pids.clone();
+        return submitObd("read current", c -> {
+            ObdResult<List<DecodedValue>> r = c.readCurrent(copy);
+            if (r.isOk()) {
+                store.putAll(r.value());
+            }
+            return r;
+        });
+    }
+
+    /** Stored, pending or permanent DTCs (C8); with {@code identifyEcus} each carries its ECU. */
+    public LinkCall<ObdResult<List<Dtc>>> readDtcs(Dtc.Kind kind, boolean identifyEcus) {
+        return submitObd("read DTCs", c -> c.readDtcs(kind, identifyEcus));
+    }
+
+    /** Clears DTCs with the user's confirmation (C9). */
+    public LinkCall<ClearResult> clearDtcs(ClearConfirmation confirmation) {
+        return enqueue("clear DTCs", () -> {
+            if (client == null) {
+                return new ClearResult(ClearResult.Outcome.FAILED, -1, notConnectedError(), null, null);
+            }
+            ClearResult r = client.clearDtcs(confirmation);
+            snapshot();
+            return r;
+        });
+    }
+
+    /** Snapshots a freeze frame (C10). */
+    public LinkCall<ObdResult<FreezeFrame>> freezeFrame(int frame) {
+        return submitObd("freeze frame", c -> c.snapshotFreezeFrame(frame));
+    }
+
+    /** One Service 09 INFOTYPE (C12). */
+    public LinkCall<ObdResult<List<VehicleInfo>>> vehicleInfo(int infoType, boolean identifyEcus) {
+        return submitObd("vehicle info", c -> c.readVehicleInfo(infoType, identifyEcus));
+    }
+
+    /** Supported PIDs, MIDs, TIDs or INFOTYPEs of a service (C5, C11). */
+    public LinkCall<ObdResult<SupportedPids>> discoverSupported(int service) {
+        return submitObd("discover", c -> c.discoverSupported(service));
+    }
+
+    /** Addresses one ECU physically (C13). */
+    public LinkCall<ObdResult<Integer>> selectEcu(int ecu) {
+        return submitObd("select ECU", c -> c.selectEcu(ecu));
+    }
+
+    /** Back to functional addressing. */
+    public LinkCall<ObdResult<Integer>> selectAllEcus() {
+        return submitObd("select all ECUs", ObdClient::selectAllEcus);
+    }
+
+    /** Sends any AT or OBD command and returns the raw reply lines (C14, C15). */
+    public LinkCall<ElmReply> raw(String command, long timeoutMillis) {
+        return enqueue("raw", () -> {
+            if (client == null) {
+                return ElmReply.synthetic(command, ElmStatus.LINK_LOST);
+            }
+            ElmReply r = client.raw(command, timeoutMillis);
+            snapshot();
+            return r;
+        });
+    }
+
+    private <T> LinkCall<ObdResult<T>> submitObd(String name, Task<ObdResult<T>> task) {
+        return enqueue(name, () -> {
+            if (client == null) {
+                return ObdResult.<T>failure(notConnectedError());
+            }
+            ObdResult<T> r = task.run(client);
+            snapshot();
+            return r;
+        });
+    }
+
+    private ObdError notConnectedError() {
+        return state == LinkState.LINK_LOST ? ObdError.LINK_LOST : ObdError.NOT_SUPPORTED;
+    }
+
+    // ---- the I/O thread ----------------------------------------------------------------------
+
+    private <T> LinkCall<T> enqueue(String name, LinkCall.Body<T> body) {
+        LinkCall<T> call = new LinkCall<>(name, body);
+        synchronized (lock) {
+            if (shutdown) {
+                throw new IllegalStateException("link shut down");
+            }
+            queue.add(call);
+            lock.notifyAll();
+        }
+        return call;
+    }
+
+    private void loop() {
+        while (true) {
+            LinkCall<?> call;
+            synchronized (lock) {
+                while (true) {
+                    call = queue.poll();
+                    if (call != null || canPoll()) {
+                        break;
+                    }
+                    if (shutdown) {
+                        return;
+                    }
+                    try {
+                        lock.wait();
+                    } catch (InterruptedException e) {
+                        // A late interrupt from a cancelled call; nothing to do.
+                    }
+                }
+            }
+            if (call != null) {
+                call.execute();
+                continue;
+            }
+            long next;
+            try {
+                next = poller.runOnce();
+            } catch (RuntimeException e) {
+                log.debug("polling failed: " + e);
+                next = Poller.IDLE;
+            }
+            Thread.interrupted();
+            if (next == Poller.IDLE) {
+                pollIdle = true;
+            } else if (next > 0) {
+                synchronized (lock) {
+                    if (queue.isEmpty() && !shutdown) {
+                        try {
+                            idler.idle(lock, next);
+                        } catch (InterruptedException e) {
+                            // see above
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Called with {@link #lock} held, on the I/O thread. */
+    private boolean canPoll() {
+        return !shutdown && client != null && poller != null && plan != null && !pollIdle
+                && (clientState == LinkState.VEHICLE_CONNECTED || clientState == LinkState.ECU_SELECTED);
+    }
+
+    private void setPlan(PollPlan p) {
+        plan = p;
+        currentPlan = p;
+        pollIdle = false;
+        if (poller != null) {
+            poller.setPlan(p);
+        }
+    }
+
+    private void closeClient() {
+        if (client != null) {
+            ObdClient c = client;
+            client = null;
+            poller = null;
+            c.close();
+            c.removeListener(clientListener);
+            c.removeRawListener(rawForwarder);
+            clientState = LinkState.DISCONNECTED;
+        }
+        adapterInfo = null;
+        protocol = null;
+        supportedPids = null;
+    }
+
+    private void snapshot() {
+        ObdClient c = client;
+        if (c != null) {
+            adapterInfo = c.adapterInfo();
+            protocol = c.protocol();
+            supportedPids = c.supportedPids();
+        }
+    }
+
+    private void publishState() {
+        LinkState effective = clientState;
+        if (pollingStopped && (effective == LinkState.VEHICLE_CONNECTED || effective == LinkState.ECU_SELECTED)) {
+            effective = LinkState.STOPPED;
+        }
+        setLinkState(effective);
+    }
+
+    private void setLinkState(LinkState next) {
+        LinkState previous = state;
+        if (previous == next) {
+            return;
+        }
+        state = next;
+        for (LinkListener l : listeners) {
+            l.onStateChanged(previous, next);
+        }
+    }
+}

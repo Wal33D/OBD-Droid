@@ -43,7 +43,20 @@ public final class DecodedValue {
         this.raw = raw;
     }
 
-    /** 0x01 or 0x02. */
+    /**
+     * A value the app computed itself: a custom formula or a phone sensor (spec 6.4, C19). It
+     * never came from the wire, so it has no ECU, no frame and no raw bytes.
+     *
+     * @param value the number in metric units, or NaN for a text-only value
+     * @param text text form, or null
+     */
+    public static DecodedValue computed(int service, int pid, String field, String name, String unit, int decimals,
+            double value, String text) {
+        return new DecodedValue(service, pid, field, name, unit == null ? "" : unit, decimals, value, text, null,
+                EcuMessage.UNKNOWN_ECU, -1, new int[0]);
+    }
+
+    /** 0x01 or 0x02 for wire values; the registered service for computed ones. */
     public int service() {
         return service;
     }

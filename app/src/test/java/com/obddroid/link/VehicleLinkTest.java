@@ -1,0 +1,386 @@
+package com.obddroid.link;
+
+import static com.obddroid.link.TestSupport.expectAdapterInit;
+import static com.obddroid.link.TestSupport.expectCanVehicle;
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+
+import com.obddroid.link.decode.DecodedValue;
+import com.obddroid.link.elm.ElmReply;
+import com.obddroid.link.elm.ElmStatus;
+import com.obddroid.link.poll.PollPlan;
+import com.obddroid.link.transport.ScriptedTransport;
+import com.obddroid.link.value.ValueKey;
+import com.obddroid.link.value.ValueStore;
+
+import org.junit.After;
+import org.junit.Test;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * The vehicle link (spec 2.2, 5.2, 10, C20): one I/O thread, futures, polling between one-shot
+ * requests, cancellation. The I/O thread is real; time is virtual, and the link's idle waits move
+ * the virtual clock instead of sleeping. Tests wait on futures and latches only.
+ */
+public class VehicleLinkTest {
+
+    private static final long WAIT = 5;
+
+    private final ScriptedTransport t = TestSupport.transport();
+    private final VirtualClock clock = t.clock();
+    private final ValueStore store = new ValueStore(TestSupport.table(), clock);
+    private final List<String> states = new CopyOnWriteArrayList<>();
+    private final List<String> listenerThreads = new CopyOnWriteArrayList<>();
+    private VehicleLink link;
+
+    private VehicleLink link(SupportedPidCache cache) {
+        link = new VehicleLink(store, cache, clock, TestSupport.table(), null, (lock, ms) -> clock.advance(ms));
+        link.addListener(new LinkListener() {
+            @Override
+            public void onStateChanged(LinkState previous, LinkState current) {
+                states.add(current.name());
+                listenerThreads.add(Thread.currentThread().getName());
+            }
+
+            @Override
+            public void onInitStep(int step, String command, String outcome) {
+            }
+        });
+        return link;
+    }
+
+    @After
+    public void shutDown() throws Exception {
+        if (link != null) {
+            link.shutdown().get(WAIT, TimeUnit.SECONDS);
+        }
+    }
+
+    private static LinkOptions noVin() {
+        return LinkOptions.builder().readVinAtInit(false).build();
+    }
+
+    /** Connects on CAN; {@code after} are strict command/reply pairs queued after initialisation. */
+    private VehicleLink connected(String... after) throws Exception {
+        expectAdapterInit(t);
+        expectCanVehicle(t);
+        for (int i = 0; i + 1 < after.length; i += 2) {
+            t.expect(after[i], after[i + 1]);
+        }
+        VehicleLink l = link(null);
+        InitResult r = l.connect(t, noVin(), null).get(WAIT, TimeUnit.SECONDS);
+        assertTrue("init failed: " + r.error(), r.vehicleConnected());
+        assertEquals(after.length / 2, t.remainingExpectations());
+        return l;
+    }
+
+    /** Counts values of one PID arriving in the store. */
+    private CountDownLatch valuesOf(int pid, int count) {
+        final CountDownLatch latch = new CountDownLatch(count);
+        store.observe(0x01, pid, new ValueStore.Observer() {
+            @Override
+            public void onValue(ValueKey key, DecodedValue value, long atMillis) {
+                latch.countDown();
+            }
+        });
+        return latch;
+    }
+
+    @Test
+    public void connectRunsInitialisationOnTheIoThread() throws Exception {
+        VehicleLink l = connected();
+        assertEquals(LinkState.VEHICLE_CONNECTED, l.state());
+        assertEquals(Arrays.asList("CONNECTING", "ADAPTER_INIT", "ADAPTER_READY", "SEARCHING", "VEHICLE_CONNECTED"),
+                states);
+        for (String name : listenerThreads) {
+            assertEquals("obd-link-io", name);
+        }
+        assertNotNull(l.adapterInfo());
+        assertEquals('6', l.protocol().code());
+        assertTrue(l.supportedPids().isSupported(0x0C));
+    }
+
+    @Test
+    public void failedOpenEndsDisconnected() throws Exception {
+        VehicleLink l = link(null);
+        InitResult r = l.connect(() -> {
+            throw new IOException("no socket");
+        }, noVin(), null).get(WAIT, TimeUnit.SECONDS);
+        assertEquals(LinkState.DISCONNECTED, r.state());
+        assertEquals(ObdError.LINK_LOST, r.error());
+        assertEquals(Arrays.asList("CONNECTING", "DISCONNECTED"), states);
+    }
+
+    @Test
+    public void requestsWithoutAConnectionFailTyped() throws Exception {
+        VehicleLink l = link(null);
+        assertEquals(ObdError.NOT_SUPPORTED, l.readCurrent(0x0C).get(WAIT, TimeUnit.SECONDS).error());
+        assertEquals(ElmStatus.LINK_LOST, l.raw("ATRV", 1_000).get(WAIT, TimeUnit.SECONDS).status());
+        assertEquals(ClearResult.Outcome.FAILED,
+                l.clearDtcs(null).get(WAIT, TimeUnit.SECONDS).outcome());
+        try {
+            l.submit("x", c -> c.state()).get(WAIT, TimeUnit.SECONDS);
+            fail("submit without a connection succeeded");
+        } catch (ExecutionException expected) {
+            assertTrue(expected.getCause() instanceof IllegalStateException);
+        }
+        try {
+            l.readCurrent(0xF101);
+            fail("custom PID accepted for the wire");
+        } catch (IllegalArgumentException expected) {
+            // spec 6.4
+        }
+    }
+
+    @Test
+    public void oneShotReadGoesToTheStore() throws Exception {
+        VehicleLink l = connected("010C", "41 0C 1A F8\r\r>");
+        ObdResult<List<DecodedValue>> r = l.readCurrent(0x0C).get(WAIT, TimeUnit.SECONDS);
+        assertTrue(r.isOk());
+        TestSupport.assertNumber("1726.00", store.latest(0x01, 0x0C, "value"));
+    }
+
+    @Test
+    public void pollingFillsTheStoreAndStopKeepsTheLinkOpen() throws Exception {
+        t.on("010C0D", "41 0C 1A F8 0D 3C\r\r>");
+        VehicleLink l = connected();
+        CountDownLatch rpm = valuesOf(0x0C, 5);
+        PollPlan plan = PollPlan.builder().add(0x0C).add(0x0D).build();
+        l.poll(plan);
+        assertTrue("no polled values", rpm.await(WAIT, TimeUnit.SECONDS));
+        assertNotNull(store.latest(0x01, 0x0D, "value"));
+        assertEquals(plan, l.pollPlan());
+
+        l.stopPolling().get(WAIT, TimeUnit.SECONDS);
+        assertEquals(LinkState.STOPPED, l.state());
+        assertFalse(t.isClosed());
+
+        l.poll(plan).get(WAIT, TimeUnit.SECONDS);
+        assertEquals(LinkState.VEHICLE_CONNECTED, l.state());
+        l.stopPolling().get(WAIT, TimeUnit.SECONDS);
+    }
+
+    @Test
+    public void oneShotRequestsRunBetweenPolls() throws Exception {
+        t.on("010C", "41 0C 1A F8\r\r>").on("ATRV", "12.6V\r\r>");
+        VehicleLink l = connected();
+        int initCommands = t.sent().size();
+        CountDownLatch before = valuesOf(0x0C, 3);
+        l.poll(PollPlan.builder().add(0x0C, 100).build());
+        assertTrue(before.await(WAIT, TimeUnit.SECONDS));
+
+        ElmReply reply = l.raw("ATRV", 1_000).get(WAIT, TimeUnit.SECONDS);
+        assertTrue(reply.isOk());
+        assertEquals("12.6V", reply.firstLine());
+        CountDownLatch after = valuesOf(0x0C, 3);
+        assertTrue("polling did not resume", after.await(WAIT, TimeUnit.SECONDS));
+        l.stopPolling().get(WAIT, TimeUnit.SECONDS);
+
+        List<String> sent = t.sent().subList(initCommands, t.sent().size());
+        int atrv = sent.indexOf("ATRV");
+        assertTrue(atrv > 0);
+        assertEquals("010C", sent.get(atrv - 1));
+        assertEquals("010C", sent.get(atrv + 1));
+    }
+
+    @Test
+    public void focusPollsOnlyThatPid() throws Exception {
+        t.on("010D", "41 0D 3C\r\r>");
+        VehicleLink l = connected();
+        int initCommands = t.sent().size();
+        CountDownLatch speed = valuesOf(0x0D, 4);
+        l.poll(PollPlan.builder().add(0x0C).add(0x0D).add(0x05).build().withFocus(0x0D));
+        assertTrue(speed.await(WAIT, TimeUnit.SECONDS));
+        l.stopPolling().get(WAIT, TimeUnit.SECONDS);
+        List<String> sent = new ArrayList<>(t.sent().subList(initCommands, t.sent().size()));
+        assertFalse(sent.isEmpty());
+        for (String s : sent) {
+            assertEquals("010D", s);
+        }
+    }
+
+    @Test
+    public void cancellingAQueuedCallMeansItNeverRuns() throws Exception {
+        VehicleLink l = connected();
+        int initCommands = t.sent().size();
+        final CountDownLatch started = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        LinkCall<String> blocker = l.submit("block", c -> {
+            started.countDown();
+            try {
+                release.await(WAIT, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return "done";
+        });
+        final CountDownLatch cancelledCallback = new CountDownLatch(1);
+        LinkCall<ElmReply> queued = l.raw("ATRV", 1_000).whenDone(new LinkCall.Callback<ElmReply>() {
+            @Override
+            public void onResult(ElmReply value) {
+            }
+
+            @Override
+            public void onCancelled() {
+                cancelledCallback.countDown();
+            }
+        });
+        assertTrue(started.await(WAIT, TimeUnit.SECONDS));
+        assertTrue(queued.cancel(false));
+        release.countDown();
+        assertEquals("done", blocker.get(WAIT, TimeUnit.SECONDS));
+        assertTrue(cancelledCallback.await(WAIT, TimeUnit.SECONDS));
+        assertTrue(queued.isCancelled());
+        assertTrue(queued.isDone());
+        try {
+            queued.get(WAIT, TimeUnit.SECONDS);
+            fail("cancelled call returned a value");
+        } catch (CancellationException expected) {
+            // ok
+        }
+        l.submit("sync", c -> null).get(WAIT, TimeUnit.SECONDS);
+        assertEquals("nothing sent after init", initCommands, t.sent().size());
+        assertFalse(queued.cancel(true));
+    }
+
+    @Test
+    public void cancellingACallInFlightInterruptsItOnly() throws Exception {
+        VehicleLink l = connected();
+        final CountDownLatch started = new CountDownLatch(1);
+        final List<String> seen = new CopyOnWriteArrayList<>();
+        LinkCall<String> inFlight = l.submit("wait", c -> {
+            started.countDown();
+            try {
+                new CountDownLatch(1).await(WAIT, TimeUnit.SECONDS);
+                seen.add("not interrupted");
+            } catch (InterruptedException e) {
+                seen.add("interrupted");
+            }
+            return "late";
+        });
+        assertTrue(started.await(WAIT, TimeUnit.SECONDS));
+        assertTrue(inFlight.cancel(true));
+        try {
+            inFlight.get(WAIT, TimeUnit.SECONDS);
+            fail("cancelled call returned a value");
+        } catch (CancellationException expected) {
+            // ok
+        }
+        Boolean interruptedLater = l.submit("next", c -> Thread.currentThread().isInterrupted())
+                .get(WAIT, TimeUnit.SECONDS);
+        assertEquals(Arrays.asList("interrupted"), seen);
+        assertFalse("interrupt leaked into the next call", interruptedLater);
+        assertTrue(inFlight.isCancelled());
+    }
+
+    @Test
+    public void callbacksReceiveTheResult() throws Exception {
+        VehicleLink l = connected("ATRV", "12.6V\r\r>");
+        final CountDownLatch release = new CountDownLatch(1);
+        l.submit("hold", c -> {
+            try {
+                release.await(WAIT, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return null;
+        });
+        final CountDownLatch done = new CountDownLatch(1);
+        final List<String> got = new CopyOnWriteArrayList<>();
+        LinkCall<ElmReply> call = l.raw("ATRV", 1_000).whenDone(value -> {
+            got.add(value.firstLine() + " on " + Thread.currentThread().getName());
+            done.countDown();
+        });
+        release.countDown();
+        assertTrue(done.await(WAIT, TimeUnit.SECONDS));
+        assertEquals(Arrays.asList("12.6V on obd-link-io"), got);
+
+        // Registered after the call is over: runs at once on the registering thread.
+        final List<String> late = new CopyOnWriteArrayList<>();
+        call.whenDone(value -> late.add(Thread.currentThread().getName()));
+        assertEquals(Arrays.asList(Thread.currentThread().getName()), late);
+    }
+
+    @Test
+    public void disconnectClosesTheTransport() throws Exception {
+        VehicleLink l = connected();
+        l.disconnect().get(WAIT, TimeUnit.SECONDS);
+        assertTrue(t.isClosed());
+        assertEquals(LinkState.DISCONNECTED, l.state());
+        assertEquals(ObdError.NOT_SUPPORTED, l.readCurrent(0x0C).get(WAIT, TimeUnit.SECONDS).error());
+    }
+
+    @Test
+    public void suspendedPidIsResumedByTheUser() throws Exception {
+        t.on("010A", "41 0A 64\r\r>"); // after the strict steps run out
+        VehicleLink l = connected("010A", "NO DATA\r\r>", "010A", "NO DATA\r\r>", "010A", "NO DATA\r\r>",
+                "010A", "41 0A 64\r\r>");
+        final CountDownLatch unavailable = new CountDownLatch(1);
+        store.observe(0x01, 0x0A, new ValueStore.Observer() {
+            @Override
+            public void onUnavailable(int service, int pid) {
+                unavailable.countDown();
+            }
+        });
+        l.poll(PollPlan.builder().add(0x0A, 50).build());
+        assertTrue(unavailable.await(WAIT, TimeUnit.SECONDS));
+        // Nothing is left to poll: the link idles until the user re-enables the PID.
+        l.submit("sync", c -> null).get(WAIT, TimeUnit.SECONDS);
+        assertEquals(1, t.remainingExpectations());
+
+        CountDownLatch value = valuesOf(0x0A, 1);
+        l.resume(0x0A);
+        assertTrue(value.await(WAIT, TimeUnit.SECONDS));
+        assertFalse(store.isUnavailable(0x01, 0x0A));
+        l.stopPolling().get(WAIT, TimeUnit.SECONDS);
+    }
+
+    @Test
+    public void reconnectingUsesTheSupportedPidCache() throws Exception {
+        SupportedPidCache cache = new SupportedPidCache(SupportedPidCache.memoryStorage(), new VirtualClock());
+        VehicleLink l = link(cache);
+        expectAdapterInit(t)
+                .expect("0100", "SEARCHING...\r41 00 BE 3E B8 11\r\r>")
+                .expect("ATDPN", "A6\r\r>")
+                .expect("0120", "41 20 80 01 A0 01\r\r>")
+                .expect("0140", "41 40 00 00 00 00\r\r>");
+        assertTrue(l.connect(t, noVin(), "tcp:192.168.0.10:35000").get(WAIT, TimeUnit.SECONDS).vehicleConnected());
+        int[] first = l.supportedPids().all();
+
+        ScriptedTransport t2 = new ScriptedTransport(clock);
+        expectAdapterInit(t2)
+                .expect("0100", "41 00 BE 3E B8 11\r\r>")
+                .expect("ATDPN", "A6\r\r>");
+        assertTrue(l.connect(t2, noVin(), "tcp:192.168.0.10:35000").get(WAIT, TimeUnit.SECONDS).vehicleConnected());
+        assertTrue("the first connection is closed", t.isClosed());
+        assertEquals(0, t2.remainingExpectations());
+        assertArrayEquals(first, l.supportedPids().all());
+    }
+
+    @Test
+    public void shutdownEndsTheLink() throws Exception {
+        VehicleLink l = connected();
+        l.shutdown().get(WAIT, TimeUnit.SECONDS);
+        link = null;
+        assertTrue(t.isClosed());
+        try {
+            l.raw("ATRV", 1_000);
+            fail("call accepted after shutdown");
+        } catch (IllegalStateException expected) {
+            // ok
+        }
+    }
+}

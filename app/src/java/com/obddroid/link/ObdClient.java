@@ -88,6 +88,8 @@ public final class ObdClient {
     private FreezeFrame lastFreezeFrame;
     private List<VehicleInfo> vin;
     private int selectedEcu = EcuMessage.UNKNOWN_ECU;
+    private SupportedPidCache pidCache;
+    private String cacheAdapterId;
 
     public ObdClient(Transport transport, Clock clock, LinkOptions options, PidTable table, LinkLogger log) {
         this.transport = transport;
@@ -182,6 +184,18 @@ public final class ObdClient {
     /** The VIN answers cached this session, or null. */
     public synchronized List<VehicleInfo> cachedVin() {
         return vin;
+    }
+
+    /**
+     * Uses a supported-PID cache (spec 5.1): {@link #connectVehicle} skips the discovery walk
+     * when the vehicle's entry is valid, and stores a complete discovery otherwise.
+     *
+     * @param adapterId names the adapter when the vehicle has no VIN (for example the Bluetooth
+     *     address or host and port); null uses the adapter's identity line
+     */
+    public synchronized void useSupportedPidCache(SupportedPidCache cache, String adapterId) {
+        this.pidCache = cache;
+        this.cacheAdapterId = adapterId;
     }
 
     // ---- initialisation --------------------------------------------------------------------
@@ -281,10 +295,32 @@ public final class ObdClient {
         }
         SupportedPids sp = new SupportedPids();
         addBitmaps(sp, first.positives, 0x00);
-        walk(0x01, -1, sp, 0x00, new ArrayList<EcuFailure>());
-        supported01 = sp;
         List<VehicleInfo> vinInfo = null;
-        if (options.readVinAtInit()) {
+        boolean vinRead = false;
+        String cacheKey = null;
+        SupportedPids cached = null;
+        if (pidCache != null && protocol != null) {
+            // The VIN names the vehicle, so with a cache it is read before the walk (step 13).
+            if (options.readVinAtInit()) {
+                ObdResult<List<VehicleInfo>> v = readVehicleInfo(VehicleInfo.VIN);
+                vinInfo = v.isOk() ? v.value() : null;
+                vinRead = true;
+            }
+            cacheKey = SupportedPidCache.vehicleKey(vinText(vinInfo), cacheAdapterId != null ? cacheAdapterId : identity);
+            cached = pidCache.lookup(cacheKey, protocol, sp);
+        }
+        if (cached != null) {
+            log.debug("supported PIDs from the cache: discovery walk skipped");
+            sp = cached;
+        } else {
+            List<EcuFailure> failures = new ArrayList<>();
+            boolean complete = walk(0x01, -1, sp, 0x00, failures);
+            if (pidCache != null && complete && failures.isEmpty() && !session.isLinkLost()) {
+                pidCache.store(cacheKey, protocol, sp);
+            }
+        }
+        supported01 = sp;
+        if (!vinRead && options.readVinAtInit()) {
             ObdResult<List<VehicleInfo>> v = readVehicleInfo(VehicleInfo.VIN);
             vinInfo = v.isOk() ? v.value() : null;
         }
@@ -490,7 +526,8 @@ public final class ObdClient {
         return ObdResult.ok(sp, failures);
     }
 
-    private void walk(int service, int frame, SupportedPids sp, int fromBase, List<EcuFailure> failures) {
+    /** Walks the ranges after {@code fromBase}; true if every announced range was read. */
+    private boolean walk(int service, int frame, SupportedPids sp, int fromBase, List<EcuFailure> failures) {
         int base = fromBase;
         while (base < 0xE0 && sp.isSupported(base + 0x20)) {
             base += 0x20;
@@ -498,9 +535,10 @@ public final class ObdClient {
             Classified c = classify(r, service);
             failures.addAll(c.failures);
             if (c.error != null || !addBitmaps(sp, c.positives, base)) {
-                break;
+                return false;
             }
         }
+        return true;
     }
 
     private static String rangeRequest(int service, int base, int frame) {
@@ -990,6 +1028,17 @@ public final class ObdClient {
         for (LinkListener l : listeners) {
             l.onInitStep(step, command, outcome);
         }
+    }
+
+    private static String vinText(List<VehicleInfo> infos) {
+        if (infos != null) {
+            for (VehicleInfo i : infos) {
+                if (i.text() != null && !i.text().trim().isEmpty()) {
+                    return i.text();
+                }
+            }
+        }
+        return null;
     }
 
     private static String banner(ElmReply reply) {

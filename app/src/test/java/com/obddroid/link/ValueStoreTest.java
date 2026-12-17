@@ -1,0 +1,211 @@
+package com.obddroid.link;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+
+import com.obddroid.link.decode.DecodedValue;
+import com.obddroid.link.decode.PidDecoder;
+import com.obddroid.link.elm.EcuMessage;
+import com.obddroid.link.value.ValueDefinition;
+import com.obddroid.link.value.ValueKey;
+import com.obddroid.link.value.ValueStore;
+
+import org.junit.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** The value store (spec 2.2, C18, C19). */
+public class ValueStoreTest {
+
+    private final VirtualClock clock = new VirtualClock(1_000);
+    private final ValueStore store = new ValueStore(TestSupport.table(), clock);
+    private final PidDecoder decoder = new PidDecoder(TestSupport.table());
+
+    private List<DecodedValue> decode(int ecu, String hex) {
+        int[] payload = TestSupport.msg(hex).payload();
+        return decoder.decodeService01(EcuMessage.of(ecu, payload)).values();
+    }
+
+    /** Records every event as text. */
+    private static final class Log implements ValueStore.Observer {
+        final List<String> events = new ArrayList<>();
+
+        @Override
+        public void onValue(ValueKey key, DecodedValue value, long atMillis) {
+            events.add("value " + key + " @" + atMillis);
+        }
+
+        @Override
+        public void onUnavailable(int service, int pid) {
+            events.add("unavailable " + service + "/" + pid);
+        }
+
+        @Override
+        public void onCleared(int service) {
+            events.add("cleared " + service);
+        }
+    }
+
+    @Test
+    public void valuesAreKeyedByServicePidFieldAndEcu() {
+        store.putAll(decode(0x7E8, "41 0C 1A F8"));
+        clock.advance(5);
+        store.putAll(decode(0x7E9, "41 0C 0F A0"));
+
+        DecodedValue e8 = store.get(new ValueKey(0x01, 0x0C, "value", 0x7E8));
+        DecodedValue e9 = store.get(new ValueKey(0x01, 0x0C, "value", 0x7E9));
+        TestSupport.assertNumber("1726.00", e8);
+        TestSupport.assertNumber("1000.00", e9);
+        assertSame(e9, store.latest(0x01, 0x0C, "value"));
+        assertEquals(2, store.values(0x01, 0x0C).size());
+        assertEquals(1_000, store.timestamp(new ValueKey(0x01, 0x0C, "value", 0x7E8)));
+        assertEquals(-1, store.timestamp(ValueKey.of(0x01, 0x0D, "value")));
+        assertNull(store.latest(0x01, 0x0D, "value"));
+    }
+
+    @Test
+    public void observersSeeOnlyWhatTheyAskFor() {
+        Log rpm = new Log();
+        Log all = new Log();
+        Log service2 = new Log();
+        store.observe(0x01, 0x0C, rpm);
+        ValueStore.Subscription s = store.observeAll(all);
+        store.observe(0x02, ValueStore.ANY, service2);
+
+        store.putAll(decode(EcuMessage.UNKNOWN_ECU, "41 0C 1A F8 0D 3C"));
+        assertEquals(1, rpm.events.size());
+        assertEquals(2, all.events.size());
+        assertTrue(service2.events.isEmpty());
+
+        s.cancel();
+        store.putAll(decode(EcuMessage.UNKNOWN_ECU, "41 0D 3C"));
+        assertEquals(2, all.events.size());
+    }
+
+    @Test
+    public void clearRemovesOneServiceOrAll() {
+        Log log = new Log();
+        store.observeAll(log);
+        store.putAll(decode(EcuMessage.UNKNOWN_ECU, "41 0C 1A F8"));
+        store.register(custom(0xF101));
+        store.publish(0x01, 0xF101, "value", 1.5, null);
+        store.clear(0x02);
+        assertEquals(2, store.values(ValueStore.ANY, ValueStore.ANY).size());
+        store.clear(0x01);
+        assertTrue(store.values(ValueStore.ANY, ValueStore.ANY).isEmpty());
+        assertTrue(log.events.contains("cleared 1"));
+        assertNotNull("definitions stay", store.definition(0x01, 0xF101, "value"));
+    }
+
+    @Test
+    public void unavailableIsReportedOnceAndClearedByAValue() {
+        Log log = new Log();
+        store.observe(0x01, 0x0A, log);
+        store.markUnavailable(0x01, 0x0A);
+        store.markUnavailable(0x01, 0x0A);
+        assertEquals(1, log.events.size());
+        assertTrue(store.isUnavailable(0x01, 0x0A));
+        store.putAll(decode(EcuMessage.UNKNOWN_ECU, "41 0A 64"));
+        assertFalse(store.isUnavailable(0x01, 0x0A));
+    }
+
+    private static ValueDefinition custom(int pid) {
+        return ValueDefinition.builder(ValueDefinition.Source.CUSTOM, 0x01, pid, "value")
+                .label("Boost").unitMetric("kPa").decimals(1).formula("A*2").range(0, 300)
+                .mnemonic("BOOST").pollPeriodMillis(500).build();
+    }
+
+    @Test
+    public void customAndSensorValuesUseTheReservedRange() {
+        assertTrue(ValueStore.isReserved(0x01, 0xF100));
+        assertTrue(ValueStore.isReserved(0x01, 0xF1FF));
+        assertFalse(ValueStore.isReserved(0x01, 0xF200));
+        assertFalse(ValueStore.isReserved(0x01, 0x0C));
+        assertFalse(ValueStore.isReserved(0x22, 0xF101));
+
+        store.register(custom(0xF101));
+        store.register(ValueDefinition.builder(ValueDefinition.Source.SENSOR, 0x01, 0xF1A0, "lat")
+                .label("Latitude").unitMetric("°").decimals(6).build());
+        try {
+            store.register(custom(0x0C));
+            fail("custom value outside the reserved range accepted");
+        } catch (IllegalArgumentException expected) {
+            // ok
+        }
+        try {
+            store.register(ValueDefinition.builder(ValueDefinition.Source.STANDARD, 0x01, 0xF102, "value").build());
+            fail("standard value inside the reserved range accepted");
+        } catch (IllegalArgumentException expected) {
+            // ok
+        }
+        assertEquals(2, store.registeredDefinitions().size());
+
+        Log log = new Log();
+        store.observe(0x01, 0xF101, log);
+        store.publish(0x01, 0xF101, "value", 142.5, null);
+        DecodedValue v = store.latest(0x01, 0xF101, "value");
+        assertEquals(142.5, v.value(), 0.0);
+        assertEquals("Boost", v.name());
+        assertEquals("kPa", v.unit());
+        assertEquals(EcuMessage.UNKNOWN_ECU, v.ecu());
+        assertEquals(1, log.events.size());
+
+        try {
+            store.publish(0x01, 0xF1FE, "value", 1, null);
+            fail("publish without a definition accepted");
+        } catch (IllegalArgumentException expected) {
+            // ok
+        }
+        store.unregister(ValueKey.of(0x01, 0xF101, "value"));
+        assertNull(store.definition(0x01, 0xF101, "value"));
+    }
+
+    @Test
+    public void standardDefinitionsComeFromThePidTable() {
+        ValueDefinition rpm = store.definition(0x01, 0x0C, "value");
+        assertNotNull(rpm);
+        assertEquals(ValueDefinition.Source.STANDARD, rpm.source());
+        assertEquals("rpm", rpm.unitMetric());
+        assertEquals(0.0, rpm.min(), 0.0);
+        assertEquals(16383.75, rpm.max(), 1e-9);
+        assertEquals("0C_VALUE", rpm.mnemonic());
+
+        ValueDefinition coolant = store.definition(0x01, 0x05, "value");
+        assertEquals(-40.0, coolant.min(), 0.0);
+        assertEquals(215.0, coolant.max(), 0.0);
+
+        assertNull(store.definition(0x01, 0x0C, "nope"));
+        assertNull(store.definition(0x09, 0x02, "value"));
+
+        // A registered standard definition overrides the table's metadata.
+        store.register(ValueDefinition.builder(ValueDefinition.Source.STANDARD, 0x01, 0x0C, "value")
+                .label("Engine speed").unitMetric("rpm").pollPeriodMillis(100).build());
+        assertEquals("Engine speed", store.definition(0x01, 0x0C, "value").label());
+    }
+
+    @Test
+    public void aThrowingObserverDoesNotStopOthers() {
+        final List<String> seen = new ArrayList<>();
+        store.observeAll(new ValueStore.Observer() {
+            @Override
+            public void onValue(ValueKey key, DecodedValue value, long atMillis) {
+                seen.add("first");
+                throw new IllegalStateException("observer bug");
+            }
+        });
+        store.observeAll(new ValueStore.Observer() {
+            @Override
+            public void onValue(ValueKey key, DecodedValue value, long atMillis) {
+                seen.add("second");
+            }
+        });
+        store.putAll(decode(EcuMessage.UNKNOWN_ECU, "41 0C 1A F8"));
+        assertEquals(2, seen.size());
+    }
+}

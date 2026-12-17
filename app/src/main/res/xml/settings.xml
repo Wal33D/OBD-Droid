@@ -206,7 +206,7 @@
         <Preference
             android:key="copilot_delete_all_conversations"
             android:title="Delete All Conversations"
-            android:summary="Permanently delete all stored CoPilot conversation threads from OpenAI"
+            android:summary="Permanently delete all CoPilot conversations, and the scan reports sent with them, from OpenAI"
             android:layout="@layout/preference_indented"
             app:dependency="copilot_enabled" />
 

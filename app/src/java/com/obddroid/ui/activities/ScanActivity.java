@@ -355,10 +355,8 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
             ReportArtifacts artifacts = ensureReportArtifacts(report);
             if (artifacts != null) {
                 setMenuItemEnabled(R.id.action_share_report, true);
-                // Upload scan JSON to CoPilot for retrieval (async); never in a build without CoPilot
-                if (CoPilotFeature.isBuilt()) {
-                    uploadScanToCoPilot(report, artifacts);
-                }
+                // Nothing is uploaded here: CoPilot sends the latest scan with the user's next message,
+                // and only when CoPilot is on and its privacy dialog was accepted (obd-jln.6)
             } else {
                 setMenuItemEnabled(R.id.action_share_report, false);
             }
@@ -626,47 +624,6 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
 
     private void showSnackbar(String message, SnackbarHelper.MessageType type) {
         SnackbarHelper.showSnackbar(this, message, type);
-    }
-
-    /**
-     * Upload scan JSON to CoPilot for retrieval in future conversations.
-     * Enables queries like "Compare this scan to my last scan" or "When was P0420 first detected?"
-     */
-    private void uploadScanToCoPilot(ScanReport report, ReportArtifacts artifacts) {
-        if (artifacts == null) {
-            return;
-        }
-
-        new Thread(() -> {
-            try {
-                if (artifacts.getJsonFile() == null) {
-                    Log.w(TAG, "No JSON file to upload for scan " + report.getScanId());
-                    return;
-                }
-
-                java.io.File jsonFile = artifacts.getJsonFile();
-                if (!jsonFile.exists()) {
-                    Log.w(TAG, "JSON file doesn't exist: " + jsonFile.getPath());
-                    return;
-                }
-
-                // Upload file to OpenAI
-                com.obddroid.features.copilot.data.AgentApiClient apiClient =
-                    new com.obddroid.features.copilot.data.AgentApiClient(getApplicationContext());
-
-                String fileId = apiClient.uploadFile(jsonFile,
-                    com.obddroid.features.copilot.data.AgentApiClient.FILE_PURPOSE_USER_DATA);
-                Log.i(TAG, "Uploaded scan to CoPilot: file_id=" + fileId + ", scan_id=" + report.getScanId());
-
-                com.obddroid.scan.ScanResultsManager.getInstance(getApplicationContext())
-                    .recordUploadedFile(report.getScanId(), fileId);
-                // CoPilot attaches it to the next message as an input_file
-
-            } catch (Exception e) {
-                Log.e(TAG, "Failed to upload scan to CoPilot", e);
-                // Don't show error to user - this is a background enhancement
-            }
-        }).start();
     }
 
     private void launchCoPilotAnalysis() {

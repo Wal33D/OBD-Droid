@@ -90,11 +90,12 @@
     <string name="appset_copilot_history">Conversations</string>
     <string name="appset_copilot_history_descr">See and continue earlier conversations.</string>
     <string name="appset_copilot_delete_all">Delete all conversations</string>
-    <string name="appset_copilot_delete_all_descr">Removes them from this phone and from OpenAI.</string>
+    <string name="appset_copilot_delete_all_descr">Removes them, and the scan reports sent with them, from this phone and from OpenAI.</string>
     <string name="appset_copilot_delete_confirm_title">Delete all conversations?</string>
-    <string name="appset_copilot_delete_confirm_message">Every CoPilot conversation is deleted. This cannot be undone.</string>
+    <string name="appset_copilot_delete_confirm_message">Every CoPilot conversation, and every scan report sent to OpenAI, is deleted. This cannot be undone.</string>
     <string name="appset_copilot_delete_confirm_yes">Delete</string>
     <string name="appset_copilot_deleted">Conversations deleted</string>
+    <string name="appset_copilot_delete_incomplete">Some conversations or scan reports could not be deleted from OpenAI. Check the connection and API key, then try again.</string>
     <string name="appset_copilot_tts">Read replies aloud</string>
     <string name="appset_copilot_tts_descr">Speak CoPilot\'s answers.</string>
     <string name="appset_copilot_voice">Voice</string>

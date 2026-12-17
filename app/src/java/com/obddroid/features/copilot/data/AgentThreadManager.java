@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.util.Log;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -12,9 +13,11 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 import com.obddroid.scan.ScanResultsManager;
 
@@ -38,6 +41,8 @@ public class AgentThreadManager {
     private static final String KEY_LEGACY_ASSISTANT_ID = "assistant_id";
     private static final String KEY_THREAD_PREFIX = "thread_";
     private static final String KEY_METADATA_PREFIX = "metadata_";
+    /** JSON array of the OpenAI file ids sent in a vehicle's conversation, deleted with it. */
+    private static final String KEY_FILES_PREFIX = "files_";
 
     private final Context appContext;
     private final SharedPreferences prefs;
@@ -111,8 +116,19 @@ public class AgentThreadManager {
     }
 
     /**
-     * Delete a conversation both locally and from the server.
+     * Record a file sent in a vehicle's conversation, so deleting the conversation deletes it too.
+     */
+    public synchronized void recordFile(String vin, String fileId) {
+        String key = KEY_FILES_PREFIX + vin;
+        prefs.edit().putString(key, addFileId(prefs.getString(key, null), fileId)).apply();
+    }
+
+    /**
+     * Delete a conversation and the scan files sent in it, both from OpenAI and locally.
      * A retired Assistants thread cannot be reached any more, so it is only removed locally.
+     *
+     * @throws Exception if the conversation or a file could not be deleted; what could not be
+     *     deleted stays recorded, so deleting again retries it
      */
     public void deleteThread(String vin) throws Exception {
         String threadId = getThreadIdForVin(vin);
@@ -129,6 +145,34 @@ public class AgentThreadManager {
 
             Log.i(TAG, "Deleted thread " + threadId + " for VIN " + VinMask.mask(vin));
         }
+        deleteFiles(vin);
+    }
+
+    private synchronized void deleteFiles(String vin) throws Exception {
+        String key = KEY_FILES_PREFIX + vin;
+        List<String> remaining = new ArrayList<>();
+        Exception failure = null;
+        for (String fileId : parseFileIds(prefs.getString(key, null))) {
+            try {
+                deleteUploadedFile(fileId);
+            } catch (Exception e) {
+                remaining.add(fileId);
+                failure = e;
+            }
+        }
+        if (remaining.isEmpty()) {
+            prefs.edit().remove(key).apply();
+        } else {
+            prefs.edit().putString(key, new JSONArray(remaining).toString()).apply();
+            throw new Exception("Could not delete " + remaining.size() + " uploaded scan file(s) for VIN "
+                + VinMask.mask(vin), failure);
+        }
+    }
+
+    private void deleteUploadedFile(String fileId) throws Exception {
+        apiClient.deleteFile(fileId);
+        ScanResultsManager.getInstance(appContext).forgetUploadedFile(fileId);
+        Log.i(TAG, "Deleted uploaded file " + fileId);
     }
 
     /**
@@ -151,23 +195,43 @@ public class AgentThreadManager {
     }
 
     /**
-     * Delete all threads (both locally and from server).
-     * Use for "Delete All My Data" privacy feature.
+     * Delete all conversations and every uploaded scan file, both from OpenAI and locally.
+     * Use for "Delete All My Data" privacy feature. Keeps going past failures.
+     *
+     * @return true if everything was deleted; false if something could not be (it stays
+     *     recorded, so deleting again retries it)
      */
-    public void deleteAllThreads() {
-        Map<String, String> mappings = getAllThreadMappings();
+    public boolean deleteAllThreads() {
+        Set<String> vins = new HashSet<>(getAllThreadMappings().keySet());
+        for (String key : prefs.getAll().keySet()) {
+            if (key.startsWith(KEY_FILES_PREFIX)) {
+                vins.add(key.substring(KEY_FILES_PREFIX.length()));
+            }
+        }
 
-        for (Map.Entry<String, String> entry : mappings.entrySet()) {
-            String vin = entry.getKey();
+        boolean allDeleted = true;
+        for (String vin : vins) {
             try {
                 deleteThread(vin);
             } catch (Exception e) {
+                allDeleted = false;
                 Log.e(TAG, "Failed to delete thread for VIN " + VinMask.mask(vin), e);
                 // Continue deleting others
             }
         }
 
-        Log.i(TAG, "Deleted all threads (" + mappings.size() + " total)");
+        // Scans uploaded by older versions were not recorded against a conversation
+        for (String fileId : ScanResultsManager.getInstance(appContext).getUploadedFileIds()) {
+            try {
+                deleteUploadedFile(fileId);
+            } catch (Exception e) {
+                allDeleted = false;
+                Log.e(TAG, "Failed to delete uploaded file " + fileId, e);
+            }
+        }
+
+        Log.i(TAG, "Deleted all threads (" + vins.size() + " total), all deleted: " + allDeleted);
+        return allDeleted;
     }
 
     /**
@@ -200,6 +264,35 @@ public class AgentThreadManager {
     }
 
     // ========== PRIVATE HELPERS ==========
+
+    /** The file ids in a stored JSON array; an empty list for null or unreadable JSON. */
+    static List<String> parseFileIds(String json) {
+        List<String> ids = new ArrayList<>();
+        if (json == null || json.isEmpty()) {
+            return ids;
+        }
+        try {
+            JSONArray array = new JSONArray(json);
+            for (int i = 0; i < array.length(); i++) {
+                String id = array.optString(i, "");
+                if (!id.isEmpty() && !ids.contains(id)) {
+                    ids.add(id);
+                }
+            }
+        } catch (JSONException e) {
+            Log.w(TAG, "Unreadable uploaded file list", e);
+        }
+        return ids;
+    }
+
+    /** The stored JSON array with fileId added, once. */
+    static String addFileId(String json, String fileId) {
+        List<String> ids = parseFileIds(json);
+        if (fileId != null && !fileId.isEmpty() && !ids.contains(fileId)) {
+            ids.add(fileId);
+        }
+        return new JSONArray(ids).toString();
+    }
 
     private void saveThreadMapping(String vin, String threadId, JSONObject metadata) {
         SharedPreferences.Editor editor = prefs.edit();

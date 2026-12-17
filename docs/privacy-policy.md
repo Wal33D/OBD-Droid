@@ -57,7 +57,7 @@ VIN with its built-in database instead).
 | VIN decoding | The VIN | U.S. NHTSA vPIC service (vpic.nhtsa.dot.gov) |
 | Recall lookup | The VIN or the make, model and year | U.S. NHTSA recalls service (api.nhtsa.gov) |
 | Vehicle history report, and the Open Recalls tab of the Recalls screen (only in app builds where this service is set up) | The VIN | The vehicle history service that provides AutoCheck reports [owner: confirm provider and who operates the endpoint; if Somnus Labs runs it, change the "does not send anything to Somnus Labs servers" line below] |
-| CoPilot assistant (off by default) | Your chat messages and the vehicle data CoPilot reads to answer (for example fault codes, scan results, VIN) | OpenAI, using the API key **you** enter. Conversations are kept in your OpenAI account until you delete them (Settings > CoPilot > Delete all conversations removes them from OpenAI and from the phone). OpenAI's terms and privacy policy apply to your key |
+| CoPilot assistant (off by default; nothing is sent until you turn it on and accept its privacy notice) | Your chat messages, the vehicle data CoPilot reads to answer (for example fault codes, scan results, VIN), and, with your next message after a scan, that scan's full report (VIN, fault codes, freeze frames, sensor values) as a file | OpenAI, using the API key **you** enter. Conversations and the scan reports sent in them are kept in your OpenAI account until you delete them (deleting a conversation, or Settings > CoPilot > Delete all conversations, removes them from OpenAI and from the phone). OpenAI's terms and privacy policy apply to your key |
 | CoPilot spoken replies | The text of CoPilot's replies | OpenAI text-to-speech, using your API key |
 | CoPilot voice input | Your spoken request | Your phone's speech recognition service (for example Google), through Android's standard speech API; the app receives only the recognized text |
 | Remote Telemetry (off by default) | The sensor values you select, which can include GPS position and speed if GPS telemetry is on and you select those fields | The MQTT server **you** configure, with the login you provide |
@@ -105,7 +105,8 @@ knowingly collect personal information from children.
 ## Your choices
 
 - Leave CoPilot and Remote Telemetry off, or turn them off at any time in Settings.
-- Delete all CoPilot conversations (on the phone and in your OpenAI account) in Settings.
+- Delete all CoPilot conversations, and the scan reports sent with them (on the phone and in your
+  OpenAI account), in Settings.
 - Remove your OpenAI API key or telemetry password in Settings.
 - Clear the app's storage in Android settings to remove scan history, Track Mode sessions,
   saved reports and settings. Uninstalling removes all app data from the phone.

@@ -24,7 +24,9 @@ import java.util.concurrent.Executors;
  * - One OpenAI conversation per vehicle holds the history (survives app restarts)
  * - Each user message is one response; function calls are run here and their outputs
  *   sent back in the same conversation until the model answers in text
- * - The latest uploaded scan report is attached to the next message as an input_file
+ * - The latest scan report is uploaded with the user's next message and attached as an
+ *   input_file, only when CoPilot is on and its privacy dialog was accepted (obd-jln.6); the
+ *   file is recorded against the conversation and deleted with it
  * - VIN-based conversation resumption
  */
 public class AgentCoPilotController {
@@ -150,16 +152,20 @@ public class AgentCoPilotController {
         List<AgentApiClient.Tool> tools = toolExecutor.getToolSchemas();
 
         ScanResultsManager scans = ScanResultsManager.getInstance(appContext);
-        ScanResultsManager.ScanSummary scan = pendingScanFor(scans, currentVin);
-        JSONArray input = new JSONArray().put(
-            AgentApiClient.userMessage(message, scan != null ? scan.fileId : null));
+        String vin = currentVin;
+        // No vehicle key (the session just ended): nothing to record the file against, so no scan
+        ScanResultsManager.ScanSummary scan = vin != null && CoPilotConsent.allowsScanUpload(appContext)
+            ? pendingScanFor(scans, vin)
+            : null;
+        String fileId = scan != null ? uploadScan(scans, scan, vin) : null;
+        JSONArray input = new JSONArray().put(AgentApiClient.userMessage(message, fileId));
 
         AgentApiClient.Response response =
             apiClient.createResponse(conversationId, ASSISTANT_INSTRUCTIONS, tools, input);
-        if (scan != null) {
+        if (fileId != null) {
             // The file is in the conversation now
             scans.markFileAttached(scan.scanId);
-            Log.i(TAG, "Attached scan file to conversation: " + scan.fileId);
+            Log.i(TAG, "Attached scan file to conversation: " + fileId);
         }
 
         for (int round = 0; response.isCompleted(); round++) {
@@ -201,11 +207,37 @@ public class AgentCoPilotController {
     }
 
     /**
-     * The latest uploaded scan not yet sent to a conversation, unless it is for another vehicle.
+     * Upload a scan's JSON report, or reuse an upload from an older version, and record the file
+     * against the vehicle's conversation so deleting the conversation deletes it. Null if the
+     * report cannot be uploaded; the message then goes without it.
+     */
+    private String uploadScan(ScanResultsManager scans, ScanResultsManager.ScanSummary scan, String vin) {
+        String fileId = scan.fileId;
+        if (TextUtils.isEmpty(fileId)) {
+            java.io.File json = scans.getReportJsonFile(scan.scanId);
+            if (json == null) {
+                Log.w(TAG, "No scan_report.json to upload for scan " + scan.scanId);
+                return null;
+            }
+            try {
+                fileId = apiClient.uploadFile(json, AgentApiClient.FILE_PURPOSE_USER_DATA);
+            } catch (Exception e) {
+                Log.e(TAG, "Failed to upload scan " + scan.scanId, e);
+                return null;
+            }
+            scans.recordUploadedFile(scan.scanId, fileId);
+            Log.i(TAG, "Uploaded scan " + scan.scanId + ": file_id=" + fileId);
+        }
+        threadManager.recordFile(vin, fileId);
+        return fileId;
+    }
+
+    /**
+     * The latest scan not yet sent to a conversation, unless it is for another vehicle.
      */
     private static ScanResultsManager.ScanSummary pendingScanFor(ScanResultsManager scans, String vin) {
-        ScanResultsManager.ScanSummary pending = scans.getLatestUploadedScanPendingAttachment();
-        if (pending == null || TextUtils.isEmpty(pending.fileId)) {
+        ScanResultsManager.ScanSummary pending = scans.getLatestScanPendingAttachment();
+        if (pending == null) {
             return null;
         }
         boolean otherVehicle = !TextUtils.isEmpty(pending.vin) && !TextUtils.isEmpty(vin)
@@ -234,8 +266,8 @@ public class AgentCoPilotController {
      */
     public void deleteAllConversations() {
         executor.execute(() -> {
-            threadManager.deleteAllThreads();
-            Log.i(TAG, "Deleted all conversations");
+            boolean allDeleted = threadManager.deleteAllThreads();
+            Log.i(TAG, "Deleted all conversations and uploaded files, all deleted: " + allDeleted);
         });
     }
 }

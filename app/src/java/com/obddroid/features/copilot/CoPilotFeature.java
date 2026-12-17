@@ -12,7 +12,7 @@ import com.obddroid.BuildConfig;
  * debug builds, off in release, and {@code -PCOPILOT_FEATURE=true|false} overrides both.
  * <p>
  * With it off, every way into CoPilot is hidden: the dashboard card, Ask CoPilot in the scan menu and in
- * the fault code options, the CoPilot and AI settings, and the automatic scan upload to OpenAI. The
+ * the fault code options, the CoPilot and AI settings, and the scan upload to OpenAI. The
  * user's own {@code copilot_enabled} setting only matters when the build has CoPilot.
  */
 public final class CoPilotFeature {

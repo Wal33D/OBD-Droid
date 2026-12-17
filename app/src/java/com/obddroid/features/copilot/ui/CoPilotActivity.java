@@ -44,6 +44,7 @@ import com.obddroid.features.copilot.CoPilotFeature;
 import com.obddroid.features.copilot.data.CoPilotAnswerReport;
 import com.obddroid.features.copilot.data.ChatMessage;
 import com.obddroid.features.copilot.data.CoPilotCallback;
+import com.obddroid.features.copilot.data.CoPilotConsent;
 import com.obddroid.features.copilot.data.CoPilotController;
 import com.obddroid.features.copilot.data.CoPilotTtsManager;
 import com.obddroid.features.copilot.ui.ChatMessageAdapter;
@@ -56,8 +57,6 @@ public class CoPilotActivity extends AppCompatActivity {
 
     public static final String EXTRA_INITIAL_MESSAGE = "extra_initial_message";
     private static final int REQUEST_RECORD_AUDIO_PERMISSION = 200;
-    private static final String PREFS_PRIVACY = "copilot_privacy";
-    private static final String KEY_COPILOT_PRIVACY_ACK = "copilot_first_use_ack";
 
     private LottieAnimationView aiAvatar;
     private TextView copilotStatus;
@@ -107,8 +106,6 @@ public class CoPilotActivity extends AppCompatActivity {
         boolean ttsEnabled = preferences.getBoolean("copilot_tts_enabled", true);
         ttsManager.setEnabled(ttsEnabled);
 
-        maybeShowPrivacyDialog();
-
         initializeViews();
         setupRecyclerView();
         setupListeners();
@@ -116,7 +113,11 @@ public class CoPilotActivity extends AppCompatActivity {
         updateStatus();
         showWelcomeMessage();
 
-        // Check for initial message from intent (e.g., fault code analysis)
+        // The initial message (e.g. fault code analysis) waits for consent: nothing goes to OpenAI before
+        withPrivacyConsent(this::sendInitialMessage);
+    }
+
+    private void sendInitialMessage() {
         String initialMessage = getIntent().getStringExtra(EXTRA_INITIAL_MESSAGE);
         if (initialMessage != null && !initialMessage.isEmpty()) {
             messageInput.setText(initialMessage);
@@ -124,10 +125,10 @@ public class CoPilotActivity extends AppCompatActivity {
         }
     }
 
-    private void maybeShowPrivacyDialog() {
-        boolean acknowledged = getSharedPreferences(PREFS_PRIVACY, MODE_PRIVATE)
-            .getBoolean(KEY_COPILOT_PRIVACY_ACK, false);
-        if (acknowledged) {
+    /** Runs onAccepted at once if the user has accepted the privacy dialog, else after they accept it. */
+    private void withPrivacyConsent(Runnable onAccepted) {
+        if (CoPilotConsent.isAcknowledged(this)) {
+            onAccepted.run();
             return;
         }
 
@@ -140,19 +141,20 @@ public class CoPilotActivity extends AppCompatActivity {
                 "• Provide repair recommendations\n" +
                 "• Answer automotive questions\n\n" +
                 "Privacy & Data:\n" +
-                "• Your messages and scan data (including VIN) are sent to OpenAI for analysis\n" +
-                "• Conversations are stored locally and with OpenAI for context continuity\n" +
+                "• Your messages are sent to OpenAI, and with your next message your latest scan report " +
+                "(VIN, fault codes, sensor values)\n" +
+                "• Conversations and the scan reports sent with them are kept in your OpenAI account " +
+                "for context continuity\n" +
                 "• No data is routed through OBD-Droid servers\n" +
-                "• You can delete conversations anytime via Settings → Conversation History\n" +
+                "• Deleting a conversation (Settings → Conversation History) also deletes its scan reports " +
+                "from your OpenAI account\n" +
                 "• Your OpenAI API key is required (configure in Settings)\n\n" +
                 "By using CoPilot, you acknowledge that scan data will be processed by OpenAI's API.")
             .setCancelable(false)
             .setPositiveButton("I Understand - Continue", (dialog, which) -> {
-                getSharedPreferences(PREFS_PRIVACY, MODE_PRIVATE)
-                    .edit()
-                    .putBoolean(KEY_COPILOT_PRIVACY_ACK, true)
-                    .apply();
+                CoPilotConsent.acknowledge(this);
                 dialog.dismiss();
+                onAccepted.run();
             })
             .setNegativeButton("Cancel", (dialog, which) -> {
                 dialog.dismiss();

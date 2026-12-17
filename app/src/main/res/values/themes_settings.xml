@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Theme of the settings screen (obd-7ba.15): dark, as docs/ui-spec.md 2.8 asks. -->
+<resources>
+    <style name="Theme.ObdDroid.Settings" parent="Theme.AppCompat">
+        <item name="colorPrimary">#212121</item>
+        <item name="colorPrimaryDark">#121212</item>
+        <item name="colorAccent">#4FC3F7</item>
+        <item name="android:windowBackground">#181818</item>
+        <item name="alertDialogTheme">@style/Theme.ObdDroid.Settings.Dialog</item>
+    </style>
+
+    <style name="Theme.ObdDroid.Settings.Dialog" parent="Theme.AppCompat.Dialog.Alert">
+        <item name="colorAccent">#4FC3F7</item>
+    </style>
+</resources>

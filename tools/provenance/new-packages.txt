@@ -55,3 +55,10 @@ app/src/main/res/drawable/ic_row_play.xml
 app/src/main/res/drawable/ic_row_dtc_confirmed.xml
 app/src/main/res/drawable/ic_row_dtc_pending.xml
 app/src/main/res/drawable/ic_row_dtc_permanent.xml
+
+# P6 settings screen (obd-7ba.15, R6c)
+app/src/java/com/obddroid/ui/settings/
+app/src/test/java/com/obddroid/ui/settings/
+app/src/main/res/layout/activity_app_settings.xml
+app/src/main/res/values/strings_settings.xml
+app/src/main/res/values/themes_settings.xml

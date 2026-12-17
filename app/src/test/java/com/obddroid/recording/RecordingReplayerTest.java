@@ -63,7 +63,7 @@ public class RecordingReplayerTest {
 
         assertEquals(List.of(
                 "+0 01/0C/value=812.4",
-                "+0 01/05/value=85.25",
+                "+0 01/05/value@7E8=85.25",
                 "+250 01/0C/value=1500.0",
                 "+500 01/03/system1=Closed loop",
                 "+500 01/0C/value=null"), seen);
@@ -71,6 +71,31 @@ public class RecordingReplayerTest {
         DecodedValue rpm = store.get(ValueKey.of(0x01, 0x0C, "value"));
         assertFalse("n/a sample replays as not available", rpm.isAvailable());
         assertEquals("Closed loop", store.get(RecordingTestData.FUEL_SYSTEM).text());
+    }
+
+    @Test
+    public void uiExp05_replayKeepsTheReportingEcu() {
+        new RecordingReplayer(RecordingTestData.sample(), store).replayAll();
+        DecodedValue coolant = store.get(RecordingTestData.COOLANT);
+        assertNotNull("coolant is filed under its ECU", coolant);
+        assertEquals(0x7E8, coolant.ecu());
+        assertEquals(85.25, coolant.value(), 0);
+        assertEquals("Coolant temperature", coolant.name());
+        assertEquals(null, store.get(ValueKey.of(0x01, 0x05, "value")));
+        assertEquals(EcuMessage.UNKNOWN_ECU, store.get(RecordingTestData.RPM).ecu());
+    }
+
+    @Test
+    public void recordThenReplayKeepsTheEcu() {
+        SessionRecorder recorder = new SessionRecorder(store, 0);
+        recorder.start();
+        store.put(DecodedValue.replayed(0x01, 0x05, "value", "Coolant temperature", "°C", 0, 90, null, 0x7E9));
+        Recording r = recorder.stop();
+        assertEquals(new ValueKey(0x01, 0x05, "value", 0x7E9), r.channels().get(0).key());
+
+        ValueStore other = new ValueStore(null, new VirtualClock());
+        new RecordingReplayer(r, other).replayAll();
+        assertEquals(90, other.get(new ValueKey(0x01, 0x05, "value", 0x7E9)).value(), 0);
     }
 
     @Test

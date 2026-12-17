@@ -12,9 +12,9 @@ import com.obddroid.link.value.ValueStore;
  * every sample at once. Nothing is sent to a vehicle.
  *
  * <p>Custom and sensor channels whose definition the store does not know are registered first,
- * so their labels and units show. Values go in as computed values: the store sees them without
- * the reporting ECU (the recording keeps it in the channel key). Not thread-safe; use it from one
- * thread.
+ * so their labels and units show. Values go in as replayed values that keep the reporting ECU from
+ * the channel key, so the store files them under the same key they were recorded from. Not
+ * thread-safe; use it from one thread.
  */
 public final class RecordingReplayer {
 
@@ -98,7 +98,7 @@ public final class RecordingReplayer {
     private DecodedValue toValue(Recording.Sample s) {
         Recording.Channel c = recording.channels().get(s.channel());
         ValueKey k = c.key();
-        return DecodedValue.computed(k.service(), k.pid(), k.field(), c.label(), c.unitMetric(), c.decimals(),
-                s.value(), s.text());
+        return DecodedValue.replayed(k.service(), k.pid(), k.field(), c.label(), c.unitMetric(), c.decimals(),
+                s.value(), s.text(), k.ecu());
     }
 }

@@ -56,6 +56,21 @@ public final class DecodedValue {
                 EcuMessage.UNKNOWN_ECU, -1, new int[0]);
     }
 
+    /**
+     * A value played back from a recording (docs/ui-spec.md 3.9). It came from the wire
+     * once, so it keeps the reporting ECU the recording stored with it; the frame and the raw bytes
+     * were not recorded.
+     *
+     * @param value the number in metric units, or NaN for a text-only or not-available value
+     * @param text text form, or null
+     * @param ecu the reporting ECU from the recording, or {@link EcuMessage#UNKNOWN_ECU}
+     */
+    public static DecodedValue replayed(int service, int pid, String field, String name, String unit, int decimals,
+            double value, String text, int ecu) {
+        return new DecodedValue(service, pid, field, name, unit == null ? "" : unit, decimals, value, text, null,
+                ecu, -1, new int[0]);
+    }
+
     /** 0x01 or 0x02 for wire values; the registered service for computed ones. */
     public int service() {
         return service;

@@ -42,6 +42,7 @@ import com.obddroid.services.CommService;
 import com.obddroid.ui.components.VehicleInfoFooter;
 import com.obddroid.utils.PermissionManager;
 import com.obddroid.utils.SnackbarHelper;
+import com.obddroid.utils.MapTileConfig;
 import com.obddroid.utils.MapTileHelper;
 import java.util.ArrayList;
 import java.util.List;
@@ -230,6 +231,14 @@ public class TrackModeActivity extends AppCompatActivity implements
 
         // Initialize new widgets
         mapPreview = findViewById(R.id.map_preview);
+        // Map credit, or no map at all when this build has no tile source (review P-9)
+        MapTileHelper.bindAttribution(mapPreview, findViewById(R.id.map_attribution));
+        if (!MapTileConfig.isAvailable()) {
+            View mapCard = findViewById(R.id.card_gps_map);
+            if (mapCard != null) {
+                mapCard.getLayoutParams().height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
+            }
+        }
         tvTrackPosition = findViewById(R.id.tv_track_position);
         tvTrackDistance = findViewById(R.id.tv_track_distance);
         gaugeRpm = findViewById(R.id.gauge_rpm);
@@ -283,7 +292,7 @@ public class TrackModeActivity extends AppCompatActivity implements
         if (telemetryRecorder != null) {
             Location currentLoc = telemetryRecorder.getCurrentLocation();
             if (currentLoc != null && mapPreview != null) {
-                // Load OpenStreetMap tile for current location
+                // Load the map tile for the current location (none when the build has no tile source)
                 MapTileHelper.loadMapTile(
                     currentLoc.getLatitude(),
                     currentLoc.getLongitude(),

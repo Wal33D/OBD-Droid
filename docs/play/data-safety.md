@@ -34,7 +34,7 @@ the manifest and the list drift apart.
 | Raw voice audio | Not by the app | Android's speech service (e.g. Google) receives it; the app gets only text | CoPilot voice input |
 | Selected sensor values, optionally GPS position and speed | Yes | User's own MQTT server | Remote Telemetry, off by default |
 | GPS position, speed | Only through Remote Telemetry or a file the user shares | as above | Track Mode / GPS telemetry are stored on the phone |
-| Map area shown | Yes (tile requests) | tile.openstreetmap.org | Track Mode map |
+| Map area shown | Yes (tile requests), only in builds with MAP_TILE_URL set | The tile provider in MAP_TILE_URL (never tile.openstreetmap.org) [owner: name it once chosen] | Track Mode / GPS Telemetry map preview |
 | CoPilot answer report | Yes, sent by the user | Mail or share app the user picks | Report this answer |
 | Exports, reports | Yes, sent by the user | App picked in the share sheet | Share/export |
 | Crash logs, analytics, advertising ID | Never | No SDK for any of these is in the app | n/a |

@@ -225,4 +225,30 @@ public class ValueStoreTest {
         store.putAll(decode(EcuMessage.UNKNOWN_ECU, "41 0C 1A F8"));
         assertEquals(2, seen.size());
     }
+
+    @Test
+    public void definitionsListTheTableFieldsWithoutBitmapsThenRegisteredOnes() {
+        ValueDefinition override = ValueDefinition.builder(ValueDefinition.Source.STANDARD, 0x01, 0x0C, "value")
+                .label("Engine speed").mnemonic("RPM").build();
+        store.register(override);
+        store.register(custom(0xF101));
+        store.register(ValueDefinition.builder(ValueDefinition.Source.SENSOR, 0x01, 0xF102, "value")
+                .label("GPS speed").build());
+
+        List<ValueDefinition> defs = store.definitions(0x01);
+        List<String> keys = new ArrayList<>();
+        for (ValueDefinition d : defs) {
+            keys.add(d.key().toString());
+        }
+        assertFalse(keys.contains("01/00/value"));
+        assertFalse(keys.contains("01/20/value"));
+        assertTrue(keys.indexOf("01/03/system1") < keys.indexOf("01/03/system2"));
+        assertTrue(keys.indexOf("01/05/value") < keys.indexOf("01/0C/value"));
+        assertSame(override, defs.get(keys.indexOf("01/0C/value")));
+        assertEquals(1, java.util.Collections.frequency(keys, "01/0C/value"));
+        assertEquals("01/F101/value", keys.get(keys.size() - 2));
+        assertEquals("01/F102/value", keys.get(keys.size() - 1));
+        assertTrue(store.definitions(0x09).isEmpty());
+        assertTrue(new ValueStore(null, clock).definitions(0x01).isEmpty());
+    }
 }

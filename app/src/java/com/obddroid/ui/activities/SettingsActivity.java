@@ -33,6 +33,11 @@ import com.obddroid.ecu.EcuDataItem;
 import com.obddroid.obd.ElmProt;
 import com.obddroid.obd.ObdProt;
 import com.obddroid.services.telemetry.RemoteTelemetryManager;
+import com.obddroid.services.telemetry.RemoteTelemetrySelection;
+import com.obddroid.connection.LinkService;
+import com.obddroid.link.value.ValueDefinition;
+import com.obddroid.link.value.ValueStore;
+import com.obddroid.ui.model.ValueKeys;
 import com.obddroid.BuildConfig;
 import com.obddroid.connection.ConnectionMedium;
 import com.obddroid.connection.ProtocolEngine;
@@ -44,6 +49,7 @@ import com.obddroid.utils.SnackbarHelper;
 import java.text.DateFormat;
 import java.util.Date;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.Vector;
@@ -366,27 +372,26 @@ public class SettingsActivity
 				(MultiSelectListPreference) findPreference(RemoteTelemetryManager.PREF_SELECTED_ITEMS);
 			if (sharingItems != null)
 			{
-				if (items == null || items.isEmpty())
-				{
-					items = ObdProt.dataItems.getSvcDataItems(ObdProt.OBD_SVC_DATA);
-				}
-				CharSequence[] titles = new CharSequence[items.size()];
-				CharSequence[] keys = new CharSequence[items.size()];
+				// the values the ValueStore defines, saved as ValueKeys strings (obd-t96)
+				ValueStore store = LinkService.get().values();
+				List<ValueDefinition> choices = RemoteTelemetrySelection.choices(store);
+				CharSequence[] titles = new CharSequence[choices.size()];
+				CharSequence[] keys = new CharSequence[choices.size()];
 				HashSet<String> defaults = new HashSet<>();
 				int i = 0;
-				for (EcuDataItem currItem : items)
+				for (ValueDefinition definition : choices)
 				{
-					titles[i] = currItem.label;
-					keys[i] = currItem.toString();
-					defaults.add(currItem.toString());
+					String key = ValueKeys.format(definition.key());
+					titles[i] = definition.label() != null ? definition.label() : key;
+					keys[i] = key;
+					defaults.add(key);
 					i++;
 				}
 				sharingItems.setEntries(titles);
 				sharingItems.setEntryValues(keys);
-				if (sharingItems.getValues() == null || sharingItems.getValues().isEmpty())
-				{
-					sharingItems.setValues(defaults);
-				}
+				// old-engine item keys (0C.0.0) become the keys of their PID's fields
+				Set<String> saved = RemoteTelemetrySelection.load(prefs, store);
+				sharingItems.setValues(saved.isEmpty() ? defaults : saved);
 				sharingItems.setSummaryProvider(preference -> {
 					Set<String> values = ((MultiSelectListPreference) preference).getValues();
 					if (values == null || values.isEmpty())

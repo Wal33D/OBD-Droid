@@ -20,7 +20,6 @@ import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.value.ValueDefinition;
 import com.obddroid.link.value.ValueKey;
 import com.obddroid.link.value.ValueStore;
-import com.obddroid.ui.model.ValueKeys;
 import com.obddroid.utils.SecurePreferences;
 
 import java.nio.charset.StandardCharsets;
@@ -234,12 +233,8 @@ public class RemoteTelemetryManager {
             publishPeriodSeconds = 30;
         }
 
-        Set<String> selected = preferences.getStringSet(PREF_SELECTED_ITEMS, Collections.emptySet());
-        if (selected == null) {
-            selectedMnemonics = Collections.emptySet();
-        } else {
-            selectedMnemonics = new HashSet<>(selected);
-        }
+        selectedMnemonics = new HashSet<>(
+                RemoteTelemetrySelection.load(preferences, LinkService.get().values()));
 
         return true;
     }
@@ -339,8 +334,7 @@ public class RemoteTelemetryManager {
 
     /**
      * Keeps the value's latest reading under its mnemonic: the value definition's, else the field
-     * name. A non-empty selection names the values to share, by mnemonic or by value key
-     * ({@link ValueKeys}).
+     * name, if {@link RemoteTelemetrySelection} shares it.
      */
     private void handleValueUpdate(ValueKey key, DecodedValue value) {
         if (value.supportedPids() != null || (!value.hasNumber() && value.text() == null)) {
@@ -353,8 +347,7 @@ public class RemoteTelemetryManager {
             mnemonic = key.field();
         }
 
-        if (!selectedMnemonics.isEmpty() && !selectedMnemonics.contains(mnemonic)
-                && !selectedMnemonics.contains(ValueKeys.format(ValueKey.of(key.service(), key.pid(), key.field())))) {
+        if (!RemoteTelemetrySelection.isShared(selectedMnemonics, mnemonic, key)) {
             return;
         }
 

@@ -137,6 +137,35 @@ public final class ValueStore {
     }
 
     /**
+     * Every value one service can hold, for pickers: for Services 01 and 02 the standard table's
+     * fields in PID order (supported-PID bitmaps left out; a registered override takes the
+     * place of the standard field it overrides), then the service's other registered
+     * definitions in registration order.
+     */
+    public synchronized List<ValueDefinition> definitions(int service) {
+        Map<ValueKey, ValueDefinition> out = new LinkedHashMap<>();
+        if (table != null && (service == 0x01 || service == 0x02)) {
+            for (int pid : table.pids()) {
+                if (pid < 0 || pid > 0xFF) {
+                    continue;
+                }
+                for (PidField f : table.definition(pid).fields()) {
+                    if (f.kind() != PidField.Kind.BITMAP) {
+                        ValueDefinition d = definition(service, pid, f.key());
+                        out.put(d.key(), d);
+                    }
+                }
+            }
+        }
+        for (ValueDefinition d : registered.values()) {
+            if (d.service() == service) {
+                out.putIfAbsent(d.key(), d);
+            }
+        }
+        return Collections.unmodifiableList(new ArrayList<>(out.values()));
+    }
+
+    /**
      * The definition of a value: a registered one, else the standard table's (Services 01 and
      * 02); null if unknown.
      */

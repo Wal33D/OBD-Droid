@@ -1,7 +1,9 @@
 # OBD-Droid protocol layer: behaviour specification
 
 Beads: obd-4nc (first version, as `docs/rewrite/SPEC.md`), obd-43g (moved here, adapter
-quirks section 4.7 and open questions 5–7 added). Written 2026-11-16. No code changes go
+quirks section 4.7 and open questions 5–7 added), obd-7it (points settled while building
+the protocol core, obd-5hk: 4.2 steps 2 and 5, 4.4, 4.5, 6.2 PID 01/41, question 4).
+Written 2026-11-16. No code changes go
 with this spec. It describes **what** the new protocol layer must do. It is the input for
 the rewrite phases in [`docs/rewrite/PLAN.md`](rewrite/PLAN.md): an implementation owned
 entirely by OBD-Droid.
@@ -197,10 +199,10 @@ passes without a prompt, the step fails.
 | Step | Command | Expect | Reply timeout | On failure |
 |---|---|---|---|---|
 | 1 | (none: drain input) | — | 200 ms of silence | — |
-| 2 | `ATZ` (full reset) | banner line starting `ELM327` (version text after it), then `>` | 2 s | try `ATWS`; if still nothing, fail **adapter not responding** |
+| 2 | `ATZ` (full reset) | any reply ending in `>` other than `?` counts as the adapter answering. The identity is the line starting `ELM` (version text after it) if there is one, else the first line (clones: Q-01, Q-17) | 2 s | try `ATWS`; if still nothing, fail **adapter not responding** |
 | 3 | `ATE0` | `OK` (the echo of `ATE0` itself may appear once) | 1 s | continue |
 | 4 | `ATL0` | `OK` | 1 s | continue |
-| 5 | `ATS1` or `ATS0` | `OK` or `?` | 1 s | record "spaces control unsupported" (v1.0–1.2) |
+| 5 | `ATS1` (default) or `ATS0` (option; the parser accepts both forms, 4.1) | `OK` or `?` | 1 s | record "spaces control unsupported" (v1.0–1.2) |
 | 6 | `ATH0` | `OK` | 1 s | continue |
 | 7 | `ATAT1` / `ATAT2` / `ATAT0` per setting | `OK` or `?` | 1 s | record unsupported |
 | 8 | `ATSP0`, or `ATSPh` / `ATTPh` for a preferred protocol | `OK` | 1 s | fall back to `ATSP0` |
@@ -248,11 +250,17 @@ name for display.
   - **app**: keep `ATAT0` and a fixed `ATST`. The app measures each ECU's response time
     and lowers `ATST` toward (worst observed + margin), never below 20 ms. It raises the
     timeout again after any `NO DATA` on a PID that answered before.
+    The measured reply time includes the adapter's own `ATST` wait after the last ECU
+    frame, so it is rarely below the current setting and lowering seldom happens in
+    practice. Raising after `NO DATA` works as Q-10 says. This is expected, not a defect.
   - **off**: `ATAT0`, default `ATST`.
 - **App-side timeouts.** The app-side wait for the `>` prompt is always longer than the
   adapter timeout: adapter timeout + 1 s for normal requests, 15 s during protocol search.
 - **Response pending.** A `7F xx 78` (response pending [14229]) resets the app-side wait.
-  After 5 consecutive `78` replies, give up with **timeout**.
+  After 5 consecutive `78` replies, give up with **timeout**. Precisely: the first 4
+  pending replies each extend the wait; from the 5th on the wait is no longer extended.
+  A final answer that arrives inside the current window is still accepted; if none
+  arrives, the result is **timeout**.
 
 ### 4.5 Headers and multiple ECUs
 
@@ -266,7 +274,8 @@ name for display.
      |---|---|---|
      | CAN 11-bit [15765-4] | `7E8`–`7EF` | that ID |
      | CAN 29-bit [15765-4] | `18 DA F1 xx` | `xx` |
-     | K-line / J1850 [9141, 14230] | 3 header bytes, ECU = 3rd; the last byte of the line is a checksum (sum mod 256) to verify and drop | 3rd header byte |
+     | K-line [9141, 14230] | 3 header bytes, ECU = 3rd; the last byte of the line is a checksum (sum mod 256) to verify and drop | 3rd header byte |
+     | J1850 PWM / VPW [J1850] | 3 header bytes, ECU = 3rd; the last byte of the line is a CRC (SAE J1850), dropped without verification | 3rd header byte |
 
   3. With CAN headers on, the PCI byte (length or frame type) is shown and must be
      interpreted (4.6).
@@ -405,7 +414,7 @@ are those implied by the byte widths.
 | PID | Name | Bytes | Formula | Unit |
 |---|---|---|---|---|
 | 00, 20, 40, 60, 80, A0, C0, E0 | PIDs supported (next 32) | 4 | bitmap, 5.1 | — |
-| 01 | Monitor status since DTCs cleared | 4 | A7 = MIL; A6..A0 = DTC count; B3 = 1 compression / 0 spark ignition; B0–B2 supported & B4–B6 incomplete for misfire, fuel, components; C = supported, D = incomplete for the ignition-type-specific monitors (spark: catalyst, heated catalyst, EVAP, secondary air, —, O2 sensor, O2 heater, EGR/VVT) | — |
+| 01 | Monitor status since DTCs cleared | 4 | A7 = MIL; A6..A0 = DTC count; B3 = 1 compression / 0 spark ignition; B0–B2 supported & B4–B6 incomplete for misfire, fuel, components; C = supported, D = incomplete for the ignition-type-specific monitors, bits 0–7 (spark: catalyst, heated catalyst, EVAP, secondary air, —, O2 sensor, O2 heater, EGR/VVT; compression: NMHC catalyst, NOx/SCR aftertreatment, —, boost pressure, —, exhaust gas sensor, PM filter, EGR/VVT) | — |
 | 02 | DTC that stored freeze frame (Service 02 only) | 2 | DTC (7.1); 0000 = none | — |
 | 03 | Fuel system status | 2 | A = system 1, B = system 2: 1 open loop (not ready), 2 closed loop, 4 open loop (load/decel), 8 open loop (fault), 16 closed loop (feedback fault) | enum |
 | 04 | Calculated engine load | 1 | A·100/255 | % |
@@ -798,9 +807,13 @@ Total: 109 vectors.
    third-party.
 3. **J1939 and UDS.** Should SAE J1939 (heavy duty) or UDS (Service 22, manufacturer
    PIDs) come in a later step? This spec only covers OBD-II services 01–0A.
-4. **Data table format.** What file format should the new PID definition table use?
-   It must be data, carry a J1979-DA reference per row, and be loadable by
-   `custompid/*`.
+4. **Data table format.** *Settled (obd-5hk, obd-7it).* The PID table is tab-separated
+   data, `app/src/resources/com/obddroid/link/j1979-pids.tsv`: one row per decoded field
+   (PID, data bytes, field key, kind, offset, length, sign, mul/div/add, unit, decimals,
+   not-available raw value, name). The PID column is the J1979-DA reference for the row.
+   Enumerated labels live in `j1979-enums.tsv`. Both load through `decode/PidTable`.
+   `custompid/*` does not read the file itself: it registers its own definitions with
+   `ValueStore.register` (C19), which holds the table, when it moves over (section 13).
 5. **CAN monitor mode.** The legacy layer carries a passive CAN-monitor mode with a
    Ford-specific decoder (`can/CanProt`, `can/CanProtFord`). No OBD-Droid code outside
    the derived files uses it. This spec leaves it out. Drop it, unless the owner wants it;

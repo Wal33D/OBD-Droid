@@ -135,7 +135,7 @@ final class AutoCheckReportFormat {
         if (report.getModel() != null) csv.append("Model,").append(report.getModel()).append("\n");
         if (report.getStyle() != null) csv.append("Style,").append(report.getStyle()).append("\n");
 
-        csv.append("\nAutoCheck Score\n");
+        csv.append("\nVehicle History Score\n");
         if (report.getScore() != null) {
             csv.append("Score,").append(report.getScore()).append("\n");
             if (report.getScoreRange() != null) {

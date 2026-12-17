@@ -234,7 +234,7 @@ git submodule update --init --recursive
 adb shell am start -n com.obddroid/.ui.activities.MainActivity
 ```
 
-> **Note:** The Vehicle History feature requires a **private AutoCheck backend** that you host yourself. This is not included in the open-source release. If you have access to AutoCheck data through your own dealership or subscription, you can stand up your own backend and configure the endpoint in `local.properties`. All other features (live data, fault codes, emissions, recalls via NHTSA, AI copilot) work without it.
+> **Note:** The Vehicle History feature requires a **private AutoCheck backend** that you host yourself. This is not included in the open-source release. If you have access to AutoCheck data through your own dealership or subscription, you can stand up your own server-side proxy (it keeps the provider key; the app holds none) and set `VEHICLE_HISTORY_PROXY_URL` in `~/.gradle/gradle.properties`. Without it the Vehicle History card and the Open Recalls tab are hidden. All other features (live data, fault codes, emissions, recalls via NHTSA, AI copilot) work without it.
 
 ---
 
@@ -261,7 +261,7 @@ adb shell am start -n com.obddroid/.ui.activities.MainActivity
 
 | Integration | Purpose | Notes |
 | --- | --- | --- |
-| **Vehicle Data Service** | Premium vehicle history & open recall data | **Private — not included.** Requires your own AutoCheck backend. Configure endpoint and API key in `local.properties`. |
+| **Vehicle Data Service** | Premium vehicle history & open recall data | **Private — not included.** Requires your own server-side proxy. Set `VEHICLE_HISTORY_PROXY_URL`; the app sends no provider key. |
 | **NHTSA Recall API** | Campaign listings, remedy info, VIN decodes | Back bone for “All Recalls” tab and VIN decoder. |
 | **OpenAI ChatGPT** | Conversational diagnostics | Context-aware responses with client-side redaction. |
 | **VIN Decoder** | Make/model/trim heuristics | Normalizes manufacturer naming for recall lookups. |

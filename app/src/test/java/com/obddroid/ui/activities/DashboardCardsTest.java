@@ -59,8 +59,8 @@ public class DashboardCardsTest {
     @Test
     public void copilotCardIsHiddenOnlyInBuildsWithoutCoPilot() {
         for (DashboardCards.Card card : DashboardCards.ALL) {
-            assertTrue(card.logName, DashboardCards.shown(card, true));
-            assertEquals(card.logName, card.viewId != R.id.card_copilot, DashboardCards.shown(card, false));
+            assertTrue(card.logName, DashboardCards.shown(card, true, true));
+            assertEquals(card.logName, card.viewId != R.id.card_copilot, DashboardCards.shown(card, false, true));
         }
     }
 
@@ -96,6 +96,26 @@ public class DashboardCardsTest {
         assertNull(card(R.id.card_vehicle_recalls).title);
         assertEquals(R.string.ecu_list_title, card(R.id.card_ecu_list).titleRes);
         assertEquals("VIN Decoder", card(R.id.card_vehicle_info).title);
+    }
+
+    @Test
+    public void vehicleHistoryCardIsShownOnlyWithAProxy() {
+        DashboardCards.Card history = card(R.id.card_vehicle_history);
+        assertFalse(DashboardCards.shown(history, true, false));
+        assertTrue(DashboardCards.shown(history, true, true));
+        for (DashboardCards.Card card : DashboardCards.ALL) {
+            if (card != history) {
+                assertEquals(card.logName, DashboardCards.shown(card, true, true),
+                        DashboardCards.shown(card, true, false));
+            }
+        }
+    }
+
+    @Test
+    public void noCardNamesAThirdPartyProvider() {
+        for (DashboardCards.Card card : DashboardCards.ALL) {
+            assertFalse(card.logName, card.info.toLowerCase(java.util.Locale.ROOT).contains("autocheck"));
+        }
     }
 
     @Test

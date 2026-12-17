@@ -18,24 +18,23 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-import com.obddroid.BuildConfig;
 import com.obddroid.utils.DebugLog;
 
 /**
  * Service to fetch AutoCheck vehicle history reports from the API.
  * Runs API calls on background thread and returns results on main thread.
  *
- * Requires a private AutoCheck backend (not included in this project).
- * Configure via gradle properties (set in local.properties):
- *   AUTOCHECK_API_BASE_URL=your-private-endpoint
- *   AUTOCHECK_API_KEY=your-api-key
+ * Talks to a private server-side proxy (not included in this project) that holds the history
+ * provider's credentials; the app sends no key (review P-6). The proxy URL comes from
+ * {@link VehicleHistoryConfig}; without one every call fails at once with {@link #NOT_AVAILABLE}.
  */
 public class AutoCheckService {
     private static final String TAG = "AutoCheckService";
 
-    // API Configuration – set via BuildConfig (see gradle.properties / local.properties)
-    private static final String API_BASE_URL = BuildConfig.AUTOCHECK_API_BASE_URL;
-    private static final String API_KEY = BuildConfig.AUTOCHECK_API_KEY;
+    /** Error a call reports when this build has no vehicle history proxy. */
+    public static final String NOT_AVAILABLE = "Vehicle history is not available in this version of the app.";
+
+    private static final String API_BASE_URL = VehicleHistoryConfig.proxyBaseUrl();
     private static final int TIMEOUT_MS = 60000; // 60 seconds for browser automation
 
     private final Context context;
@@ -64,6 +63,10 @@ public class AutoCheckService {
      * @param callback Callback to receive results on main thread
      */
     public void fetchReport(String vin, AutoCheckCallback callback) {
+        if (!VehicleHistoryConfig.isAvailable()) {
+            mainHandler.post(() -> callback.onError(NOT_AVAILABLE));
+            return;
+        }
         if (vin == null || vin.length() != 17) {
             mainHandler.post(() -> callback.onError("Invalid VIN. Must be 17 characters."));
             return;
@@ -80,7 +83,6 @@ public class AutoCheckService {
                 // Configure request
                 conn.setRequestMethod("POST");
                 conn.setRequestProperty("Content-Type", "application/json");
-                conn.setRequestProperty("X-API-Key", API_KEY);
                 conn.setConnectTimeout(TIMEOUT_MS);
                 conn.setReadTimeout(TIMEOUT_MS);
                 conn.setDoOutput(true);
@@ -140,6 +142,10 @@ public class AutoCheckService {
      * @param callback Callback to receive results with PDF file path on main thread
      */
     public void fetchReportWithPdf(String vin, AutoCheckPdfCallback callback) {
+        if (!VehicleHistoryConfig.isAvailable()) {
+            mainHandler.post(() -> callback.onError(NOT_AVAILABLE));
+            return;
+        }
         if (vin == null || vin.length() != 17) {
             mainHandler.post(() -> callback.onError("Invalid VIN. Must be 17 characters."));
             return;
@@ -156,7 +162,6 @@ public class AutoCheckService {
                 // Configure request
                 conn.setRequestMethod("POST");
                 conn.setRequestProperty("Content-Type", "application/json");
-                conn.setRequestProperty("X-API-Key", API_KEY);
                 conn.setConnectTimeout(TIMEOUT_MS);
                 conn.setReadTimeout(TIMEOUT_MS);
                 conn.setDoOutput(true);
@@ -252,6 +257,10 @@ public class AutoCheckService {
      * Decode VIN to get basic vehicle info (faster, doesn't count against rate limit)
      */
     public void decodeVIN(String vin, AutoCheckCallback callback) {
+        if (!VehicleHistoryConfig.isAvailable()) {
+            mainHandler.post(() -> callback.onError(NOT_AVAILABLE));
+            return;
+        }
         if (vin == null || vin.length() != 17) {
             mainHandler.post(() -> callback.onError("Invalid VIN. Must be 17 characters."));
             return;
@@ -265,7 +274,6 @@ public class AutoCheckService {
                 HttpURLConnection conn = (HttpURLConnection) url.openConnection();
                 conn.setRequestMethod("POST");
                 conn.setRequestProperty("Content-Type", "application/json");
-                conn.setRequestProperty("X-API-Key", API_KEY);
                 conn.setConnectTimeout(15000);
                 conn.setReadTimeout(15000);
                 conn.setDoOutput(true);
@@ -317,12 +325,15 @@ public class AutoCheckService {
      * Check API health status
      */
     public void checkHealth(HealthCallback callback) {
+        if (!VehicleHistoryConfig.isAvailable()) {
+            mainHandler.post(() -> callback.onHealthCheck(false));
+            return;
+        }
         executor.execute(() -> {
             try {
                 URL url = new URL(API_BASE_URL + "/health");
                 HttpURLConnection conn = (HttpURLConnection) url.openConnection();
                 conn.setRequestMethod("GET");
-                conn.setRequestProperty("X-API-Key", API_KEY);
                 conn.setConnectTimeout(5000);
                 conn.setReadTimeout(5000);
 

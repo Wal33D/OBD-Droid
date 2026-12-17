@@ -35,6 +35,7 @@ import com.obddroid.utils.SnackbarHelper;
 import org.json.JSONException;
 
 import com.obddroid.features.recalls.model.AutoCheckRecallResult;
+import com.obddroid.features.vehiclehistory.data.VehicleHistoryConfig;
 import com.obddroid.features.vehiclehistory.model.AutoCheckReport;
 
 import java.io.IOException;
@@ -198,6 +199,18 @@ public class RecallActivity extends AppCompatActivity {
     }
 
     private void setupToggleGroup() {
+        if (!VehicleHistoryConfig.isAvailable()) {
+            // Open Recalls comes from the vehicle history proxy; without one there is only the NHTSA
+            // list, so no tabs at all (review P-6).
+            if (recallToggleGroup != null) {
+                recallToggleGroup.check(R.id.recalls_tab_all);
+                recallToggleGroup.setVisibility(View.GONE);
+            }
+            if (openRecallsContainer != null) {
+                openRecallsContainer.setVisibility(View.GONE);
+            }
+            return;
+        }
         if (recallToggleGroup != null) {
             recallToggleGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
                 if (!isChecked) {
@@ -214,6 +227,7 @@ public class RecallActivity extends AppCompatActivity {
     }
 
     private void setOpenTabEnabled(boolean enabled) {
+        enabled = enabled && VehicleHistoryConfig.isAvailable();
         if (tabOpenRecallsButton != null) {
             tabOpenRecallsButton.setEnabled(enabled);
             tabOpenRecallsButton.setAlpha(enabled ? 1f : 0.5f);
@@ -221,11 +235,13 @@ public class RecallActivity extends AppCompatActivity {
     }
 
     private boolean isAllTabSelected() {
-        return recallToggleGroup == null || recallToggleGroup.getCheckedButtonId() == R.id.recalls_tab_all;
+        return recallToggleGroup == null || !VehicleHistoryConfig.isAvailable()
+                || recallToggleGroup.getCheckedButtonId() == R.id.recalls_tab_all;
     }
 
     private boolean isOpenTabSelected() {
-        return recallToggleGroup != null && recallToggleGroup.getCheckedButtonId() == R.id.recalls_tab_open;
+        return recallToggleGroup != null && VehicleHistoryConfig.isAvailable()
+                && recallToggleGroup.getCheckedButtonId() == R.id.recalls_tab_open;
     }
 
     private void setupFooterOverlay() {
@@ -416,7 +432,7 @@ public class RecallActivity extends AppCompatActivity {
             }
         }
 
-        if (!showAllTab && openRecallsContainer != null) {
+        if (!showAllTab && openRecallsContainer != null && VehicleHistoryConfig.isAvailable()) {
             openRecallsContainer.setVisibility(View.VISIBLE);
         }
 
@@ -899,6 +915,10 @@ public class RecallActivity extends AppCompatActivity {
     }
 
     private void showOpenRecallsTab() {
+        if (!VehicleHistoryConfig.isAvailable()) {
+            showAllRecallsTab();
+            return;
+        }
         if (openRecallsContainer != null) {
             openRecallsContainer.setVisibility(View.VISIBLE);
         }

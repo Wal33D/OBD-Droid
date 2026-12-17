@@ -70,7 +70,7 @@ final class DashboardCards {
                     "Check monitor readiness status and IUMPR performance data. Verify if your vehicle is ready for emissions testing.",
                     EmissionsActivity.class),
             new Card(R.id.card_vehicle_history, "Vehicle History", "Vehicle History", 0,
-                    "Get comprehensive vehicle history reports powered by AutoCheck. Check for accidents, ownership history, title status, recalls, and more.",
+                    "Look up a vehicle history report for the connected vehicle's VIN: reported accidents, owners, title status and open recalls.",
                     AutoCheckActivity.class),
             new Card(R.id.card_vehicle_recalls, "Safety Recalls", null, R.string.safety_recalls,
                     "Look up open safety recalls using the official NHTSA database.",
@@ -96,9 +96,20 @@ final class DashboardCards {
         // table only
     }
 
-    /** The CoPilot card is shown only in builds that contain CoPilot (obd-jln.7); every other card always. */
-    static boolean shown(Card card, boolean copilotBuilt) {
-        return copilotBuilt || card.viewId != R.id.card_copilot;
+    /**
+     * Whether a card is offered in this build. The CoPilot card needs a build that contains CoPilot
+     * (obd-jln.7); the Vehicle History card needs a configured proxy
+     * ({@link com.obddroid.features.vehiclehistory.data.VehicleHistoryConfig}, review P-6). Every other
+     * card is always shown.
+     */
+    static boolean shown(Card card, boolean copilotBuilt, boolean vehicleHistoryAvailable) {
+        if (card.viewId == R.id.card_copilot) {
+            return copilotBuilt;
+        }
+        if (card.viewId == R.id.card_vehicle_history) {
+            return vehicleHistoryAvailable;
+        }
+        return true;
     }
 
     /**

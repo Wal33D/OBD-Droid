@@ -14,9 +14,12 @@ android {
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
-        // AutoCheck API – override in local.properties (gitignored)
-        buildConfigField "String", "AUTOCHECK_API_BASE_URL", "\"${project.findProperty('AUTOCHECK_API_BASE_URL') ?: ''}\""
-        buildConfigField "String", "AUTOCHECK_API_KEY", "\"${project.findProperty('AUTOCHECK_API_KEY') ?: ''}\""
+        // Vehicle History: the https base URL of a server-side proxy that holds the history provider's
+        // credentials (review P-6). Empty, the default: every Vehicle History entry point is hidden
+        // (VehicleHistoryConfig). Set it with -PVEHICLE_HISTORY_PROXY_URL=... or in ~/.gradle/gradle.properties,
+        // only once the provider is licensed. No provider key is ever compiled into the app: anything in
+        // BuildConfig can be read out of the APK.
+        buildConfigField "String", "VEHICLE_HISTORY_PROXY_URL", "\"${project.findProperty('VEHICLE_HISTORY_PROXY_URL') ?: ''}\""
 
         // Where "Report this answer" in CoPilot sends reports (Play AI-generated content policy).
         // Empty: the report opens in the share sheet instead. Set the support address in

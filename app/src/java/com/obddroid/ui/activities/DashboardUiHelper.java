@@ -3,9 +3,12 @@ package com.obddroid.ui.activities;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.view.animation.DecelerateInterpolator;
 
 import com.obddroid.features.copilot.CoPilotFeature;
+import com.obddroid.features.vehiclehistory.data.VehicleHistoryConfig;
 import com.obddroid.obd.ElmProt;
 import com.obddroid.obd.ObdProt;
 import com.obddroid.utils.SnackbarHelper;
@@ -23,15 +26,21 @@ final class DashboardUiHelper {
     }
 
     static void setupDashboardCards(MainActivity activity) {
+        boolean vehicleHistoryAvailable = VehicleHistoryConfig.isAvailable();
         for (DashboardCards.Card card : DashboardCards.ALL) {
             View view = activity.findViewById(card.viewId);
             if (view == null) {
                 log.warning(card.logName + " card NOT found!");
                 continue;
             }
-            if (!DashboardCards.shown(card, CoPilotFeature.isBuilt())) {
-                // GridLayout leaves no gap for a GONE child.
-                view.setVisibility(View.GONE);
+            if (!DashboardCards.shown(card, CoPilotFeature.isBuilt(), vehicleHistoryAvailable)) {
+                // Remove rather than only hide, so the card cannot hold a GridLayout cell.
+                ViewParent parent = view.getParent();
+                if (parent instanceof ViewGroup) {
+                    ((ViewGroup) parent).removeView(view);
+                } else {
+                    view.setVisibility(View.GONE);
+                }
                 continue;
             }
             addCardPressAnimation(view);

@@ -7,6 +7,7 @@ import android.util.Log;
 import com.obddroid.features.recalls.model.RecallSearchResult;
 import com.obddroid.features.recalls.model.AutoCheckRecallResult;
 import com.obddroid.features.vehiclehistory.data.AutoCheckService;
+import com.obddroid.features.vehiclehistory.data.VehicleHistoryConfig;
 import com.obddroid.features.vehiclehistory.model.AutoCheckReport;
 
 import java.util.List;
@@ -121,11 +122,17 @@ public class RecallService {
     }
 
     /**
-     * Fetch open recalls from the AutoCheck API for a VIN.
-     * This supplements the NHTSA recall data with vehicle-specific campaigns.
+     * Fetch open recalls from the vehicle history proxy for a VIN.
+     * This supplements the NHTSA recall data with vehicle-specific campaigns. Builds without a proxy
+     * ({@link VehicleHistoryConfig}) do not offer it; a call there fails at once (review P-6).
      */
     public void fetchOpenRecalls(String vin, OpenRecallCallback callback) {
         if (callback == null) {
+            return;
+        }
+
+        if (!VehicleHistoryConfig.isAvailable()) {
+            callback.onError(AutoCheckService.NOT_AVAILABLE);
             return;
         }
 
@@ -146,7 +153,7 @@ public class RecallService {
             public void onSuccess(AutoCheckReport report) {
                 AutoCheckRecallResult result = AutoCheckRecallResult.fromReport(report);
                 if (result == null) {
-                    callback.onError("AutoCheck did not return recall data");
+                    callback.onError("The vehicle history service did not return recall data");
                 } else {
                     callback.onSuccess(result);
                 }

@@ -14,6 +14,7 @@ import androidx.cardview.widget.CardView;
 
 import com.obddroid.R;
 import com.obddroid.features.vehiclehistory.data.AutoCheckService;
+import com.obddroid.features.vehiclehistory.data.VehicleHistoryConfig;
 import com.obddroid.features.vehiclehistory.model.AutoCheckReport;
 import com.obddroid.services.VehicleManager;
 import com.obddroid.ui.components.VehicleInfoFooter;
@@ -52,6 +53,12 @@ public class AutoCheckActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (!VehicleHistoryConfig.isAvailable()) {
+            // No entry point offers this screen in a build without a proxy (review P-6); if something
+            // still starts it, close instead of showing a feature that cannot work.
+            finish();
+            return;
+        }
         setContentView(R.layout.activity_autocheck);
 
         // Set navigation bar color to match footer
@@ -157,11 +164,8 @@ public class AutoCheckActivity extends AppCompatActivity {
     private void checkApiHealth() {
         autoCheckService.checkHealth(healthy -> {
             if (!healthy) {
-                showError("Warning: AutoCheck API server is not reachable.\n\n" +
-                        "Please ensure:\n" +
-                        "1. Your laptop is running the API server\n" +
-                        "2. Both devices are on the same WiFi\n" +
-                        "3. Update the IP address if needed");
+                showError("The vehicle history service is not reachable right now. "
+                        + "Check your internet connection and try again later.");
             }
         });
     }

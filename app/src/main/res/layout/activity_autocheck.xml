@@ -64,7 +64,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Get a comprehensive vehicle history report powered by AutoCheck. View ownership history, accident records, title status, and more."
+                            android:text="Look up a vehicle history report for this VIN: reported accidents, owners, title status and more."
                             android:textSize="15sp"
                             android:textColor="#B0BEC5"
                             android:gravity="center"

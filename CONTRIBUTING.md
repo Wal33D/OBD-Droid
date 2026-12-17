@@ -30,12 +30,13 @@ works.
 
 ### Optional: vehicle-history backend
 
-The Vehicle History feature needs a private backend that you host yourself. If you have one, put your endpoint
-and key in `local.properties` (never commit that file):
+The Vehicle History feature needs a private server-side proxy that you host yourself, in front of a history
+provider you are licensed to use. The proxy keeps the provider's key; the app sends none. Without the setting
+below the feature is hidden: no dashboard card, no CoPilot `vehicle_history` screen, no Open Recalls tab.
+Put the proxy's https URL in `~/.gradle/gradle.properties` (never in the repository) or pass it with `-P`:
 
 ```properties
-AUTOCHECK_API_BASE_URL=https://your-private-endpoint
-AUTOCHECK_API_KEY=your-api-key
+VEHICLE_HISTORY_PROXY_URL=https://your-private-proxy
 ```
 
 ## Making changes

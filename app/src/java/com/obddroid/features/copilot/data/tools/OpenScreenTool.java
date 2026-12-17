@@ -6,6 +6,7 @@ import android.content.Intent;
 import com.obddroid.features.copilot.ui.CoPilotActivity;
 import com.obddroid.features.emissions.ui.EmissionsActivity;
 import com.obddroid.features.fueleconomy.ui.FuelEconomyActivity;
+import com.obddroid.features.vehiclehistory.data.VehicleHistoryConfig;
 import com.obddroid.features.vehiclehistory.ui.AutoCheckActivity;
 import com.obddroid.ui.activities.FaultCodesActivity;
 import com.obddroid.ui.activities.LiveDataActivity;
@@ -16,6 +17,9 @@ import org.json.JSONObject;
 /**
  * Tool handler for open_screen.
  * Navigates to a specific screen in the OBD-Droid app.
+ * <p>
+ * vehicle_history is offered only in builds with a vehicle history proxy
+ * ({@link VehicleHistoryConfig}); elsewhere the model is told it is unknown (review P-6).
  */
 public class OpenScreenTool implements AgentTool {
 
@@ -27,10 +31,13 @@ public class OpenScreenTool implements AgentTool {
     @Override
     public String execute(Context context, JSONObject parameters) throws Exception {
         String screen = parameters.optString("screen", "");
+        boolean historyAvailable = VehicleHistoryConfig.isAvailable();
 
         if (screen.isEmpty()) {
-            throw new Exception("Screen parameter is required. " +
-                "Available: emissions, fault_codes, fuel_economy, live_data, settings, vehicle_history, copilot");
+            throw new Exception("Screen parameter is required. Available: " + availableScreens(historyAvailable));
+        }
+        if (!isScreenOffered(screen, historyAvailable)) {
+            throw new Exception("Unknown screen: " + screen + ". Available: " + availableScreens(historyAvailable));
         }
 
         Intent intent;
@@ -66,14 +73,25 @@ public class OpenScreenTool implements AgentTool {
                 screenName = "CoPilot";
                 break;
             default:
-                throw new Exception("Unknown screen: " + screen + ". " +
-                    "Available: emissions, fault_codes, fuel_economy, live_data, settings, vehicle_history, copilot");
+                throw new Exception("Unknown screen: " + screen + ". Available: " + availableScreens(historyAvailable));
         }
 
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         context.startActivity(intent);
 
         return "Navigated to " + screenName + " screen.";
+    }
+
+    /** The screen names the model may ask for, comma separated. */
+    static String availableScreens(boolean historyAvailable) {
+        return historyAvailable
+                ? "emissions, fault_codes, fuel_economy, live_data, settings, vehicle_history, copilot"
+                : "emissions, fault_codes, fuel_economy, live_data, settings, copilot";
+    }
+
+    /** False for vehicle_history in a build without a proxy; the switch below decides the rest. */
+    static boolean isScreenOffered(String screen, boolean historyAvailable) {
+        return historyAvailable || !"vehicle_history".equalsIgnoreCase(screen);
     }
 
     @Override

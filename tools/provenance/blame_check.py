@@ -11,7 +11,8 @@ git traces it to:
 Lines that carry no expression are not counted, because ``-C -C`` attributes such a
 line to whichever older file first held it: blank lines, ``package`` and ``import``
 lines, brace-only lines, bare ``return``/``break``/``continue``, lines under 14
-characters, and lines on boilerplate-allowlist.txt. These are the lines the overlap
+characters, lines on boilerplate-allowlist.txt, and one-line idioms such as
+``this.x = x;`` or a catch clause (provenance_common.IDIOMS). These are the lines the overlap
 gate drops (provenance_common.normalise_line), except that a comment is still counted:
 blame traces a copied comment as surely as copied code. ``--all-lines`` counts every
 line.
@@ -91,7 +92,7 @@ def blame_file(repo: str, rev: str, path: str) -> List[Dict[str, object]]:
 def counts(text: str, allow: Set[str]) -> bool:
     """True if a blamed line carries expression the gate must check."""
     norm = pc.normalise_line(text)
-    return norm is not None and norm not in allow
+    return norm is not None and not pc.is_boilerplate(norm, allow)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -102,7 +103,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--forbidden-commit", action="append", help="commit (prefix) whose lines fail (repeatable; default f104466 and e094e2a)")
     ap.add_argument("--roots", help="file listing the new-package roots (default tools/provenance/new-packages.txt at --rev)")
     ap.add_argument("--allowlist", default=pc.ALLOWLIST_FILE, help="boilerplate allowlist file")
-    ap.add_argument("--all-lines", action="store_true", help="also count blank, import, package, brace-only, short and allowlisted lines")
+    ap.add_argument("--all-lines", action="store_true", help="also count blank, import, package, brace-only, short, allowlisted and idiom lines")
     args = ap.parse_args(argv)
 
     try:
@@ -148,7 +149,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     print(
         "blame: %d file(s) in the new packages; %d derived path entries, %d earlier names; "
-        "%d blank, import or boilerplate line(s) not counted"
+        "%d blank, import, boilerplate or idiom line(s) not counted"
         % (len(files), len(entries), len(former), skipped)
     )
     for path in sorted(bad):

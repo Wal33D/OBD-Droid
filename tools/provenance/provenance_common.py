@@ -267,21 +267,88 @@ def normalise_line(line: str) -> Optional[str]:
     return line
 
 
-def normalise_text(text: str, path: str) -> List[str]:
-    """Return the normalised lines of a file, in order, duplicates kept."""
+def normalise_numbered(text: str, path: str) -> List[Tuple[int, str]]:
+    """Return (line number, normalised line) for the lines of a file that survive.
+
+    Line numbers count from 1 and follow git's (lines end at ``\n``), so they can be
+    matched with the hunks of ``git diff``. Comment stripping keeps newlines.
+    """
     ext = extension(path)
     if ext in C_STYLE:
         text = strip_c_comments(text)
     elif ext == ".xml":
         text = _XML_COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), text)
     lines = []
-    for raw in text.splitlines():
+    for lineno, raw in enumerate(text.split("\n"), 1):
         if ext in HASH_COMMENT and raw.lstrip().startswith("#"):
             continue
         norm = normalise_line(raw)
         if norm is not None:
-            lines.append(norm)
+            lines.append((lineno, norm))
     return lines
+
+
+def normalise_text(text: str, path: str) -> List[str]:
+    """Return the normalised lines of a file, in order, duplicates kept."""
+    return [norm for _, norm in normalise_numbered(text, path)]
+
+
+# ------------------------------------------------------------------- idioms
+
+# One-line Java shapes that any program writes and that carry no expression of their
+# own beyond the names they repeat (obd-bd2). The gates match them on normalised lines
+# (comments gone, whitespace collapsed), so a line on its own is never evidence of
+# copying. A copied block still fails on the lines around them.
+_ID = r"[A-Za-z_$][\w$]*"
+_QUAL = r"[A-Za-z_$][\w$.]*"
+_TYPE = _QUAL + r"(?:<[\w$.,<>?\[\] ]*>)?(?:\[\])*"
+_MODS = r"(?:(?:public|protected|private|static|final|transient|volatile|abstract|synchronized) )*"
+_ACCESSOR = _ID + r"(?:\(\))?(?:\." + _ID + r"(?:\(\))?)*"
+_LITERAL = r"(?:\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'|-?\.?\d[\w.]*|true|false|null)"
+_ARG = "(?:%s|%s)" % (_LITERAL, _ACCESSOR)
+
+IDIOMS = [
+    # this.value = value;
+    ("field assignment", re.compile(r"^this\.(" + _ID + r") = \1;$")),
+    # } catch (IllegalArgumentException expected) {   catch (IOException | X e) {
+    ("catch clause", re.compile(
+        r"^(?:\} ?)?catch \((?:final )?" + _QUAL + r"(?: ?\| ?" + _QUAL + r")* " + _ID + r"\) ?\{$")),
+    # return service;   return this.service;
+    ("plain return", re.compile(r"^return (?:this\.)?" + _ID + r";$")),
+    # private final ValueStore store;
+    ("field declaration", re.compile(r"^" + _MODS + _TYPE + " " + _ID + r";$")),
+    # if (format == null) {   switch (pid) {
+    ("null check", re.compile(r"^(?:\} ?else )?if \((?:this\.)?" + _ID + r" [!=]= null\) ?\{$")),
+    ("switch", re.compile(r"^switch \((?:this\.)?" + _ID + r"\) ?\{$")),
+    # if (!closed) {
+    ("flag check", re.compile(r"^(?:\} ?else )?if \(!(?:this\.)?" + _ID + r"\) ?\{$")),
+    # closed = true;   this.count = 0;
+    ("literal assignment", re.compile(r"^(?:this\.)?" + _ID + " = " + _LITERAL + ";$")),
+    # transport.close();
+    ("argument-free call", re.compile(r"^(?:this\.)?" + _ID + r"\." + _ID + r"\(\);$")),
+    # public int getItemCount() {   public void run() throws IOException {
+    ("no-argument signature", re.compile(
+        r"^" + _MODS + r"(?:<[^>]*> )?" + _TYPE + " " + _ID
+        + r"\(\)(?: throws " + _QUAL + r"(?:, ?" + _QUAL + r")*)? ?\{$")),
+    # @SuppressLint("MissingPermission")   @Override
+    ("annotation", re.compile(r"^@" + _QUAL + r"(?:\((?:\"[^\"]*\"|" + _QUAL + r")?\))?$")),
+    # assertEquals("kPa", v.unit());  arguments are literals or argument-free accessors
+    ("simple assertion", re.compile(
+        r"^(?:Assert\.)?assert\w*\(" + _ARG + r"(?:, ?" + _ARG + r")*\);$")),
+]
+
+
+def idiom_of(norm: str) -> Optional[str]:
+    """Name of the one-line idiom a normalised line is, or None."""
+    for name, rx in IDIOMS:
+        if rx.match(norm):
+            return name
+    return None
+
+
+def is_boilerplate(norm: str, allow: Set[str], idioms: bool = True) -> bool:
+    """True if a normalised line is on the allowlist or (with ``idioms``) a one-line idiom."""
+    return norm in allow or (idioms and idiom_of(norm) is not None)
 
 
 def decode(blob: bytes) -> Optional[str]:

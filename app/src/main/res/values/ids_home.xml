@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Ids the main screen's own code names (docs/ui-spec.md section 4) that no layout of the new
      main screen declares: the cards and the toolbar are made in code, and the service ids stay
-     for MainMenuController. -->
+     for MainMenuController. The last four are the ids the shared AutoReconnectCountdown and
+     ConnectionOverlayController look up; HomeActivity gives them to its own views at start. -->
 <resources>
     <item name="card_live_data" type="id" />
     <item name="card_test_control" type="id" />
@@ -24,4 +25,8 @@
     <item name="service_data" type="id" />
     <item name="service_testcontrol" type="id" />
     <item name="service_codes" type="id" />
+    <item name="auto_reconnect_countdown_bar" type="id" />
+    <item name="connection_loading_overlay" type="id" />
+    <item name="connection_loading_text" type="id" />
+    <item name="connection_loading_subtext" type="id" />
 </resources>

@@ -1,6 +1,9 @@
 package com.obddroid.ui.model;
 
+import android.content.Context;
 import android.content.SharedPreferences;
+
+import androidx.preference.PreferenceManager;
 
 import java.util.logging.Level;
 
@@ -20,6 +23,11 @@ public final class UiPreferences {
     public static final String KEY_AUTO_RECONNECT = "auto_reconnect_on_startup";
 
     private UiPreferences() {
+    }
+
+    /** The app's default preference store, the one the settings screen writes. */
+    public static SharedPreferences store(Context context) {
+        return PreferenceManager.getDefaultSharedPreferences(context);
     }
 
     public static boolean immersive(SharedPreferences prefs) {

@@ -27,7 +27,6 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
-import androidx.preference.PreferenceManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -73,6 +72,8 @@ public class HomeActivity extends AppCompatActivity {
 
     private final HomeSession session = HomeSession.get();
     private SharedPreferences prefs;
+    /** The app-wide link holder, taken once in onCreate. */
+    private LinkService links;
     private HomeConnector connector;
     private MainMenuController menuController;
     private ConnectionOverlayController overlay;
@@ -224,8 +225,9 @@ public class HomeActivity extends AppCompatActivity {
         }
 
         @Override
-        public void startService(int obdService, CharSequence title) {
-            if (obdService == HomeResponses.SERVICE_TEST_CONTROL) {
+        public void startService(int requested, CharSequence ignoredTitle) {
+            // Only Test Control has a view of its own here; any other service shows the grid.
+            if (requested == HomeResponses.SERVICE_TEST_CONTROL) {
                 openTestControl();
             } else {
                 testControl.leave();
@@ -251,9 +253,7 @@ public class HomeActivity extends AppCompatActivity {
 
         @Override
         public void explain(String title, String text) {
-            new AlertDialog.Builder(HomeActivity.this)
-                    .setTitle(title)
-                    .setMessage(text)
+            dialogBuilder().setTitle(title).setMessage(text)
                     .setPositiveButton(R.string.home_close, null)
                     .show();
         }
@@ -267,9 +267,11 @@ public class HomeActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        prefs = PreferenceManager.getDefaultSharedPreferences(this);
+        prefs = UiPreferences.store(this);
+        links = LinkService.get();
         applyLogLevel();
         setContentView(R.layout.activity_home);
+        lendSharedIds();
 
         connector = new HomeConnector(session, new ServiceLink(this), new PreferenceSettings(prefs));
         menuController = new MainMenuController(menuHost, session.connection);
@@ -331,7 +333,7 @@ public class HomeActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        LinkService.get().addListener(linkListener);
+        links.addListener(linkListener);
         applyImmersive();
         adoptRunningLink();
         refreshStatus();
@@ -346,7 +348,7 @@ public class HomeActivity extends AppCompatActivity {
 
     @Override
     protected void onPause() {
-        LinkService.get().removeListener(linkListener);
+        links.removeListener(linkListener);
         super.onPause();
     }
 
@@ -392,25 +394,19 @@ public class HomeActivity extends AppCompatActivity {
                 data.getStringExtra(UnifiedAdapterSelectionActivity.EXTRA_NETWORK_IP),
                 data.getIntExtra(UnifiedAdapterSelectionActivity.EXTRA_NETWORK_PORT, 0));
         log.info("picker result: " + picked);
-        switch (picked) {
-            case CONNECTING:
-                overlay.setState(ConnectionOverlayController.State.CONNECTING);
-                break;
-            case DEMO:
-                overlay.setState(ConnectionOverlayController.State.READY);
-                requestVehicleInfo();
-                break;
-            case INVALID:
-            default:
-                SnackbarHelper.showWarning(this, getString(R.string.home_picker_nothing));
-                break;
+        if (picked == HomeConnector.Picked.CONNECTING) {
+            overlay.setState(ConnectionOverlayController.State.CONNECTING);
+        } else if (picked == HomeConnector.Picked.DEMO) {
+            overlay.setState(ConnectionOverlayController.State.READY);
+            requestVehicleInfo();
+        } else {
+            SnackbarHelper.showWarning(this, getString(R.string.home_picker_nothing));
         }
         refreshStatus();
     }
 
     private void askDisconnect() {
-        new AlertDialog.Builder(this)
-                .setTitle(R.string.home_disconnect_title)
+        dialogBuilder().setTitle(R.string.home_disconnect_title)
                 .setMessage(R.string.home_disconnect_message)
                 .setPositiveButton(R.string.home_disconnect_yes, (d, w) -> {
                     if (connector.disconnect()) {
@@ -443,23 +439,18 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     private void applyReconnect(HomeConnector.Reconnect reconnect) {
-        switch (reconnect.kind) {
-            case CONNECTING:
-                overlay.setState(ConnectionOverlayController.State.CONNECTING);
-                break;
-            case COOLDOWN:
-                SnackbarHelper.showInfo(this, getResources().getQuantityString(
-                        R.plurals.home_reconnect_wait, (int) reconnect.secondsLeft,
-                        (int) reconnect.secondsLeft));
-                break;
-            case MISSING_ADDRESS:
+        HomeConnector.Reconnect.Kind kind = reconnect.kind;
+        if (kind == HomeConnector.Reconnect.Kind.CONNECTING) {
+            overlay.setState(ConnectionOverlayController.State.CONNECTING);
+        } else if (kind == HomeConnector.Reconnect.Kind.COOLDOWN) {
+            int seconds = (int) reconnect.secondsLeft;
+            SnackbarHelper.showInfo(this, getResources().getQuantityString(
+                    R.plurals.home_reconnect_wait, seconds, seconds));
+        } else {
+            if (kind == HomeConnector.Reconnect.Kind.MISSING_ADDRESS) {
                 SnackbarHelper.showWarning(this, getString(R.string.home_reconnect_no_address));
-                openPicker();
-                break;
-            case OPEN_PICKER:
-            default:
-                openPicker();
-                break;
+            }
+            openPicker();
         }
         refreshStatus();
     }
@@ -533,13 +524,37 @@ public class HomeActivity extends AppCompatActivity {
     private void handleIntent(Intent intent) {
         String action = intent != null ? intent.getAction() : null;
         if (HomeIntents.actionFor(action, connector.isLinkUp()) == HomeIntents.Action.OFFER_USB_CONNECT) {
-            new AlertDialog.Builder(this)
-                    .setTitle(R.string.home_usb_attached_title)
+            dialogBuilder().setTitle(R.string.home_usb_attached_title)
                     .setMessage(R.string.home_usb_attached_message)
                     .setPositiveButton(R.string.home_usb_attached_connect, (d, w) -> openPicker())
                     .setNegativeButton(R.string.home_disconnect_no, null)
                     .show();
         }
+    }
+
+    /**
+     * The shared countdown bar and connection overlay controllers find their views by app-wide
+     * ids. This layout names its views itself, so they take those ids here, before the
+     * controllers bind.
+     */
+    private void lendSharedIds() {
+        int[][] lent = {
+                {R.id.home_reconnect_bar, R.id.auto_reconnect_countdown_bar},
+                {R.id.home_link_overlay, R.id.connection_loading_overlay},
+                {R.id.home_link_overlay_title, R.id.connection_loading_text},
+                {R.id.home_link_overlay_detail, R.id.connection_loading_subtext},
+        };
+        for (int[] pair : lent) {
+            View own = findViewById(pair[0]);
+            if (own != null) {
+                own.setId(pair[1]);
+            }
+        }
+    }
+
+    /** Every dialog of this screen starts here, so they share one look. */
+    private AlertDialog.Builder dialogBuilder() {
+        return new AlertDialog.Builder(HomeActivity.this);
     }
 
     // ---- views -------------------------------------------------------------------------------

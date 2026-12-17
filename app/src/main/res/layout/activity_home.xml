@@ -12,7 +12,7 @@
         android:orientation="vertical">
 
         <include
-            android:id="@+id/auto_reconnect_countdown_bar"
+            android:id="@+id/home_reconnect_bar"
             layout="@layout/auto_reconnect_countdown_bar" />
 
         <FrameLayout
@@ -57,7 +57,7 @@
                 android:visibility="gone" />
 
             <LinearLayout
-                android:id="@+id/connection_loading_overlay"
+                android:id="@+id/home_link_overlay"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:background="@color/background_overlay"
@@ -75,7 +75,7 @@
                     android:src="@drawable/ic_obd_adapter" />
 
                 <TextView
-                    android:id="@+id/connection_loading_text"
+                    android:id="@+id/home_link_overlay_title"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="16dp"
@@ -85,7 +85,7 @@
                     android:textStyle="bold" />
 
                 <TextView
-                    android:id="@+id/connection_loading_subtext"
+                    android:id="@+id/home_link_overlay_detail"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"

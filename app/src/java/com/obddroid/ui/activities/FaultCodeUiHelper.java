@@ -20,6 +20,7 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import com.obddroid.R;
 import com.obddroid.ecu.EcuCodeItem;
+import com.obddroid.features.copilot.CoPilotFeature;
 import com.obddroid.ecu.EcuDataPv;
 import com.obddroid.obd.FreezeFrameManager;
 import com.obddroid.obd.ElmProt;
@@ -161,8 +162,12 @@ final class FaultCodeUiHelper
             });
         }
 
-        // Ask CoPilot - launches CoPilot with fault code context
-        if (askCopilotOption != null)
+        // Ask CoPilot - launches CoPilot with fault code context; hidden in builds without CoPilot
+        if (askCopilotOption != null && !CoPilotFeature.isBuilt())
+        {
+            askCopilotOption.setVisibility(View.GONE);
+        }
+        else if (askCopilotOption != null)
         {
             askCopilotOption.setOnClickListener(v ->
             {
@@ -308,8 +313,12 @@ final class FaultCodeUiHelper
             });
         }
 
-        // Ask CoPilot - launches CoPilot with fault code context
-        if (askCopilotOption != null)
+        // Ask CoPilot - launches CoPilot with fault code context; hidden in builds without CoPilot
+        if (askCopilotOption != null && !CoPilotFeature.isBuilt())
+        {
+            askCopilotOption.setVisibility(View.GONE);
+        }
+        else if (askCopilotOption != null)
         {
             askCopilotOption.setOnClickListener(v ->
             {

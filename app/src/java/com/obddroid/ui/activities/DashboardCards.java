@@ -96,6 +96,11 @@ final class DashboardCards {
         // table only
     }
 
+    /** The CoPilot card is shown only in builds that contain CoPilot (obd-jln.7); every other card always. */
+    static boolean shown(Card card, boolean copilotBuilt) {
+        return copilotBuilt || card.viewId != R.id.card_copilot;
+    }
+
     /**
      * Test Control may start once the ECU answered or was selected; the menu's service items do not
      * accept ECU_SELECTED, the card does.

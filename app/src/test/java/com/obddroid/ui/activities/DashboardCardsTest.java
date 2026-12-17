@@ -57,6 +57,14 @@ public class DashboardCardsTest {
     }
 
     @Test
+    public void copilotCardIsHiddenOnlyInBuildsWithoutCoPilot() {
+        for (DashboardCards.Card card : DashboardCards.ALL) {
+            assertTrue(card.logName, DashboardCards.shown(card, true));
+            assertEquals(card.logName, card.viewId != R.id.card_copilot, DashboardCards.shown(card, false));
+        }
+    }
+
+    @Test
     public void testControlSwitchesServiceInsteadOfOpeningAnActivity() {
         DashboardCards.Card testControl = card(R.id.card_test_control);
         assertNull(testControl.target);

@@ -184,7 +184,9 @@
 
     </PreferenceCategory>
 
+    <!-- Removed at runtime in builds without CoPilot (SettingsActivity, obd-jln.7). -->
     <PreferenceCategory
+        android:key="copilot_category"
         android:title="@string/copilot_settings_title"
         android:layout="@layout/preference_category">
 
@@ -304,7 +306,9 @@
 
     </PreferenceCategory>
 
+    <!-- OpenAI key, model and scan upload: CoPilot only, removed with it (obd-jln.7). -->
     <PreferenceCategory
+        android:key="ai_features_category"
         android:title="AI Features"
         android:layout="@layout/preference_category">
 

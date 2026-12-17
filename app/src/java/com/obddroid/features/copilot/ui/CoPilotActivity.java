@@ -40,6 +40,7 @@ import androidx.preference.PreferenceManager;
 
 import com.obddroid.BuildConfig;
 import com.obddroid.R;
+import com.obddroid.features.copilot.CoPilotFeature;
 import com.obddroid.features.copilot.data.CoPilotAnswerReport;
 import com.obddroid.features.copilot.data.ChatMessage;
 import com.obddroid.features.copilot.data.CoPilotCallback;
@@ -80,6 +81,9 @@ public class CoPilotActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (CoPilotFeature.finishIfNotBuilt(this)) {
+            return;
+        }
         setContentView(R.layout.activity_copilot);
 
         // Set navigation bar color to match footer

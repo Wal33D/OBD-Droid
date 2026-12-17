@@ -4,7 +4,7 @@ import android.content.Context;
 
 import androidx.annotation.Nullable;
 
-import com.obddroid.features.copilot.data.AgentCoPilotController;
+import com.obddroid.features.copilot.CoPilotFeature;
 import com.obddroid.services.VehicleManager;
 
 import com.obddroid.utils.VehicleData;
@@ -34,7 +34,8 @@ public final class CoPilotController {
     }
 
     public synchronized void initialize(Context context) {
-        if (appContext != null) {
+        // A build without CoPilot never starts the agent; startSession then returns at once.
+        if (appContext != null || !CoPilotFeature.isBuilt()) {
             return;
         }
         appContext = context.getApplicationContext();

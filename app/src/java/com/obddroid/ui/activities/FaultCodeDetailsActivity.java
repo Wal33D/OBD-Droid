@@ -20,6 +20,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 
 import com.obddroid.R;
+import com.obddroid.features.copilot.CoPilotFeature;
 import com.obddroid.obd.ElmProt;
 import com.obddroid.services.CommService;
 import com.obddroid.services.VehicleManager;
@@ -161,8 +162,17 @@ public class FaultCodeDetailsActivity extends AppCompatActivity {
                 R.string.fault_codes_nonda_search_channel);
         nondaVideoOption.setOnClickListener(v -> openNondaVideo());
 
-        // Ask CoPilot Option - launches CoPilot with fault code context
-        askAiOption.setOnClickListener(v -> askCoPilotAboutCode());
+        // Ask CoPilot Option - launches CoPilot with fault code context; the row and its divider are
+        // gone in builds without CoPilot (obd-jln.7)
+        if (CoPilotFeature.isBuilt()) {
+            askAiOption.setOnClickListener(v -> askCoPilotAboutCode());
+        } else {
+            askAiOption.setVisibility(View.GONE);
+            View askAiDivider = findViewById(R.id.divider_ask_ai);
+            if (askAiDivider != null) {
+                askAiDivider.setVisibility(View.GONE);
+            }
+        }
 
         // Copy Code Option
         copyCodeOption.setOnClickListener(v -> copyCodeToClipboard());

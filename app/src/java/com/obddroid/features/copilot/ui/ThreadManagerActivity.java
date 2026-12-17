@@ -18,6 +18,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton;
 import com.obddroid.R;
+import com.obddroid.features.copilot.CoPilotFeature;
 import com.obddroid.features.copilot.data.AgentApiClient;
 import com.obddroid.features.copilot.data.AgentCoPilotController;
 import com.obddroid.features.copilot.data.AgentThreadManager;
@@ -66,6 +67,9 @@ public class ThreadManagerActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (CoPilotFeature.finishIfNotBuilt(this)) {
+            return;
+        }
         setContentView(R.layout.activity_thread_manager);
 
         threadManager = new AgentThreadManager(this);

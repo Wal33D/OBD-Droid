@@ -10,6 +10,12 @@ the user configured the destination (their OpenAI key, their MQTT server). Over-
 penalised; under-declaring is. Data that stays on the phone is not "collected" in Play's sense and
 is not declared.
 
+**1.0 is built without CoPilot** (obd-jln.7): CoPilot runs on the OpenAI Assistants API, which OpenAI
+is retiring, so `COPILOT_FEATURE` is off in release builds (`app/build.gradle`). Such a build hides every
+way into CoPilot, sends nothing to OpenAI, and drops RECORD_AUDIO from the merged manifest
+(`app/src/copilot-off/AndroidManifest.xml`). For a 1.0 upload, leave out the OpenAI rows, the CoPilot chat
+data type, the RECORD_AUDIO declaration and Section 4; the answers below describe a build with CoPilot.
+
 When a feature that sends data off the phone, or a permission, is added or changed: update this
 file, the privacy policy, and `DECLARED_PERMISSIONS` in
 `app/src/test/java/com/obddroid/ManifestPolicyTest.java` in the same change. That test fails when

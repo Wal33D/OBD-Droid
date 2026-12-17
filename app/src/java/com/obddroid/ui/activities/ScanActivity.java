@@ -44,6 +44,7 @@ import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
 
+import com.obddroid.features.copilot.CoPilotFeature;
 import com.obddroid.features.copilot.data.AgentCoPilotController;
 import com.obddroid.features.copilot.ui.CoPilotActivity;
 
@@ -151,6 +152,11 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
     public boolean onCreateOptionsMenu(Menu menu) {
         MenuInflater inflater = getMenuInflater();
         inflater.inflate(R.menu.menu_scan, menu);
+        // Analyze with AI and Ask CoPilot both open CoPilot: gone in builds without it (obd-jln.7).
+        if (!CoPilotFeature.isBuilt()) {
+            menu.removeItem(R.id.action_analyze_ai);
+            menu.removeItem(R.id.action_ask_copilot);
+        }
         this.optionsMenu = menu;
         updateMenuState();
         return true;
@@ -350,8 +356,10 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
             ReportArtifacts artifacts = ensureReportArtifacts(report);
             if (artifacts != null) {
                 setMenuItemEnabled(R.id.action_share_report, true);
-                // Upload scan JSON to CoPilot for retrieval (async)
-                uploadScanToCoPilot(report, artifacts);
+                // Upload scan JSON to CoPilot for retrieval (async); never in a build without CoPilot
+                if (CoPilotFeature.isBuilt()) {
+                    uploadScanToCoPilot(report, artifacts);
+                }
             } else {
                 setMenuItemEnabled(R.id.action_share_report, false);
             }

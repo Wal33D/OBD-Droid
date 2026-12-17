@@ -35,11 +35,27 @@ android {
         }
     }
 
+    // CoPilot is built on the OpenAI Assistants API, which OpenAI is retiring (review P-3, obd-jln.7).
+    // 1.0 ships without it: COPILOT_FEATURE is off in release and on in debug. -PCOPILOT_FEATURE=true|false
+    // overrides both. With it off, every entry point is hidden (CoPilotFeature) and RECORD_AUDIO, used only
+    // by CoPilot voice input, is removed from the merged manifest. Turn it on again once CoPilot runs on
+    // the Responses API.
+    def copilotOverride = project.findProperty('COPILOT_FEATURE')
+    def copilotFeature = { boolean byDefault ->
+        copilotOverride == null ? byDefault : Boolean.parseBoolean(copilotOverride.toString())
+    }
+    def copilotByDefault = [debug: true, release: false]
+
     sourceSets {
         main {
             java.srcDirs = ['src/java']
             resources.srcDirs = ['src/resources']
             manifest.srcFile 'src/AndroidManifest.xml'
+        }
+    }
+    copilotByDefault.each { type, byDefault ->
+        if (!copilotFeature(byDefault)) {
+            sourceSets.getByName(type).manifest.srcFile 'src/copilot-off/AndroidManifest.xml'
         }
     }
 
@@ -69,7 +85,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            buildConfigField "boolean", "COPILOT_FEATURE", "${copilotFeature(copilotByDefault.debug)}"
+        }
         release {
+            buildConfigField "boolean", "COPILOT_FEATURE", "${copilotFeature(copilotByDefault.release)}"
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'

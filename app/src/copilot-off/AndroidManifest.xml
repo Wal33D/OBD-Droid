@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Merged into builds without CoPilot (COPILOT_FEATURE off, the 1.0 release default; obd-jln.7).
+     RECORD_AUDIO is only for CoPilot voice input, so a build that cannot open CoPilot does not ask for it. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission
+        android:name="android.permission.RECORD_AUDIO"
+        tools:node="remove" />
+
+</manifest>

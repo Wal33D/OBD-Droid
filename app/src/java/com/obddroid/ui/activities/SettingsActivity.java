@@ -36,6 +36,7 @@ import com.obddroid.services.telemetry.RemoteTelemetryManager;
 import com.obddroid.BuildConfig;
 import com.obddroid.connection.ConnectionMedium;
 import com.obddroid.connection.ProtocolEngine;
+import com.obddroid.features.copilot.CoPilotFeature;
 import com.obddroid.R;
 import com.obddroid.utils.SecurePreferences;
 import com.obddroid.utils.SnackbarHelper;
@@ -212,10 +213,17 @@ public class SettingsActivity
             // set up selectable PID list
             setupPidSelection();
             setupRemoteTelemetryPreferences();
-            // set up AI features
-            setupAiFeatures();
-            // set up CoPilot features
-            setupCoPilotFeatures();
+            if (CoPilotFeature.isBuilt()) {
+                // set up AI features
+                setupAiFeatures();
+                // set up CoPilot features
+                setupCoPilotFeatures();
+            } else {
+                // A build without CoPilot (the 1.0 release, obd-jln.7) shows neither its settings nor
+                // the OpenAI key, model and scan upload, which only CoPilot uses.
+                removeCategory("copilot_category");
+                removeCategory("ai_features_category");
+            }
 			// update network selection fields - REMOVED
 			// updateNetworkSelections(); // REMOVED - now in UnifiedAdapterSelectionActivity
 			// add handler for selection update
@@ -511,6 +519,18 @@ public class SettingsActivity
 			}
 
 			statusPref.setSummary(summary);
+		}
+
+		/**
+		 * Remove a whole preference category from the screen, when it is there.
+		 */
+		private void removeCategory(String key)
+		{
+			Preference category = findPreference(key);
+			if (category != null && category.getParent() != null)
+			{
+				category.getParent().removePreference(category);
+			}
 		}
 
 		/**

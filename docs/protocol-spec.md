@@ -730,6 +730,30 @@ Transitions are delivered on a background thread. UI code must post to the main 
 | `measure_system` | metric / imperial (6.3) |
 | preferred protocol (picker) | `ATSPh` instead of `ATSP0` |
 
+**What an `elm_cmd_disable` entry matches.** The app's picker stores command stems without
+their parameters (`ATE`, `ATL`, `ATS`, `ATH`, `ATAT`, `ATSP`, `ATST`, `ATSH`, `ATCRA`, ...).
+Spaces and case are ignored on both sides. An entry disables a command when the command is
+the entry itself, or the entry followed only by hex digits (`0`–`9`, `A`–`F`), which are its
+parameter. So:
+
+- `ATE` disables `ATE0` and `ATE1`; `ATL` disables `ATL0`; `ATH` disables `ATH0` and `ATH1`.
+- `ATAT` disables `ATAT0`, `ATAT1` and `ATAT2`; `ATSP` disables `ATSP0` and `ATSP6`.
+- `ATS` disables `ATS0` and `ATS1`, but not `ATSP6`, `ATST32` or `ATSH7E0`, because `P`,
+  `T` and `H` are not hex digits.
+- `ATZ` disables only `ATZ`.
+- `ATDP` does not disable `ATDPN` (`N` is not a hex digit); the layer treats them as two
+  commands.
+
+The rule reaches a few commands the picker label does not name, because some parameters
+start with a hex letter: `ATSP` also disables `ATSPA6`, `ATI` would disable `ATIB10` and
+`ATD` would disable `ATD0`/`ATD1`. The layer sends none of the last three, and `ATSPA6`
+is a protocol choice like `ATSP6`, so this is accepted.
+
+**`elm_min_timeout`.** The old engine's minimum `ATST` has no setting in this layer. The
+nearest equivalent is the fixed floor of app-side timing (4.4): `ATST` is never lowered
+below `05` (20 ms). The app does not map `elm_min_timeout` to the layer, and the layer
+does not read it.
+
 ## 12. Non-functional requirements
 
 - **Threading.** One I/O thread per link and one request in flight; callers get futures

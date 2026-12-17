@@ -61,9 +61,28 @@ public final class LinkOptions {
         return customInitCommands;
     }
 
-    /** True if setting {@code elm_cmd_disable} lists this command (spaces and case ignored). */
+    /**
+     * True if setting {@code elm_cmd_disable} covers this command (spec section 11): the
+     * command is a listed entry, or a listed entry followed only by hex digits (its
+     * parameter). So {@code ATE} covers {@code ATE0}, but {@code ATS} does not cover
+     * {@code ATSP6}. Spaces and case are ignored.
+     */
     public boolean isDisabled(String command) {
-        return disabledCommands.contains(Hex.compact(command));
+        String c = Hex.compact(command);
+        if (disabledCommands.contains(c)) {
+            return true;
+        }
+        // Strip trailing hex digits one at a time; each shorter prefix is a candidate stem.
+        for (int end = c.length(); end > 0 && isHexDigit(c.charAt(end - 1)); end--) {
+            if (disabledCommands.contains(c.substring(0, end - 1))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isHexDigit(char ch) {
+        return (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'F');
     }
 
     /** Setting {@code elm_reset_on_nrc}: consecutive errors before re-init; 0 = never. */
@@ -115,7 +134,10 @@ public final class LinkOptions {
         }
 
         public Builder disableCommand(String command) {
-            disabledCommands.add(Hex.compact(command));
+            String c = Hex.compact(command);
+            if (!c.isEmpty()) {
+                disabledCommands.add(c);
+            }
             return this;
         }
 

@@ -70,3 +70,17 @@ NHTSA Recall Lookup (modules/nhtsa-recall-lookup)
 Automotive Logo Library (modules/automotive-logo-library)
   License: MIT License
   https://github.com/Wal33D/automotive-logo-library
+
+================================================================================
+Data
+================================================================================
+
+NHTSA vPIC vehicle database (VIN decoding; bundled, and updated on Wi-Fi)
+  Source data: U.S. National Highway Traffic Safety Administration, vPIC
+  https://vpic.nhtsa.dot.gov/ (U.S. Government work, public domain)
+  SQLite build: @cardog/corgi 2.0.4, file dist/db/vpic.lite.db.gz
+  License: ISC License
+  https://github.com/cardog-ai/corgi
+  Downloaded from https://cdn.jsdelivr.net/npm/@cardog/corgi@2.0.4/dist/db/vpic.lite.db.gz
+  and accepted only if its SHA-256 is
+  f20009d5fce3231647420f6d7e0ccdcac79eb4f4c90addb9c57961199b8039d7

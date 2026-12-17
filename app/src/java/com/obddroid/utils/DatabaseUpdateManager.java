@@ -15,6 +15,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.security.DigestInputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.zip.GZIPInputStream;
@@ -25,8 +29,15 @@ import java.util.zip.GZIPInputStream;
  * Strategy:
  * 1. Ships with bundled database (works offline immediately)
  * 2. Checks for updates monthly in background (WiFi only)
- * 3. Downloads and replaces database seamlessly
+ * 3. Downloads one pinned release of the file and checks its SHA-256 before using it
  * 4. Falls back to bundled database if update fails
+ *
+ * The file comes from the npm package @cardog/corgi (ISC licence; the data is NHTSA vPIC,
+ * public domain) through jsDelivr. The version is pinned and the hash is shipped in the app, so
+ * a new publish of that package cannot change what the app opens. To move to a newer release:
+ *   curl -sfL -o vpic.lite.db.gz https://cdn.jsdelivr.net/npm/@cardog/corgi@NEW/dist/db/vpic.lite.db.gz
+ *   shasum -a 256 vpic.lite.db.gz
+ * then set DB_PACKAGE_VERSION and DB_SHA256 below, and update NOTICE.
  */
 public class DatabaseUpdateManager {
 
@@ -37,8 +48,17 @@ public class DatabaseUpdateManager {
 
     // Update configuration
     // NHTSA vPIC database compiled into SQLite format (public USDOT vehicle data)
-    private static final String DB_DOWNLOAD_URL =
-        "https://cdn.jsdelivr.net/npm/@cardog/corgi@latest/dist/db/vpic.lite.db.gz";
+    /** Pinned @cardog/corgi release; never "latest". */
+    static final String DB_PACKAGE_VERSION = "2.0.4";
+    static final String DB_DOWNLOAD_URL =
+        "https://cdn.jsdelivr.net/npm/@cardog/corgi@" + DB_PACKAGE_VERSION + "/dist/db/vpic.lite.db.gz";
+    /** SHA-256 of vpic.lite.db.gz in that release (25,528,526 bytes, checked 2026-12-17). */
+    static final String DB_SHA256 =
+        "f20009d5fce3231647420f6d7e0ccdcac79eb4f4c90addb9c57961199b8039d7";
+    /** Stored as the database version once the pinned release is installed. */
+    static final String DB_RELEASE_ID = "corgi-" + DB_PACKAGE_VERSION;
+    private static final byte[] SQLITE_HEADER =
+        "SQLite format 3\0".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
     private static final long UPDATE_INTERVAL_MS = 30L * 24 * 60 * 60 * 1000; // 30 days
     private static final String DB_NAME = "vpic.lite.db";
 
@@ -119,6 +139,12 @@ public class DatabaseUpdateManager {
      * Check if update is needed based on last update time
      */
     private boolean isUpdateNeeded() {
+        // The pinned file never changes, so once it is installed there is nothing to fetch
+        // until a new app release moves the pin.
+        if (DB_RELEASE_ID.equals(prefs.getString(PREF_DATABASE_VERSION, null))) {
+            return false;
+        }
+
         long lastUpdate = prefs.getLong(PREF_LAST_UPDATE, 0);
         long now = System.currentTimeMillis();
         long timeSinceUpdate = now - lastUpdate;
@@ -165,9 +191,13 @@ public class DatabaseUpdateManager {
             tempFile = new File(context.getCacheDir(), "vpic_update.db.gz");
             tempExtracted = new File(context.getCacheDir(), "vpic_update.db");
 
-            downloadFile(DB_DOWNLOAD_URL, tempFile, callback);
+            String actualSha256 = downloadFile(DB_DOWNLOAD_URL, tempFile, callback);
+            if (!hashMatches(actualSha256, DB_SHA256)) {
+                throw new IOException("Downloaded database hash mismatch: expected "
+                    + DB_SHA256 + ", got " + actualSha256);
+            }
 
-            DebugLog.d(TAG, "✓ Download complete, extracting...");
+            DebugLog.d(TAG, "✓ Download complete and SHA-256 matches, extracting...");
 
             // Extract gzip
             extractGzip(tempFile, tempExtracted);
@@ -189,13 +219,13 @@ public class DatabaseUpdateManager {
             long now = System.currentTimeMillis();
             prefs.edit()
                 .putLong(PREF_LAST_UPDATE, now)
-                .putString(PREF_DATABASE_VERSION, String.valueOf(now))
+                .putString(PREF_DATABASE_VERSION, DB_RELEASE_ID)
                 .apply();
 
             DebugLog.d(TAG, "✓ Database update complete!");
 
             if (callback != null) {
-                callback.onUpdateSuccess(String.valueOf(now));
+                callback.onUpdateSuccess(DB_RELEASE_ID);
             }
 
         } catch (Exception e) {
@@ -216,11 +246,13 @@ public class DatabaseUpdateManager {
 
     /**
      * Download file from URL with progress tracking
+     *
+     * @return the lower-case hex SHA-256 of the bytes written to destFile
      */
-    private void downloadFile(String urlString, File destFile, UpdateCallback callback)
+    private String downloadFile(String urlString, File destFile, UpdateCallback callback)
             throws IOException {
         HttpURLConnection connection = null;
-        InputStream input = null;
+        DigestInputStream input = null;
         FileOutputStream output = null;
 
         try {
@@ -236,7 +268,8 @@ public class DatabaseUpdateManager {
             }
 
             int fileLength = connection.getContentLength();
-            input = new BufferedInputStream(connection.getInputStream());
+            input = new DigestInputStream(
+                new BufferedInputStream(connection.getInputStream()), newSha256());
             output = new FileOutputStream(destFile);
 
             byte[] buffer = new byte[8192];
@@ -256,6 +289,7 @@ public class DatabaseUpdateManager {
             output.flush();
 
             DebugLog.d(TAG, String.format("Downloaded %d bytes", total));
+            return toHex(input.getMessageDigest().digest());
 
         } finally {
             if (output != null) output.close();
@@ -297,8 +331,63 @@ public class DatabaseUpdateManager {
             return false;
         }
 
+        if (!hasSqliteHeader(dbFile)) {
+            Log.e(TAG, "Database file is not SQLite");
+            return false;
+        }
+
         DebugLog.d(TAG, "Database verification passed (size: " + size + " bytes)");
         return true;
+    }
+
+    private static boolean hasSqliteHeader(File file) {
+        byte[] head = new byte[SQLITE_HEADER.length];
+        try (FileInputStream in = new FileInputStream(file)) {
+            int read = 0;
+            while (read < head.length) {
+                int n = in.read(head, read, head.length - read);
+                if (n < 0) return false;
+                read += n;
+            }
+        } catch (IOException e) {
+            return false;
+        }
+        return java.util.Arrays.equals(head, SQLITE_HEADER);
+    }
+
+    private static MessageDigest newSha256() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e); // required on every JVM/Android
+        }
+    }
+
+    /** Lower-case hex SHA-256 of a stream, read to the end. */
+    static String sha256Hex(InputStream in) throws IOException {
+        MessageDigest digest = newSha256();
+        byte[] buffer = new byte[8192];
+        int n;
+        while ((n = in.read(buffer)) != -1) {
+            digest.update(buffer, 0, n);
+        }
+        return toHex(digest.digest());
+    }
+
+    static String toHex(byte[] bytes) {
+        StringBuilder sb = new StringBuilder(bytes.length * 2);
+        for (byte b : bytes) {
+            sb.append(String.format(Locale.ROOT, "%02x", b & 0xff));
+        }
+        return sb.toString();
+    }
+
+    /** Constant-time, case-insensitive comparison of two hex digests; null never matches. */
+    static boolean hashMatches(String actualHex, String expectedHex) {
+        if (actualHex == null || expectedHex == null) return false;
+        return MessageDigest.isEqual(
+            actualHex.toLowerCase(Locale.ROOT).getBytes(java.nio.charset.StandardCharsets.US_ASCII),
+            expectedHex.toLowerCase(Locale.ROOT).getBytes(java.nio.charset.StandardCharsets.US_ASCII));
     }
 
     /**

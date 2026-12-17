@@ -84,6 +84,8 @@ import com.obddroid.connection.ConnectionMedium;
 import com.obddroid.connection.ConnectionState;
 import com.obddroid.connection.LinkService;
 import com.obddroid.connection.ObdLink;
+import com.obddroid.connection.ProtocolEngine;
+import com.obddroid.link.LinkState;
 import com.obddroid.services.CommService;
 import com.obddroid.services.FaultCodeService;
 import com.obddroid.services.StateManager;
@@ -161,6 +163,7 @@ public class MainActivity extends AppCompatActivity
     private static final int MESSAGE_OBD_NUMCODES = 9;
     private static final int MESSAGE_OBD_ECUS = 10;
     private static final int MESSAGE_OBD_NRC = 11;
+    private static final int MESSAGE_LINK_STATUS = 13;
     private static final String TAG = "AndrOBD";
     /**
      * internal Intent request codes
@@ -305,6 +308,12 @@ public class MainActivity extends AppCompatActivity
             bundle.putString(TOAST, text);
             msg.setData(bundle);
             mHandler.sendMessage(msg);
+        }
+
+        @Override
+        public void onStatus(String status)
+        {
+            mHandler.obtainMessage(MESSAGE_LINK_STATUS, status).sendToTarget();
         }
     };
     /** Time the ELM low-power command gets to go out before the link is closed on destroy. */
@@ -518,6 +527,10 @@ public class MainActivity extends AppCompatActivity
                         }
 
                         DiscoveryManager.getInstance().updateAdapterName(mConnectedDeviceName);
+                        break;
+
+                    case MESSAGE_LINK_STATUS:
+                        showLinkStatus((String) msg.obj);
                         break;
 
                     case MESSAGE_TOAST:
@@ -2514,6 +2527,65 @@ public class MainActivity extends AppCompatActivity
     private void setEcuStatus(ElmProt.STAT state)
     {
         setStatus(getResources().getStringArray(R.array.elmcomm_states)[state.ordinal()]);
+    }
+
+    /**
+     * show the new engine's state (a {@link LinkState} name) as the status message. The old
+     * engine's states reach the status line through {@link #propertyChange} instead.
+     *
+     * @param status the state name reported by {@link LinkService}
+     */
+    private void showLinkStatus(String status)
+    {
+        ObdLink link = LinkService.get().current();
+        if (link == null || link.engine() != ProtocolEngine.NEW || status == null)
+        {
+            return;
+        }
+        VehicleManager.getInstance().setECUConnectionState(VehicleStatus.of(status));
+        LinkState state;
+        try
+        {
+            state = LinkState.valueOf(status);
+        } catch (IllegalArgumentException e)
+        {
+            return;
+        }
+        // As for the old engine: no adapter status in demo mode, and the fault code list keeps
+        // its status while a read finds no data.
+        if (connection.getMode() == MODE.DEMO
+                || (currDataAdapter == mDfcAdapter && state == LinkState.NO_VEHICLE_DATA))
+        {
+            return;
+        }
+        setStatus(linkStatusText(state));
+    }
+
+    /** The status line text for a state of the new engine. */
+    private static int linkStatusText(LinkState state)
+    {
+        switch (state)
+        {
+            case CONNECTING:
+                return R.string.CONNECTING;
+            case ADAPTER_INIT:
+                return R.string.INITIALIZING;
+            case ADAPTER_READY:
+                return R.string.INITIALIZED;
+            case SEARCHING:
+                return R.string.ECU_DETECT;
+            case VEHICLE_CONNECTED:
+            case ECU_SELECTED:
+                return R.string.ECU_SELECTED;
+            case NO_VEHICLE_DATA:
+                return R.string.NODATA;
+            case STOPPED:
+                return R.string.STOPPED;
+            case DISCONNECTED:
+            case LINK_LOST:
+            default:
+                return R.string.DISCONNECTED;
+        }
     }
 
     /**

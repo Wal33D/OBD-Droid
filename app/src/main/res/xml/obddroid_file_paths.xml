@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Folders the app's FileProvider may hand out content URIs for (docs/ui-spec.md 3.9).
+  OBD-Droid's own list, written for the P6 rewrite (obd-7ba.13). The integrator points the
+  manifest's provider meta-data at this file; the authority stays ${applicationId}.provider.
+  Each entry names the feature that shares from it.
+-->
+<paths>
+    <!-- Recordings and CSV exports: com.obddroid.recording.AppFiles -->
+    <files-path name="recordings" path="recordings/" />
+    <files-path name="exports" path="exports/" />
+    <!-- CoPilot conversation exports, scan report summaries -->
+    <cache-path name="cache" path="." />
+    <!-- CSV logging service files, scan reports, vehicle history reports -->
+    <external-files-path name="external_files" path="." />
+    <!-- Report exports written to Documents/OBD-Droid before Android 10 (ReportFileWriter) -->
+    <external-path name="documents" path="Documents/OBD-Droid/" />
+</paths>

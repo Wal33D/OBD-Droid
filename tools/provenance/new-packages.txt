@@ -15,3 +15,15 @@ app/src/java/com/obddroid/link/
 app/src/test/java/com/obddroid/link/
 app/src/resources/com/obddroid/link/
 app/src/test/resources/com/obddroid/link/
+
+# P6 UI helpers (obd-7ba.13, R6a): display preferences, palette, colour picker, recording
+# and export files, auto-hide, mirrored container
+app/src/java/com/obddroid/ui/model/
+app/src/test/java/com/obddroid/ui/model/
+app/src/java/com/obddroid/recording/
+app/src/test/java/com/obddroid/recording/
+app/src/java/com/obddroid/ui/widgets/
+app/src/test/java/com/obddroid/ui/widgets/
+app/src/main/res/xml/obddroid_file_paths.xml
+app/src/main/res/values/strings_display_helpers.xml
+app/src/main/res/drawable/ic_colour_selected.xml

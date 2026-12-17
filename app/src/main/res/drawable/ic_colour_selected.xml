@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- OBD-Droid's own check mark (obd-7ba.13): marks the chosen swatch in the colour picker. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="22dp"
+    android:height="22dp" android:viewportWidth="40" android:viewportHeight="40">
+    <path
+        android:strokeColor="#DE000000"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M9,21 L17,29 L31,12" />
+</vector>

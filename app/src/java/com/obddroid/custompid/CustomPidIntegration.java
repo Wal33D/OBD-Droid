@@ -3,19 +3,19 @@ package com.obddroid.custompid;
 import android.content.Context;
 import android.util.Log;
 
-import com.obddroid.ecu.EcuDataItem;
-import com.obddroid.ecu.EcuDataPv;
-import com.obddroid.ecu.PidDefinition;
-import com.obddroid.obd.ObdProt;
+import com.obddroid.connection.ObdLink.CustomValue;
+import com.obddroid.connection.LinkService;
+import com.obddroid.link.value.ValueStore;
 import com.obddroid.utils.DebugLog;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Integration layer between Custom PID system and existing OBD infrastructure
- * Loads custom PIDs from database and converts them to EcuDataItems
- * Integrates directly with ObdProt.PidPvs for live display
+ * Integration layer between the Custom PID system and the value store.
+ * Turns custom PIDs into custom values (definitions under service 01 and the reserved PIDs
+ * 0xF180-0xF1FF) and hands them to {@link LinkService}, which registers them in the value
+ * store and asks the active link to read them.
  *
  * @author Wal33D
  */
@@ -23,9 +23,18 @@ public class CustomPidIntegration {
     private static final String TAG = "CustomPidIntegration";
     public static final String ACTION_CUSTOM_PIDS_CHANGED = "com.obddroid.CUSTOM_PIDS_CHANGED";
 
+    /**
+     * The first reserved PID for custom values. The phone-sensor values keep the lower half of
+     * the reserved range (GPS from 0xF100, other sensors from 0xF120).
+     */
+    public static final int FIRST_CUSTOM_PID = 0xF180;
+
+    /** How many custom values fit in their part of the reserved PID range. */
+    public static final int MAX_CUSTOM_VALUES = ValueStore.RESERVED_PID_LAST - FIRST_CUSTOM_PID + 1;
+
     private final CustomPidManager pidManager;
-    private final List<EcuDataItem> customDataItems;
-    private final List<String> loadedPidKeys;  // Track which PIDs we've loaded
+    private final List<CustomValue> customValues;
+    private int loadedCount;
 
     /**
      * Create integration instance
@@ -34,8 +43,7 @@ public class CustomPidIntegration {
      */
     public CustomPidIntegration(Context context) {
         this.pidManager = CustomPidManager.getInstance(context);
-        this.customDataItems = new ArrayList<>();
-        this.loadedPidKeys = new ArrayList<>();
+        this.customValues = new ArrayList<>();
     }
 
     /**
@@ -44,122 +52,67 @@ public class CustomPidIntegration {
      * @param make Vehicle make (e.g., "Subaru", "BMW")
      * @param model Vehicle model (e.g., "WRX", "M3")
      * @param year Vehicle year
-     * @return List of EcuDataItems created from custom PIDs
+     * @return the custom values made from the matching enabled custom PIDs
      */
-    public List<EcuDataItem> loadCustomPidsForVehicle(String make, String model, int year) {
-        customDataItems.clear();
-
-        // Get matching custom PIDs
+    public List<CustomValue> loadCustomPidsForVehicle(String make, String model, int year) {
         List<CustomPid> customPids = pidManager.getPidsForVehicle(make, model, year);
 
         Log.i(TAG, String.format("Loading %d custom PIDs for %s %s %d",
                 customPids.size(), make, model, year));
 
-        // Convert each CustomPid to EcuDataItem
+        List<CustomPid> enabled = new ArrayList<>();
         for (CustomPid customPid : customPids) {
-            try {
-                if (!customPid.isEnabled()) {
-                    continue;  // Skip disabled PIDs
-                }
-
-                EcuDataItem dataItem = createDataItem(customPid);
-                if (dataItem != null) {
-                    customDataItems.add(dataItem);
-                    DebugLog.d(TAG, "Loaded custom PID: " + customPid.getName());
-                }
-            } catch (Exception e) {
-                Log.e(TAG, "Failed to load custom PID: " + customPid.getName(), e);
+            if (customPid.isEnabled()) {
+                enabled.add(customPid);
             }
         }
-
-        return new ArrayList<>(customDataItems);
+        return convert(enabled);
     }
 
     /**
      * Load all enabled custom PIDs regardless of vehicle
      *
-     * @return List of EcuDataItems from enabled custom PIDs
+     * @return the custom values made from the enabled custom PIDs
      */
-    public List<EcuDataItem> loadAllEnabledPids() {
-        customDataItems.clear();
-
+    public List<CustomValue> loadAllEnabledPids() {
         List<CustomPid> enabledPids = pidManager.getEnabledPids();
-
         Log.i(TAG, "Loading " + enabledPids.size() + " enabled custom PIDs");
+        return convert(enabledPids);
+    }
 
-        for (CustomPid customPid : enabledPids) {
+    /**
+     * Convert custom PIDs to custom values, numbering their reserved PIDs from 0xF180 in list
+     * order. Invalid PIDs, and any past the reserved range, are skipped.
+     */
+    private List<CustomValue> convert(List<CustomPid> customPids) {
+        customValues.clear();
+        for (CustomPid customPid : customPids) {
+            if (!CustomPidAdapter.isValid(customPid)) {
+                Log.w(TAG, "Invalid custom PID: " + customPid.getName());
+                continue;
+            }
+            if (customValues.size() >= MAX_CUSTOM_VALUES) {
+                Log.w(TAG, "No reserved PID left for custom PID: " + customPid.getName());
+                continue;
+            }
             try {
-                EcuDataItem dataItem = createDataItem(customPid);
-                if (dataItem != null) {
-                    customDataItems.add(dataItem);
-                }
-            } catch (Exception e) {
+                int reservedPid = FIRST_CUSTOM_PID + customValues.size();
+                customValues.add(CustomPidAdapter.toCustomValue(customPid, reservedPid));
+                DebugLog.d(TAG, "Loaded custom PID: " + customPid.getName());
+            } catch (RuntimeException e) {
                 Log.e(TAG, "Failed to load custom PID: " + customPid.getName(), e);
             }
         }
-
-        return new ArrayList<>(customDataItems);
+        return new ArrayList<>(customValues);
     }
 
     /**
-     * Convert a CustomPid to an EcuDataItem
+     * Get the custom values made by the last load
      *
-     * @param customPid Custom PID to convert
-     * @return EcuDataItem instance or null if conversion fails
+     * @return List of custom values
      */
-    private EcuDataItem createDataItem(CustomPid customPid) {
-        // Validate first
-        if (!CustomPidAdapter.isValid(customPid)) {
-            Log.w(TAG, "Invalid custom PID: " + customPid.getName());
-            return null;
-        }
-
-        try {
-            // Convert to PidDefinition
-            PidDefinition pidDef = CustomPidAdapter.toPidDefinition(customPid);
-
-            // Create conversion array
-            CustomPidConversion conversion = new CustomPidConversion(customPid);
-            com.obddroid.ecu.Conversion[] conversions = new com.obddroid.ecu.Conversion[]{
-                    conversion,
-                    conversion  // Both metric and imperial use same formula
-            };
-
-            // Determine min/max values
-            Number minValue = customPid.getMinValue() > 0 ? customPid.getMinValue() : null;
-            Number maxValue = customPid.getMaxValue() > 0 ? customPid.getMaxValue() : null;
-
-            // Create EcuDataItem
-            EcuDataItem item = new EcuDataItem(
-                    pidDef.getPid(),           // PID
-                    pidDef.getOffset(),        // Offset
-                    pidDef.getLengthBytes(),   // Number of bytes
-                    pidDef.getBitOffset(),     // Bit offset
-                    pidDef.getBitLength(),     // Number of bits
-                    pidDef.getBitMask(),       // Bit mask
-                    conversions,               // Conversions
-                    pidDef.getFormat(),        // Format string
-                    minValue,                  // Min value
-                    maxValue,                  // Max value
-                    pidDef.getMinUpdatePeriodMs(), // Update period
-                    pidDef.getLabel(),         // Label
-                    pidDef.getMnemonic()       // Mnemonic
-            );
-
-            return item;
-        } catch (Exception e) {
-            Log.e(TAG, "Failed to create EcuDataItem for: " + customPid.getName(), e);
-            return null;
-        }
-    }
-
-    /**
-     * Get currently loaded custom data items
-     *
-     * @return List of loaded custom EcuDataItems
-     */
-    public List<EcuDataItem> getLoadedCustomPids() {
-        return new ArrayList<>(customDataItems);
+    public List<CustomValue> getLoadedCustomPids() {
+        return new ArrayList<>(customValues);
     }
 
     /**
@@ -171,9 +124,9 @@ public class CustomPidIntegration {
      * @return Number of PIDs loaded
      */
     public int reloadForVehicle(String make, String model, int year) {
-        List<EcuDataItem> items = loadCustomPidsForVehicle(make, model, year);
-        Log.i(TAG, "Reloaded " + items.size() + " custom PIDs");
-        return items.size();
+        List<CustomValue> values = loadCustomPidsForVehicle(make, model, year);
+        Log.i(TAG, "Reloaded " + values.size() + " custom PIDs");
+        return values.size();
     }
 
     /**
@@ -216,70 +169,31 @@ public class CustomPidIntegration {
     public String getStatistics() {
         int total = pidManager.getAllPids().size();
         int enabled = pidManager.getEnabledPids().size();
-        int loaded = customDataItems.size();
+        int loaded = customValues.size();
 
         return String.format("Custom PIDs: %d total, %d enabled, %d loaded",
                 total, enabled, loaded);
     }
 
     /**
-     * Load all enabled custom PIDs directly into ObdProt.PidPvs for live display
-     * This makes custom PIDs appear in Live Data screen without app restart
+     * Hand all enabled custom PIDs to the value store and the active link, so they appear in
+     * the Live Data screen without an app restart
      */
     public void loadIntoLiveData() {
-        Log.i(TAG, "Loading custom PIDs into ObdProt.PidPvs for live display");
-
-        // Clear previously loaded custom PIDs
-        clearCustomPidsFromLiveData();
-
-        // Load all enabled custom PIDs
-        List<CustomPid> enabledPids = pidManager.getEnabledPids();
-        Log.i(TAG, "Found " + enabledPids.size() + " enabled custom PIDs");
-
-        int loadedCount = 0;
-        for (CustomPid customPid : enabledPids) {
-            try {
-                EcuDataItem dataItem = createDataItem(customPid);
-                if (dataItem != null && dataItem.pv != null) {
-                    // Generate unique key (use String key to avoid conflicts with standard PIDs)
-                    String pidKey = "CUSTOM_" + customPid.getPidHex();
-
-                    // Add to ObdProt.PidPvs so it shows up in Live Data
-                    ObdProt.PidPvs.put(pidKey, dataItem.pv);
-
-                    // Track this key so we can remove it later
-                    loadedPidKeys.add(pidKey);
-                    customDataItems.add(dataItem);
-
-                    DebugLog.d(TAG, "Loaded custom PID into live data: " + customPid.getName() + " (key=" + pidKey + ")");
-                    loadedCount++;
-                }
-            } catch (Exception e) {
-                Log.e(TAG, "Failed to load custom PID into live data: " + customPid.getName(), e);
-            }
-        }
-
-        Log.i(TAG, "Successfully loaded " + loadedCount + " custom PIDs into live data");
+        List<CustomValue> values = loadAllEnabledPids();
+        LinkService.get().setCustomValues(values);
+        loadedCount = values.size();
+        Log.i(TAG, "Loaded " + loadedCount + " custom PIDs into live data");
     }
 
     /**
-     * Remove all custom PIDs from ObdProt.PidPvs
-     * Useful before reloading or when custom PIDs are disabled
+     * Remove all custom values from the value store and the active link
      */
     public void clearCustomPidsFromLiveData() {
-        Log.i(TAG, "Clearing " + loadedPidKeys.size() + " custom PIDs from live data");
-
-        for (String pidKey : loadedPidKeys) {
-            try {
-                ObdProt.PidPvs.remove(pidKey);
-                DebugLog.d(TAG, "Removed custom PID: " + pidKey);
-            } catch (Exception e) {
-                Log.e(TAG, "Failed to remove custom PID: " + pidKey, e);
-            }
-        }
-
-        loadedPidKeys.clear();
-        customDataItems.clear();
+        Log.i(TAG, "Clearing " + loadedCount + " custom PIDs from live data");
+        LinkService.get().setCustomValues(new ArrayList<>());
+        loadedCount = 0;
+        customValues.clear();
     }
 
     /**
@@ -295,6 +209,6 @@ public class CustomPidIntegration {
      * Get the number of custom PIDs currently loaded in live data
      */
     public int getLoadedCount() {
-        return loadedPidKeys.size();
+        return loadedCount;
     }
 }

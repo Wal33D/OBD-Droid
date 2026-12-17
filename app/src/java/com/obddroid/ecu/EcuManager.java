@@ -1,26 +1,22 @@
 package com.obddroid.ecu;
 
-import com.obddroid.ecu.EcuDataPv;
-import com.obddroid.obd.ElmProt;
-import com.obddroid.obd.ObdProt;
-import com.obddroid.common.ProcessVariables.ProcessVar;
-import com.obddroid.common.ProcessVariables.PvChangeEvent;
-import com.obddroid.common.ProcessVariables.PvChangeListener;
-import com.obddroid.common.ProcessVariables.TypedPvList;
-import com.obddroid.services.CommService;
+import com.obddroid.connection.LinkService;
+import com.obddroid.connection.ObdLink;
+import com.obddroid.link.decode.DecodedValue;
+import com.obddroid.link.value.ValueKey;
+import com.obddroid.link.value.ValueStore;
 
-import java.beans.PropertyChangeEvent;
-import java.beans.PropertyChangeListener;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
-import java.util.TreeSet;
 import java.util.logging.Logger;
 
 /**
  * Singleton manager for tracking and discovering ECUs in the vehicle.
- * Listens to Mode 9 data and ECU address discovery to build a comprehensive ECU list.
+ * Listens to Mode 9 values in the value store and to the link's ECU addresses to build a
+ * comprehensive ECU list.
  * Uses TreeMap for deterministic ECU ordering by address.
  */
 public class EcuManager {
@@ -31,15 +27,27 @@ public class EcuManager {
     private final Map<Integer, EcuInfo> ecuMap = new TreeMap<>();
     private final List<EcuManagerListener> listeners = new ArrayList<>();
 
-    // Property change listener for ECU addresses from ElmProt
-    private final PropertyChangeListener ecuAddressListener = this::onEcuAddressChange;
+    /** Service 09 (vehicle information) in the value store. */
+    static final int SERVICE_VEHICLE_INFO = 0x09;
 
-    // PV change listener for Mode 9 data
-    private final PvChangeListener mode9Listener = this::onMode9DataChange;
+    // ECU addresses reported by the link
+    private final ObdLink.Listener ecuAddressListener = new ObdLink.Listener() {
+        @Override
+        public void onEcuAddresses(Set<Integer> addresses) {
+            onEcuAddressChange(addresses);
+        }
+    };
+
+    // Mode 9 values in the value store
+    private final ValueStore.Observer mode9Observer = new ValueStore.Observer() {
+        @Override
+        public void onValue(ValueKey key, DecodedValue value, long atMillis) {
+            processMode9Data(value);
+        }
+    };
 
     private boolean isListening = false;
-    private final TypedPvList<Object, ProcessVar> vehicleInfoStore =
-        ObdProt.getDataService().getTypedStoreForService(ObdProt.OBD_SVC_VEH_INFO);
+    private ValueStore.Subscription mode9Subscription;
 
     /**
      * Listener interface for ECU discovery updates
@@ -67,11 +75,9 @@ public class EcuManager {
         if (!isListening) {
             log.info("EcuManager: Starting to listen for ECU data");
 
-            // Listen to Mode 9 data changes
-            if (vehicleInfoStore != null) {
-                vehicleInfoStore.addPvChangeListener(mode9Listener);
-                log.info("EcuManager: Added listener to Mode 9 data store");
-            }
+            // Listen to Mode 9 values
+            mode9Subscription = LinkService.get().values().observe(SERVICE_VEHICLE_INFO, ValueStore.ANY, mode9Observer);
+            log.info("EcuManager: Observing Mode 9 values");
 
             isListening = true;
 
@@ -85,22 +91,16 @@ public class EcuManager {
      */
     private void loadExistingMode9Data() {
         try {
-            // First, load discovered ECU addresses from ElmProt
+            // First, load discovered ECU addresses from the link
             loadEcuAddresses();
 
-            // Then, process Mode 9 data to add names and calibration info
-            if (vehicleInfoStore != null && !vehicleInfoStore.isEmpty()) {
-                log.info("EcuManager: Loading existing Mode 9 data, store size: " + vehicleInfoStore.size());
-
-                java.util.List<Map.Entry<Object, ProcessVar>> mode9Entries =
-                    new java.util.ArrayList<>(vehicleInfoStore.entrySetTyped());
-                for (Map.Entry<Object, ProcessVar> entry : mode9Entries) {
-                    ProcessVar value = entry.getValue();
-                    if (value instanceof EcuDataPv) {
-                        processMode9Data((EcuDataPv) value);
-                    }
+            // Then, process Mode 9 values to add names and calibration info
+            List<DecodedValue> mode9Values = LinkService.get().values().values(SERVICE_VEHICLE_INFO, ValueStore.ANY);
+            if (!mode9Values.isEmpty()) {
+                log.info("EcuManager: Loading existing Mode 9 values: " + mode9Values.size());
+                for (DecodedValue value : mode9Values) {
+                    processMode9Data(value);
                 }
-
                 log.info("EcuManager: Finished loading existing Mode 9 data, found " + ecuMap.size() + " ECUs");
             }
         } catch (Exception e) {
@@ -113,33 +113,21 @@ public class EcuManager {
      */
     private void loadEcuAddresses() {
         try {
-            if (CommService.elm != null) {
-                // Listen for future ECU address discoveries
-                CommService.elm.addPropertyChangeListener(ecuAddressListener);
-                log.info("EcuManager: Added property change listener for ECU addresses");
+            // Listen for future ECU address discoveries
+            LinkService.get().addListener(ecuAddressListener);
+            log.info("EcuManager: Listening for ECU addresses");
 
-                // Try to load existing ECU addresses using reflection
-                try {
-                    java.lang.reflect.Field addressField = ElmProt.class.getDeclaredField("ecuAddresses");
-                    addressField.setAccessible(true);
-                    Object addresses = addressField.get(CommService.elm);
-
-                    if (addresses instanceof TreeSet) {
-                        @SuppressWarnings("unchecked")
-                        TreeSet<Integer> ecuAddresses = (TreeSet<Integer>) addresses;
-                        log.info("EcuManager: Loading " + ecuAddresses.size() + " ECU addresses from ElmProt");
-
-                        for (Integer address : ecuAddresses) {
-                            if (!ecuMap.containsKey(address)) {
-                                EcuInfo ecu = new EcuInfo(address);
-                                ecuMap.put(address, ecu);
-                                log.info("EcuManager: Added ECU at address " + ecu.getAddressHex());
-                                notifyEcuDiscovered(ecu);
-                            }
-                        }
+            ObdLink link = LinkService.get().current();
+            if (link != null) {
+                Set<Integer> ecuAddresses = link.ecuAddresses();
+                log.info("EcuManager: Loading " + ecuAddresses.size() + " ECU addresses from the link");
+                for (Integer address : ecuAddresses) {
+                    if (!ecuMap.containsKey(address)) {
+                        EcuInfo ecu = new EcuInfo(address);
+                        ecuMap.put(address, ecu);
+                        log.info("EcuManager: Added ECU at address " + ecu.getAddressHex());
+                        notifyEcuDiscovered(ecu);
                     }
-                } catch (Exception reflectionEx) {
-                    log.warning("EcuManager: Could not access ECU addresses via reflection: " + reflectionEx.getMessage());
                 }
             }
         } catch (Exception e) {
@@ -154,9 +142,11 @@ public class EcuManager {
         if (isListening) {
             log.info("EcuManager: Stopping ECU data listeners");
 
-            if (vehicleInfoStore != null) {
-                vehicleInfoStore.removePvChangeListener(mode9Listener);
+            if (mode9Subscription != null) {
+                mode9Subscription.cancel();
+                mode9Subscription = null;
             }
+            LinkService.get().removeListener(ecuAddressListener);
 
             isListening = false;
         }
@@ -165,91 +155,58 @@ public class EcuManager {
     /**
      * Clear all discovered ECU data from EcuManager's cache.
      *
-     * IMPORTANT: This does NOT clear ElmProt.ecuAddresses!
+     * IMPORTANT: This does NOT clear the link's ECU addresses!
      * Those addresses are the source of truth for ECU discovery and should only be
      * cleared by StateManager during FULL cleanup (Test Control mode).
      *
      * Preserving ecuAddresses allows ECU Modules scanning to work consistently.
      */
     public synchronized void clear() {
-        log.info("EcuManager: Clearing ECU map (preserving ElmProt.ecuAddresses)");
+        log.info("EcuManager: Clearing ECU map (preserving the link's ECU addresses)");
         ecuMap.clear();
 
-        // NOTE: We deliberately do NOT clear ElmProt.ecuAddresses here!
+        // NOTE: We deliberately do NOT clear the link's ECU addresses here!
         // Clearing them causes the ECU scan to return inconsistent results (0, then 2, then 3)
         // because EcuDiscoveryService relies on those addresses being stable.
         //
-        // ElmProt.ecuAddresses should only be cleared by StateManager during FULL cleanup
+        // The link's ECU addresses should only be cleared by StateManager during FULL cleanup
         // (e.g., when exiting Test Control mode).
 
         notifyListeners();
     }
 
     /**
-     * Handle ECU address discovery from ElmProt
+     * Handle ECU addresses reported by the link
      */
-    private void onEcuAddressChange(PropertyChangeEvent evt) {
-        if (!ElmProt.PROP_ECU_ADDRESS.equals(evt.getPropertyName())) {
-            return;
-        }
+    private void onEcuAddressChange(Set<Integer> addresses) {
+        log.info("EcuManager: Received ECU addresses: " + addresses);
 
-        Object value = evt.getNewValue();
-        if (value instanceof TreeSet) {
-            @SuppressWarnings("unchecked")
-            TreeSet<Integer> addresses = (TreeSet<Integer>) value;
-            log.info("EcuManager: Received ECU addresses: " + addresses);
-
-            synchronized (this) {
-                for (Integer address : addresses) {
-                    if (!ecuMap.containsKey(address)) {
-                        EcuInfo ecu = new EcuInfo(address);
-                        ecuMap.put(address, ecu);
-                        log.info("EcuManager: Discovered new ECU at address " + ecu.getAddressHex());
-                        notifyEcuDiscovered(ecu);
-                    }
+        synchronized (this) {
+            for (Integer address : addresses) {
+                if (!ecuMap.containsKey(address)) {
+                    EcuInfo ecu = new EcuInfo(address);
+                    ecuMap.put(address, ecu);
+                    log.info("EcuManager: Discovered new ECU at address " + ecu.getAddressHex());
+                    notifyEcuDiscovered(ecu);
                 }
             }
         }
     }
 
     /**
-     * Handle Mode 9 data changes
+     * Process a single Mode 9 value
      */
-    private void onMode9DataChange(PvChangeEvent event) {
+    private void processMode9Data(DecodedValue value) {
         try {
-            Object eventValue = event.getValue();
+            String description = value.name();
+            String valueText = value.hasNumber() ? String.valueOf(value.value()) : value.text();
 
-            if (eventValue instanceof EcuDataPv) {
-                processMode9Data((EcuDataPv) eventValue);
-            } else if (eventValue instanceof Object[]) {
-                Object[] arr = (Object[]) eventValue;
-                for (Object item : arr) {
-                    if (item instanceof EcuDataPv) {
-                        processMode9Data((EcuDataPv) item);
-                    }
-                }
-            } else if (event.getSource() instanceof EcuDataPv) {
-                processMode9Data((EcuDataPv) event.getSource());
-            }
-        } catch (Exception e) {
-            log.warning("EcuManager: Error processing Mode 9 data: " + e.getMessage());
-        }
-    }
-
-    /**
-     * Process a single Mode 9 data item
-     */
-    private void processMode9Data(EcuDataPv dataPv) {
-        try {
-            String description = String.valueOf(dataPv.get(EcuDataPv.FID_DESCRIPT));
-            Object value = dataPv.get(EcuDataPv.FID_VALUE);
-
-            if (description == null || value == null) {
+            if (description == null || valueText == null) {
                 return;
             }
 
             String descLower = description.toLowerCase();
-            String valueStr = value.toString().trim();
+            String valueStr = valueText.trim();
 
             log.fine("EcuManager: Processing Mode 9 data: " + description + " = " + valueStr);
 

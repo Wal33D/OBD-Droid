@@ -10,8 +10,14 @@ import androidx.preference.PreferenceManager;
 import com.obddroid.BuildConfig;
 import com.obddroid.R;
 import com.obddroid.legacybridge.LegacyEngineLink;
+import com.obddroid.link.Clock;
+import com.obddroid.link.decode.PidTable;
+import com.obddroid.link.value.ValueDefinition;
+import com.obddroid.link.value.ValueStore;
 import com.obddroid.services.ObdServiceCoordinator;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -42,6 +48,13 @@ public final class LinkService {
     private Executor mainThread;
     private AbstractObdLink active;
     private volatile ConnectionMedium medium = ConnectionMedium.BLUETOOTH;
+    private List<ObdLink.CustomValue> customValues = Collections.emptyList();
+
+    /**
+     * The app's one value store, shared by every link the process creates, so observers keep
+     * their subscriptions across an engine switch.
+     */
+    private final ValueStore values = new ValueStore(PidTable.standard(), Clock.SYSTEM);
 
     /** Forwards the active link's events to the service's listeners. */
     private final ObdLink.Listener forwarder = new ObdLink.Listener() {
@@ -146,6 +159,48 @@ public final class LinkService {
         return active;
     }
 
+    /** The app's value store, shared by every link. Usable before {@link #init}. */
+    public ValueStore values() {
+        return values;
+    }
+
+    /**
+     * Replaces the user's custom values: their definitions go into the value store, and the
+     * active link (and any link created later) is asked to read them.
+     */
+    public void setCustomValues(List<ObdLink.CustomValue> newValues) {
+        List<ObdLink.CustomValue> copy = Collections.unmodifiableList(new ArrayList<>(newValues));
+        ValueStore store = values;
+        AbstractObdLink link;
+        synchronized (this) {
+            for (ObdLink.CustomValue old : customValues) {
+                store.unregister(old.definition().key());
+            }
+            for (ObdLink.CustomValue v : copy) {
+                store.register(v.definition());
+            }
+            customValues = copy;
+            link = context != null ? (AbstractObdLink) link() : active;
+        }
+        if (link != null) {
+            link.setCustomValues(copy);
+        }
+    }
+
+    /** The custom values last set. */
+    public synchronized List<ObdLink.CustomValue> customValues() {
+        return customValues;
+    }
+
+    /** The definitions of the custom values last set. */
+    public synchronized List<ValueDefinition> customDefinitions() {
+        List<ValueDefinition> out = new ArrayList<>(customValues.size());
+        for (ObdLink.CustomValue v : customValues) {
+            out.add(v.definition());
+        }
+        return out;
+    }
+
     /** The current link state, NONE before any link exists. */
     public ConnectionState state() {
         ObdLink l = current();
@@ -160,7 +215,7 @@ public final class LinkService {
     private AbstractObdLink create(ProtocolEngine engine) {
         AbstractObdLink link;
         if (engine == ProtocolEngine.NEW) {
-            link = new NewEngineLink(context, mainThread, new NewEngineLink.Messages() {
+            link = new NewEngineLink(context, mainThread, values, new NewEngineLink.Messages() {
                 @Override
                 public String unableToConnect() {
                     return context.getString(R.string.unabletoconnect);
@@ -172,9 +227,12 @@ public final class LinkService {
                 }
             });
         } else {
-            link = new LegacyEngineLink(context, mainThread);
+            link = new LegacyEngineLink(context, mainThread, values);
         }
         link.addListener(forwarder);
+        if (!customValues.isEmpty()) {
+            link.setCustomValues(customValues);
+        }
         return link;
     }
 

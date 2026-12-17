@@ -82,14 +82,23 @@ public final class NewEngineLink extends AbstractObdLink {
      * @param dispatch where listeners and callbacks run (the main thread in the app)
      */
     public NewEngineLink(Context context, Executor dispatch, Messages messages) {
-        this(context, dispatch, messages, PidTable.standard());
+        this(context, dispatch, messages, PidTable.standard(), null);
+    }
+
+    /** As above, filling the given store (the app's shared one, {@link LinkService#values()}). */
+    public NewEngineLink(Context context, Executor dispatch, ValueStore store, Messages messages) {
+        this(context, dispatch, messages, PidTable.standard(), store);
     }
 
     NewEngineLink(Context context, Executor dispatch, Messages messages, PidTable table) {
+        this(context, dispatch, messages, table, null);
+    }
+
+    private NewEngineLink(Context context, Executor dispatch, Messages messages, PidTable table, ValueStore values) {
         super(dispatch);
         this.context = context == null ? null : context.getApplicationContext();
         this.messages = messages;
-        ValueStore store = new ValueStore(table, Clock.SYSTEM);
+        ValueStore store = values != null ? values : new ValueStore(table, Clock.SYSTEM);
         SupportedPidCache cache = new SupportedPidCache(SupportedPidCache.memoryStorage(), Clock.SYSTEM);
         this.link = new VehicleLink(store, cache, Clock.SYSTEM, table, null);
         this.link.addListener(engineListener);
@@ -275,6 +284,17 @@ public final class NewEngineLink extends AbstractObdLink {
     @Override
     public ValueStore values() {
         return link.valueStore();
+    }
+
+    /**
+     * The definitions are in the store already; the new engine does not poll custom requests
+     * yet (spec C19), so they stay without values on this engine.
+     */
+    @Override
+    public void setCustomValues(List<CustomValue> customValues) {
+        if (!customValues.isEmpty()) {
+            log.info("new engine: " + customValues.size() + " custom values registered, not polled yet");
+        }
     }
 
     @Override

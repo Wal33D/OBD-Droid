@@ -11,12 +11,10 @@ import com.obddroid.connection.AbstractObdLink;
 import com.obddroid.connection.ConnectionMedium;
 import com.obddroid.connection.ConnectionState;
 import com.obddroid.connection.ProtocolEngine;
-import com.obddroid.link.Clock;
 import com.obddroid.link.FreezeFrame;
 import com.obddroid.link.ObdError;
 import com.obddroid.link.ObdResult;
 import com.obddroid.link.decode.Dtc;
-import com.obddroid.link.decode.PidTable;
 import com.obddroid.link.decode.VehicleInfo;
 import com.obddroid.link.value.ValueStore;
 import com.obddroid.obd.ElmProt;
@@ -48,7 +46,7 @@ public final class LegacyEngineLink extends AbstractObdLink {
 
     private final Context context;
     private final Handler handler;
-    private final ValueStore values = new ValueStore(PidTable.standard(), Clock.SYSTEM);
+    private final ValueStore values;
     private CommService comm;
 
     /** Old-engine status and ECU address changes, forwarded as link events. */
@@ -57,10 +55,13 @@ public final class LegacyEngineLink extends AbstractObdLink {
     /**
      * @param context  any context; the application context is kept
      * @param dispatch where listeners and callbacks run (the main thread)
+     * @param values   the app's value store; the old engine's lists forward into
+     *                 {@link com.obddroid.connection.LinkService#values()} ({@link LegacyDataStore})
      */
-    public LegacyEngineLink(Context context, Executor dispatch) {
+    public LegacyEngineLink(Context context, Executor dispatch, ValueStore values) {
         super(dispatch);
         this.context = context.getApplicationContext();
+        this.values = values;
         this.handler = new Handler(Looper.getMainLooper(), this::onCommMessage);
         CommService.elm.addPropertyChangeListener(elmListener);
     }
@@ -219,10 +220,16 @@ public final class LegacyEngineLink extends AbstractObdLink {
         CommService.elm.sendTelegram(command.toCharArray());
     }
 
-    /** Empty until obd-7ba.4 forwards the old engine's values into it. */
+    /** Filled from the old engine's value lists by {@link LegacyValueForwarder}. */
     @Override
     public ValueStore values() {
         return values;
+    }
+
+    @Override
+    public void setCustomValues(List<CustomValue> customValues) {
+        int added = LegacyCustomValues.apply(customValues);
+        log.info("old engine: " + added + " of " + customValues.size() + " custom values in the live data list");
     }
 
     // The old engine answers these through its service modes and lists (ObdProt.tCodes, VidPvs);

@@ -85,7 +85,6 @@ import com.obddroid.connection.ConnectionState;
 import com.obddroid.connection.LinkService;
 import com.obddroid.connection.ObdLink;
 import com.obddroid.services.CommService;
-import com.obddroid.services.ObdDataService;
 import com.obddroid.services.StateManager;
 import com.obddroid.ui.components.AutoHider;
 import com.obddroid.utils.ExportTask;

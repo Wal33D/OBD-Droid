@@ -1,51 +1,50 @@
 package com.obddroid.custompid;
 
-import com.obddroid.ecu.Conversion;
-import com.obddroid.ecu.PidDefinition;
+import com.obddroid.connection.ObdLink.CustomValue;
+import com.obddroid.link.value.ValueDefinition;
+import com.obddroid.link.value.ValueStore;
 
 /**
- * Adapter that converts CustomPid objects to PidDefinition objects
- * Bridges the custom PID system with the existing OBD infrastructure
+ * Turns a CustomPid into a custom value for the value store: a {@link ValueDefinition} under
+ * service 01 and a reserved PID (0xF100-0xF1FF, protocol-spec.md 6.4) plus the request the user
+ * typed.
  *
  * @author Wal33D
  */
 public class CustomPidAdapter {
-    private static final String TAG = "CustomPidAdapter";
+
+    /** The field every custom value uses; a custom PID has one value. */
+    public static final String FIELD = "value";
 
     /**
-     * Convert a CustomPid to a PidDefinition that can be used with existing infrastructure
+     * Convert a CustomPid to a custom value.
      *
-     * @param customPid The custom PID to convert
-     * @return PidDefinition compatible with EcuDataItem system
+     * @param customPid   The custom PID to convert
+     * @param reservedPid Its key in the value store, 0xF100-0xF1FF
+     * @return the definition and request
+     * @throws IllegalArgumentException if the PID hex or the reserved PID is invalid
      */
-    public static PidDefinition toPidDefinition(CustomPid customPid) {
-        // Create conversion array with custom formula conversion
-        CustomPidConversion conversion = new CustomPidConversion(customPid);
-        Conversion[] conversions = new Conversion[] { conversion, conversion };
-
-        // Parse PID hex to integer
-        int pidInt = customPid.getPidInt();
-        if (pidInt == -1) {
+    public static CustomValue toCustomValue(CustomPid customPid, int reservedPid) {
+        if (customPid.getPidInt() == -1) {
             throw new IllegalArgumentException("Invalid PID hex: " + customPid.getPidHex());
         }
-
-        // Generate a unique mnemonic for this custom PID
-        String mnemonic = generateMnemonic(customPid);
-
-        // Build PidDefinition
-        return PidDefinition.builder()
-            .pid(pidInt)
-            .offset(0)                          // Custom PIDs start at offset 0
-            .lengthBytes(4)                     // Support up to 4 bytes (A, B, C, D)
-            .bitOffset(0)
-            .bitLength(32)                      // Full 32-bit value
-            .bitMask(0xFFFFFFFFL)
-            .conversions(conversions)
-            .format(getFormat(customPid))
-            .label(customPid.getName())
-            .mnemonic(mnemonic)
-            .minUpdatePeriodMs(customPid.getUpdatePeriod())
-            .build();
+        if (!ValueStore.isReserved(ValueStore.RESERVED_SERVICE, reservedPid)) {
+            throw new IllegalArgumentException("not a reserved PID: " + Integer.toHexString(reservedPid));
+        }
+        ValueDefinition.Builder b = ValueDefinition.builder(ValueDefinition.Source.CUSTOM,
+                        ValueStore.RESERVED_SERVICE, reservedPid, FIELD)
+                .label(customPid.getName())
+                .description(customPid.getDescription())
+                .mnemonic(generateMnemonic(customPid))
+                .unitMetric(customPid.getUnits())
+                .decimals(getDecimals(customPid))
+                .pollPeriodMillis(Math.max(0, customPid.getUpdatePeriod()))
+                .formula(customPid.getFormula());
+        // 0 means "not set" for both limits
+        double min = customPid.getMinValue() > 0 ? customPid.getMinValue() : Double.NaN;
+        double max = customPid.getMaxValue() > 0 ? customPid.getMaxValue() : Double.NaN;
+        b.range(min, max);
+        return new CustomValue(b.build(), customPid.getPidHex());
     }
 
     /**
@@ -76,25 +75,24 @@ public class CustomPidAdapter {
     }
 
     /**
-     * Determine appropriate format string based on units and formula
+     * Decimal places to show, by unit
      *
      * @param pid Custom PID
-     * @return Format string for display
+     * @return decimal places
      */
-    private static String getFormat(CustomPid pid) {
+    static int getDecimals(CustomPid pid) {
         String units = pid.getUnits();
 
         if (units == null || units.isEmpty()) {
-            return "%.2f";
+            return 2;
         }
 
-        // Determine decimal places based on units
         switch (units.toLowerCase()) {
             case "rpm":
             case "km/h":
             case "mph":
             case "%":
-                return "%.0f";  // No decimals for these
+                return 0;
 
             case "°c":
             case "°f":
@@ -103,10 +101,10 @@ public class CustomPidAdapter {
             case "psi":
             case "kpa":
             case "bar":
-                return "%.1f";  // 1 decimal
+                return 1;
 
             default:
-                return "%.2f";  // 2 decimals by default
+                return 2;
         }
     }
 
@@ -136,7 +134,7 @@ public class CustomPidAdapter {
     }
 
     /**
-     * Validate that a custom PID can be converted to PidDefinition
+     * Validate that a custom PID can be converted to a custom value
      *
      * @param pid Custom PID to validate
      * @return true if valid, false otherwise

@@ -18,8 +18,7 @@ import com.obddroid.common.ProcessVariables.ProcessVar;
 import com.obddroid.common.ProcessVariables.PvChangeEvent;
 import com.obddroid.common.ProcessVariables.PvList;
 import com.obddroid.common.ProcessVariables.TypedPvList;
-import com.obddroid.services.ObdDataService;
-import com.obddroid.interfaces.IDataManager;
+import com.obddroid.legacybridge.LegacyDataStore;
 
 import java.beans.PropertyChangeEvent;
 import java.util.Arrays;
@@ -309,7 +308,7 @@ public class ObdProt extends ProtoHeader
     public static final EcuDataItems dataItems = new EcuDataItems();
 
     // Data service for managing all OBD data
-    private static final ObdDataService dataService = ObdDataService.getInstance();
+    private static final LegacyDataStore dataService = LegacyDataStore.getInstance();
 
     /**
      * OBD data items
@@ -352,9 +351,9 @@ public class ObdProt extends ProtoHeader
 
     /**
      * Get the data service instance
-     * @return ObdDataService instance
+     * @return the old engine's value lists
      */
-    public static ObdDataService getDataService() {
+    public static LegacyDataStore getDataService() {
         return dataService;
     }
 

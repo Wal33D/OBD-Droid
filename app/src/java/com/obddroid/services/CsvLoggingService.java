@@ -14,7 +14,6 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.Looper;
-import android.text.TextUtils;
 import android.util.Log;
 
 import androidx.annotation.Nullable;
@@ -25,13 +24,11 @@ import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 
 import com.obddroid.R;
-import com.obddroid.ecu.EcuDataPv;
-import com.obddroid.obd.ObdProt;
-import com.obddroid.common.ProcessVariables.PvChange;
-import com.obddroid.common.ProcessVariables.PvChangeEvent;
-import com.obddroid.common.ProcessVariables.PvChangeListener;
-import com.obddroid.common.ProcessVariables.PvChangeType;
-import com.obddroid.common.ProcessVariables.TypedPvChangeListener;
+import com.obddroid.connection.LinkService;
+import com.obddroid.link.decode.DecodedValue;
+import com.obddroid.link.value.ValueDefinition;
+import com.obddroid.link.value.ValueKey;
+import com.obddroid.link.value.ValueStore;
 import com.obddroid.ui.activities.MainActivity;
 
 import java.io.BufferedOutputStream;
@@ -42,7 +39,6 @@ import java.io.OutputStreamWriter;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -50,7 +46,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -65,7 +60,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * - CsvWriterThread: Background writer thread
  * - CsvLoggingController: Public API for starting/stopping
  */
-public class CsvLoggingService extends Service implements TypedPvChangeListener {
+public class CsvLoggingService extends Service {
 
     public static final String ACTION_START = "com.obddroid.action.CSV_LOGGING_START";
     public static final String ACTION_STOP = "com.obddroid.action.CSV_LOGGING_STOP";
@@ -85,7 +80,27 @@ public class CsvLoggingService extends Service implements TypedPvChangeListener 
     private static final int AUTOMATIC_PAUSE_MS = 60_000;
 
     private final Object lock = new Object();
-    private final Map<EcuDataPv, PvChangeListener> pvListeners = new ConcurrentHashMap<>();
+    /** Live data (service 01, including custom and sensor values) in the value store. */
+    static final int SERVICE_LIVE_DATA = 0x01;
+
+    private final ValueStore.Observer valueObserver = new ValueStore.Observer() {
+        @Override
+        public void onValue(ValueKey key, DecodedValue value, long atMillis) {
+            if (CsvLoggingState.isRecording()) {
+                handleDataSample(value, atMillis);
+            }
+        }
+
+        @Override
+        public void onCleared(int service) {
+            synchronized (lock) {
+                knownColumns.clear();
+                segment = new CsvData();
+            }
+        }
+    };
+    private ValueStore.Subscription valueSubscription;
+    private final Set<String> knownColumns = new LinkedHashSet<>();
     private Handler handler;
     private CsvWriterThread writer;
     private CsvData segment;
@@ -153,33 +168,6 @@ public class CsvLoggingService extends Service implements TypedPvChangeListener 
         return null;
     }
 
-    @Override
-    public void pvChanged(PvChange change) {
-        if (!CsvLoggingState.isRecording()) {
-            return;
-        }
-
-        PvChangeType primary = change.getPrimaryType();
-        if (primary == PvChangeType.ADDED || primary == PvChangeType.MODIFIED) {
-            Object candidate = change.getValue();
-            if (!(candidate instanceof EcuDataPv)) {
-                Object key = change.getKey();
-                candidate = key != null ? ObdProt.PidPvs.get(key) : null;
-            }
-            if (candidate instanceof EcuDataPv) {
-                attachToPv((EcuDataPv) candidate);
-                synchronized (lock) {
-                    refreshColumnsLocked();
-                }
-            }
-        } else if (primary == PvChangeType.CLEARED || primary == PvChangeType.REMOVED) {
-            synchronized (lock) {
-                detachAllPvsLocked();
-                segment = new CsvData();
-            }
-        }
-    }
-
     private void startRecording() {
         synchronized (lock) {
             if (CsvLoggingState.isRecording()) {
@@ -205,8 +193,9 @@ public class CsvLoggingService extends Service implements TypedPvChangeListener 
             lastSaved = System.currentTimeMillis();
             lastWritten = lastSaved;
 
-            attachExistingPvsLocked();
-            ObdProt.PidPvs.addPvChangeListener(this, PvChangeEvent.PV_ALLEVENTS);
+            knownColumns.clear();
+            refreshColumnsLocked();
+            valueSubscription = values().observe(SERVICE_LIVE_DATA, ValueStore.ANY, valueObserver);
 
             Notification notification = createActiveNotification();
             // connectedDevice: logging streams from the OBD adapter (manifest foregroundServiceType).
@@ -238,8 +227,10 @@ public class CsvLoggingService extends Service implements TypedPvChangeListener 
             }
             writeSegmentLocked();
 
-            ObdProt.PidPvs.removePvChangeListener(this);
-            detachAllPvsLocked();
+            if (valueSubscription != null) {
+                valueSubscription.cancel();
+                valueSubscription = null;
+            }
 
             writerToClose = writer;
             segment = new CsvData();
@@ -273,48 +264,19 @@ public class CsvLoggingService extends Service implements TypedPvChangeListener 
         stopSelf();
     }
 
-    private void attachExistingPvsLocked() {
-        Collection collection = ObdProt.PidPvs.values();
-        if (collection == null) {
-            return;
-        }
-        for (Object value : collection) {
-            if (value instanceof EcuDataPv) {
-                attachToPv((EcuDataPv) value);
-            }
-        }
-        refreshColumnsLocked();
+    private static ValueStore values() {
+        return LinkService.get().values();
     }
 
-    private void attachToPv(EcuDataPv pv) {
-        if (pv == null || pvListeners.containsKey(pv)) {
-            return;
-        }
-        PvChangeListener listener = event -> {
-            if (!CsvLoggingState.isRecording()) {
-                return;
-            }
-            if (EcuDataPv.FIELDS[EcuDataPv.FID_VALUE].equals(event.getKey())) {
-                handleDataSample(pv, event.getValue(), event.getTime());
-            }
-        };
-        pv.addPvChangeListener(listener, PvChangeEvent.PV_MODIFIED);
-        pvListeners.put(pv, listener);
-    }
-
-    private void detachAllPvsLocked() {
-        for (Map.Entry<EcuDataPv, PvChangeListener> entry : pvListeners.entrySet()) {
-            entry.getKey().removePvChangeListener(entry.getValue());
-        }
-        pvListeners.clear();
-    }
-
-    private void handleDataSample(EcuDataPv pv, Object value, long timestamp) {
-        String mnemonic = resolveMnemonic(pv);
-        String formattedValue = formatValue(pv, value);
+    private void handleDataSample(DecodedValue value, long timestamp) {
+        String mnemonic = columnName(values(), value);
+        String formattedValue = formatValue(value);
         synchronized (lock) {
             if (segment == null) {
                 segment = new CsvData();
+            }
+            if (!knownColumns.contains(mnemonic)) {
+                refreshColumnsLocked();
             }
             segment.setData(mnemonic, formattedValue);
             CsvLoggingState.incrementDataPoint();
@@ -344,39 +306,37 @@ public class CsvLoggingService extends Service implements TypedPvChangeListener 
         if (segment == null) {
             segment = new CsvData();
         }
-        Collection collection = ObdProt.PidPvs.values();
-        if (collection == null || collection.isEmpty()) {
+        ValueStore store = values();
+        List<DecodedValue> current = store.values(SERVICE_LIVE_DATA, ValueStore.ANY);
+        if (current.isEmpty()) {
             return;
         }
         Set<String> ordered = new LinkedHashSet<>();
-        for (Object value : collection) {
-            if (value instanceof EcuDataPv) {
-                ordered.add(resolveMnemonic((EcuDataPv) value));
-            }
+        for (DecodedValue value : current) {
+            ordered.add(columnName(store, value));
         }
-        if (!ordered.isEmpty()) {
-            segment.setColumns(new ArrayList<>(ordered));
-        }
+        knownColumns.clear();
+        knownColumns.addAll(ordered);
+        segment.setColumns(new ArrayList<>(ordered));
     }
 
-    private String resolveMnemonic(EcuDataPv pv) {
-        Object mnemonicObj = pv.get(EcuDataPv.FID_MNEMONIC);
-        if (mnemonicObj instanceof String && !TextUtils.isEmpty((String) mnemonicObj)) {
-            return (String) mnemonicObj;
+    /** The CSV column of a value: its mnemonic, else its name, else its PID. */
+    public static String columnName(ValueStore store, DecodedValue value) {
+        ValueDefinition definition = store.definition(value.service(), value.pid(), value.field());
+        if (definition != null && definition.mnemonic() != null && !definition.mnemonic().isEmpty()) {
+            return definition.mnemonic();
         }
-        Object descriptor = pv.get(EcuDataPv.FID_DESCRIPT);
-        if (descriptor instanceof String && !TextUtils.isEmpty((String) descriptor)) {
-            return (String) descriptor;
+        if (value.name() != null && !value.name().isEmpty()) {
+            return value.name();
         }
-        Object pid = pv.get(EcuDataPv.FID_PID);
-        return "PID_" + pid;
+        return "PID_" + value.pid();
     }
 
-    private String formatValue(EcuDataPv pv, Object value) {
-        if (value == null) {
-            return "";
+    public static String formatValue(DecodedValue value) {
+        if (value.hasNumber()) {
+            return String.format(Locale.US, "%." + Math.max(0, value.decimals()) + "f", value.value());
         }
-        return String.valueOf(value);
+        return value.text() != null ? value.text() : "";
     }
 
     private void ensureNotificationChannel() {

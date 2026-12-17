@@ -7,9 +7,11 @@ import com.obddroid.link.FreezeFrame;
 import com.obddroid.link.ObdResult;
 import com.obddroid.link.decode.Dtc;
 import com.obddroid.link.decode.VehicleInfo;
+import com.obddroid.link.value.ValueDefinition;
 import com.obddroid.link.value.ValueStore;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -43,6 +45,35 @@ public interface ObdLink {
 
         /** The engine learned the set of responding ECU addresses. */
         default void onEcuAddresses(Set<Integer> addresses) {
+        }
+    }
+
+    /**
+     * A user-defined value (custom PID): its definition in the value store, under service 01 and a
+     * reserved PID, and the request that reads it from the vehicle, as typed by the user in hex
+     * (service byte first, for example "221234").
+     */
+    final class CustomValue {
+
+        private final ValueDefinition definition;
+        private final String request;
+
+        public CustomValue(ValueDefinition definition, String request) {
+            this.definition = Objects.requireNonNull(definition, "definition");
+            this.request = Objects.requireNonNull(request, "request");
+        }
+
+        public ValueDefinition definition() {
+            return definition;
+        }
+
+        public String request() {
+            return request;
+        }
+
+        @Override
+        public String toString() {
+            return definition + " <- " + request;
         }
     }
 
@@ -103,8 +134,18 @@ public interface ObdLink {
     /** Sends one adapter command (for example "ATZ"). The reply, if any, is not reported. */
     void sendRaw(String command);
 
-    /** Current values, filled by polling. The old engine fills it once obd-7ba.4 lands. */
+    /**
+     * Current values, filled by polling. Every link the app creates shares one store
+     * ({@link LinkService#values()}); the old engine forwards its value changes into it.
+     */
     ValueStore values();
+
+    /**
+     * The user's custom values to read. Their definitions are already registered in
+     * {@link #values()} ({@link LinkService#setCustomValues} does that); the link arranges the
+     * reading. Replaces the previous list.
+     */
+    void setCustomValues(List<CustomValue> customValues);
 
     void readDtcs(Dtc.Kind kind, Callback<ObdResult<List<Dtc>>> callback);
 

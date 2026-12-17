@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and below (android:fullBackupContent). Secrets never leave the device:
+     SecurePreferences encrypts with an Android Keystore key that is not backed up. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="obddroid_secure_prefs.xml" />
+</full-backup-content>

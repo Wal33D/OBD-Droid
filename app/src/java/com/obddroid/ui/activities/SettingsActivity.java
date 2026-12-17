@@ -518,7 +518,7 @@ public class SettingsActivity
 				String existingKey = securePreferences.getOpenAiApiKey();
 				if (existingKey != null && !existingKey.isEmpty())
 				{
-					apiKeyPref.setText(existingKey);
+					// Never setText(existingKey): EditTextPreference persists its text in plaintext.
 					apiKeyPref.setSummary(maskApiKey(existingKey));
 				}
 				else
@@ -541,7 +541,8 @@ public class SettingsActivity
 						apiKeyPref.setSummary(maskApiKey(apiKey));
 						SnackbarHelper.showSuccess(getActivity(), "API key saved securely");
 					}
-					return true;
+					// false: the key lives only in SecurePreferences, not in the default prefs.
+					return false;
 				});
 			}
 

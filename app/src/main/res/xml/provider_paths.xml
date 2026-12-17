@@ -1,23 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    Folders the FileProvider may hand out, one per export the app shares. Nothing else: no shared
+    storage root, no internal files root (shared_prefs, databases and the scan index stay private).
+-->
 <paths>
-    <!-- Legacy external storage for backward compatibility -->
-    <external-path path="." name="external_storage_root" />
-
-    <!-- App-specific external storage (Documents) for data export -->
-    <external-files-path path="Documents/" name="documents" />
-
-    <!-- App-specific external storage (Pictures) for screenshots -->
-    <external-files-path path="Pictures/" name="pictures" />
-
-    <!-- App-specific external storage root -->
+    <!-- App-specific external storage: CSV logs (root), scans/ reports and Documents/ (.obd files). -->
     <external-files-path path="." name="external_files" />
 
-    <!-- Internal app storage -->
-    <files-path path="." name="internal_files" />
+    <!-- Fallback for Documents/ when external storage is unavailable (FileHelper.getPath). -->
+    <files-path path="documents/" name="internal_documents" />
 
-    <!-- Internal cache for temporary files -->
-    <cache-path path="." name="cache" />
+    <!-- Share-only copies written to the cache (ScanActivity, ThreadManagerActivity). -->
+    <cache-path path="scan_reports/" name="scan_reports" />
+    <cache-path path="copilot_exports/" name="copilot_exports" />
 
-    <!-- External cache -->
-    <external-cache-path path="." name="external_cache" />
+    <!-- Android 9 and below: exports saved to the public Documents/OBD-Droid folder (ReportFileWriter). -->
+    <external-path path="Documents/OBD-Droid/" name="public_exports" />
 </paths>

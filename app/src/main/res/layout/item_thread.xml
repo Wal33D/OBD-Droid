@@ -50,7 +50,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="VIN: 1N6AD0EV1HN778459"
+                android:text="VIN: 1N6AD0EV0HN000000"
                 android:textSize="12sp"
                 android:textColor="@color/text_secondary"
                 android:maxLines="1"

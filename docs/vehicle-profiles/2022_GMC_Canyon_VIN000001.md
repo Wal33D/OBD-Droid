@@ -3,7 +3,7 @@
 
 > **Profile Created:** October 23, 2025 5:06 PM
 > **Profile Type:** `DIAGNOSTIC`
-> **VIN:** 107528 (last 6)
+> **VIN:** 000001 (invented example id, not a real VIN)
 
 ---
 
@@ -12,7 +12,7 @@
 
 | Field | Value | Source |
 |-------|-------|--------|
-| **VIN** | ...107528 (partial) | Manual entry |
+| **VIN** | ...000001 (invented example id) | Manual entry |
 | **Year** | 2022 | Manual entry |
 | **Make** | GMC | Manual entry |
 | **Model** | Canyon | Manual entry |
@@ -22,7 +22,7 @@
 | **Fuel Type** | Regular Unleaded Gasoline | Specs |
 | **Transmission** | Automatic | Inferred |
 | **Drive Type** | (Unknown) | - |
-| **Mileage** | 113,700 miles (183,137 km) | Mode 01 Odometer |
+| **Mileage** | 110,000 miles (177,000 km, invented example value) | Mode 01 Odometer |
 | **Scan Date** | October 23, 2025 5:06 PM | System |
 
 **OBD Protocol:** ISO 15765-4 CAN (11-bit, 500 kbit/s)
@@ -49,7 +49,7 @@ ECU Software:       (Not available)
 
 **Log Command:**
 ```bash
-adb logcat -d | grep -E "ECU.*Discovery|Mode.*09" > logs/107528_ecu_scan.log
+adb logcat -d | grep -E "ECU.*Discovery|Mode.*09" > logs/000001_ecu_scan.log
 ```
 
 ---
@@ -95,7 +95,7 @@ P0302 - Cylinder 2 Misfire Detected - PERMANENT (RED)
 
 **Log Command:**
 ```bash
-adb logcat -d | grep -E "OBD_SVC_READ_CODES|PENDINGCODES|PERMACODES" > logs/107528_fault_codes.log
+adb logcat -d | grep -E "OBD_SVC_READ_CODES|PENDINGCODES|PERMACODES" > logs/000001_fault_codes.log
 ```
 
 ---
@@ -114,7 +114,7 @@ adb logcat -d | grep -E "OBD_SVC_READ_CODES|PENDINGCODES|PERMACODES" > logs/1075
 
 **Log Command:**
 ```bash
-adb logcat -d | grep -E "OBD_SVC_FREEZEFRAME|Frame.*0" > logs/107528_freeze_frame.log
+adb logcat -d | grep -E "OBD_SVC_FREEZEFRAME|Frame.*0" > logs/000001_freeze_frame.log
 ```
 
 ---
@@ -138,7 +138,7 @@ adb logcat -d | grep -E "OBD_SVC_FREEZEFRAME|Frame.*0" > logs/107528_freeze_fram
 | 0x0B | Intake MAP B | **0.00 kPa** | 30-45 kPa | ⚠️ **ANOMALY** |
 | 0x04 | Engine Load | (Not captured) | 15-25% | - |
 | 0x0E | Timing Advance | (Not captured) | 10-20° | - |
-| - | Odometer | 183,137.5 km | - | Info |
+| - | Odometer | 177,028.0 km | - | Info |
 
 ### Fuel System
 
@@ -187,7 +187,7 @@ adb logcat -d | grep -E "OBD_SVC_FREEZEFRAME|Frame.*0" > logs/107528_freeze_fram
 
 **Log Command:**
 ```bash
-adb logcat -d | grep -E "OBD_SVC_DATA|PID.*0x" > logs/107528_live_data_idle.log
+adb logcat -d | grep -E "OBD_SVC_DATA|PID.*0x" > logs/000001_live_data_idle.log
 ```
 
 ---
@@ -198,7 +198,7 @@ adb logcat -d | grep -E "OBD_SVC_DATA|PID.*0x" > logs/107528_live_data_idle.log
 
 **Log Command:**
 ```bash
-adb logcat -d | grep -E "Speed.*60|Load.*[5-9][0-9]" > logs/107528_live_data_driving.log
+adb logcat -d | grep -E "Speed.*60|Load.*[5-9][0-9]" > logs/000001_live_data_driving.log
 ```
 
 ---
@@ -225,7 +225,7 @@ adb logcat -d | grep -E "Speed.*60|Load.*[5-9][0-9]" > logs/107528_live_data_dri
 
 **Log Command:**
 ```bash
-adb logcat -d | grep -E "Emissions|Monitor.*Status|IUMPR" > logs/107528_emissions.log
+adb logcat -d | grep -E "Emissions|Monitor.*Status|IUMPR" > logs/000001_emissions.log
 ```
 
 ---
@@ -251,7 +251,7 @@ adb logcat -d | grep -E "Emissions|Monitor.*Status|IUMPR" > logs/107528_emission
 
 ### Maintenance History
 
-- Mileage: 113,700 miles (high mileage for 2022 - ~45,000 miles/year)
+- Mileage: 110,000 miles (high mileage for 2022 - ~44,000 miles/year)
 - Spark plugs likely overdue (typically replaced at 30k-100k miles)
 
 ---
@@ -267,7 +267,7 @@ adb logcat -d | grep -E "Emissions|Monitor.*Status|IUMPR" > logs/107528_emission
 **Try These 3 Things First:**
 1. **Vacuum leak test** - Spray carb cleaner on passenger side intake (10 min)
 2. **Check MAP sensor B** - Wiring/connector on passenger side (15 min)
-3. **Replace spark plugs** - All 6, overdue at 113k miles ($240-320, 2 hrs)
+3. **Replace spark plugs** - All 6, overdue at 110k miles ($240-320, 2 hrs)
 
 **Success Rate:** 90%+ | **Cost:** $240-400 | **Time:** 2-4 hours
 
@@ -332,7 +332,7 @@ adb logcat -d | grep -E "Emissions|Monitor.*Status|IUMPR" > logs/107528_emission
 **Evidence:**
 - Still the most common cause of misfires
 - Intermittent nature fits worn plug
-- High mileage (113,700 miles) - plugs overdue
+- High mileage (110,000 miles) - plugs overdue
 
 **Recommended:** Replace anyway as part of repair
 
@@ -389,7 +389,7 @@ The PERMANENT code means this misfire has been present long enough to trigger em
 - [ ] **STEP 1:** Vacuum leak test (10 min) - Spray carb cleaner on passenger side intake
 - [ ] **STEP 2:** MAP sensor B inspection (15 min) - Check wiring/connector
 - [ ] **STEP 3:** Spark plug inspection (15 min) - Remove cylinder 2 plug, inspect
-- [ ] **STEP 4:** Replace all spark plugs (recommended at 113k miles)
+- [ ] **STEP 4:** Replace all spark plugs (recommended at 110k miles)
 - [ ] **STEP 5:** If above doesn't fix - Coil swap test (20 min)
 - [ ] **STEP 6:** If all fails - Compression test (30 min)
 - [ ] Clear fault codes after repair
@@ -483,15 +483,15 @@ STEP 5: Compression Test (30 min - if all fails)
 
 ### Log Files Generated
 ```
-logs/107528_fault_codes.log
-logs/107528_live_data_idle.log
-logs/107528_emissions.log (partial)
-logs/107528_complete_session.log
+logs/000001_fault_codes.log
+logs/000001_live_data_idle.log
+logs/000001_emissions.log (partial)
+logs/000001_complete_session.log
 ```
 
 **Generate Complete Log:**
 ```bash
-adb logcat -d | grep -E "ObdProt|Mode.*0[0-9]|OBD_SVC|ECU" > logs/107528_complete_session.log
+adb logcat -d | grep -E "ObdProt|Mode.*0[0-9]|OBD_SVC|ECU" > logs/000001_complete_session.log
 ```
 
 ---
@@ -509,7 +509,7 @@ adb logcat -d | grep -E "ObdProt|Mode.*0[0-9]|OBD_SVC|ECU" > logs/107528_complet
 
 ---
 
-**Profile Created By:** OBD-Droid + Dealership Tech
+**Profile Created By:** OBD-Droid + Tech
 **Profile Date:** October 23, 2025
 **Profile Version:** 1.0 (Diagnostic)
 **OBD-Droid Version:** Latest

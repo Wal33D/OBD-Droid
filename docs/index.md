@@ -21,8 +21,8 @@ Professional-grade diagnostic tools and multi-ECU support:
 #### Vehicle Baseline Profiles
 - **[vehicle-profiles/](./vehicle-profiles/)** – Complete OBD baseline scans and diagnostic records
   - **[README.md](./vehicle-profiles/README.md)** – Profile system overview and template
-  - **[2017_Nissan_Frontier_VIN778459.md](./vehicle-profiles/2017_Nissan_Frontier_VIN778459.md)** – Baseline scan example (healthy vehicle)
-  - **[2022_GMC_Canyon_VIN107528.md](./vehicle-profiles/2022_GMC_Canyon_VIN107528.md)** – Diagnostic profile example (active fault code)
+  - **[2017_Nissan_Frontier_VIN000000.md](./vehicle-profiles/2017_Nissan_Frontier_VIN000000.md)** – Baseline scan example (healthy vehicle)
+  - **[2022_GMC_Canyon_VIN000001.md](./vehicle-profiles/2022_GMC_Canyon_VIN000001.md)** – Diagnostic profile example (active fault code)
 
 ---
 
@@ -79,8 +79,8 @@ docs/
 │   │   └── 2022_GMC_Canyon_P0302_Cylinder2_Misfire.md
 │   └── vehicle-profiles/
 │       ├── README.md
-│       ├── 2017_Nissan_Frontier_VIN778459.md
-│       └── 2022_GMC_Canyon_VIN107528.md
+│       ├── 2017_Nissan_Frontier_VIN000000.md
+│       └── 2022_GMC_Canyon_VIN000001.md
 │
 ├── AI & Intelligence
 │   └── vehicle-intelligence-suite-plan.md

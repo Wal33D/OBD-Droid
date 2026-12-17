@@ -10,6 +10,7 @@ import androidx.preference.PreferenceManager;
 import com.obddroid.BuildConfig;
 import com.obddroid.R;
 import com.obddroid.legacybridge.LegacyEngineLink;
+import com.obddroid.legacybridge.LinkSettings;
 import com.obddroid.link.Clock;
 import com.obddroid.link.decode.PidTable;
 import com.obddroid.link.value.ValueDefinition;
@@ -242,6 +243,8 @@ public final class LinkService {
                     return context.getString(R.string.connectionlost);
                 }
             });
+            ((NewEngineLink) link).setOptions(() -> LinkSettings.fromPreferences(
+                    PreferenceManager.getDefaultSharedPreferences(context)));
         } else {
             link = new LegacyEngineLink(context, mainThread, values);
         }

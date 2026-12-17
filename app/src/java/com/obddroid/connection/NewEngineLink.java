@@ -39,6 +39,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.logging.Logger;
 
 /**
@@ -71,6 +72,7 @@ public final class NewEngineLink extends AbstractObdLink {
     private volatile boolean demo;
     private volatile boolean closing;
     private volatile String deviceName;
+    private volatile Supplier<LinkOptions> options = LinkOptions::defaults;
 
     private final LinkListener engineListener = new LinkListener() {
         @Override
@@ -109,6 +111,14 @@ public final class NewEngineLink extends AbstractObdLink {
         SupportedPidCache cache = new SupportedPidCache(SupportedPidCache.memoryStorage(), Clock.SYSTEM);
         this.link = new VehicleLink(store, cache, Clock.SYSTEM, table, null);
         this.link.addListener(engineListener);
+    }
+
+    /**
+     * Where adapter connections take their settings from, asked at each connection (the app's
+     * settings, com.obddroid.legacybridge.LinkSettings). The demo always runs on the defaults.
+     */
+    public void setOptions(Supplier<LinkOptions> source) {
+        this.options = source != null ? source : LinkOptions::defaults;
     }
 
     /** The engine underneath, for callers moved onto it directly. */
@@ -169,7 +179,17 @@ public final class NewEngineLink extends AbstractObdLink {
         setMedium(medium);
         deviceName = name;
         closing = true; // until CONNECTING: closing an open connection first is expected
-        link.connect(opener, LinkOptions.defaults(), adapterId);
+        link.connect(opener, currentOptions(), adapterId);
+    }
+
+    private LinkOptions currentOptions() {
+        try {
+            LinkOptions o = options.get();
+            return o != null ? o : LinkOptions.defaults();
+        } catch (RuntimeException e) {
+            log.warning("adapter settings unreadable, using defaults: " + e);
+            return LinkOptions.defaults();
+        }
     }
 
     @Override

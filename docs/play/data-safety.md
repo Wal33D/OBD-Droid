@@ -1,0 +1,186 @@
+# Play Console: Data safety, permissions and AI content answers
+
+Answers for OBD-Droid (`com.obddroid`), item by item in the order the Play Console asks. They are
+written from the code on main as of 2026-12-17 (obd-jln.2) and agree with
+[`docs/privacy-policy.md`](../privacy-policy.md). Google's guide to the form:
+<https://support.google.com/googleplay/android-developer/answer/10787469>.
+
+Rule used throughout: **if the app sends a piece of data off the phone, it is declared**, even when
+the user configured the destination (their OpenAI key, their MQTT server). Over-declaring is not
+penalised; under-declaring is. Data that stays on the phone is not "collected" in Play's sense and
+is not declared.
+
+When a feature that sends data off the phone, or a permission, is added or changed: update this
+file, the privacy policy, and `DECLARED_PERMISSIONS` in
+`app/src/test/java/com/obddroid/ManifestPolicyTest.java` in the same change. That test fails when
+the manifest and the list drift apart.
+
+## Where each piece of data goes (source for the answers)
+
+| Data | Leaves the phone? | To | When |
+|---|---|---|---|
+| VIN | Yes | NHTSA vPIC (vpic.nhtsa.dot.gov), NHTSA recalls (api.nhtsa.gov) | Automatically once the VIN is read (decode); recall lookup when opened |
+| VIN | Yes | Vehicle history (AutoCheck) backend | Only in builds with `AUTOCHECK_API_BASE_URL` set, when the user opens Vehicle History |
+| Make, model, year | Yes | NHTSA recalls | Recall lookup |
+| Fault codes, scan results, sensor values, VIN | Yes | OpenAI (user's own API key) | CoPilot, off by default, after an in-app consent dialog |
+| CoPilot chat text (typed, or speech already turned into text) | Yes | OpenAI | CoPilot |
+| CoPilot answer text | Yes | OpenAI text-to-speech | Spoken replies |
+| Raw voice audio | Not by the app | Android's speech service (e.g. Google) receives it; the app gets only text | CoPilot voice input |
+| Selected sensor values, optionally GPS position and speed | Yes | User's own MQTT server | Remote Telemetry, off by default |
+| GPS position, speed | Only through Remote Telemetry or a file the user shares | as above | Track Mode / GPS telemetry are stored on the phone |
+| Map area shown | Yes (tile requests) | tile.openstreetmap.org | Track Mode map |
+| CoPilot answer report | Yes, sent by the user | Mail or share app the user picks | Report this answer |
+| Exports, reports | Yes, sent by the user | App picked in the share sheet | Share/export |
+| Crash logs, analytics, advertising ID | Never | No SDK for any of these is in the app | n/a |
+
+## Section 1: Data collection and security
+
+| Question | Answer | Why |
+|---|---|---|
+| Does your app collect or share any of the required user data types? | **Yes** | VIN, chat messages and (through Remote Telemetry) location leave the phone |
+| Is all of the user data collected by your app encrypted in transit? | **No** (see note) | Every HTTP request is HTTPS only (`network_security_config.xml` refuses cleartext), but Remote Telemetry to the user's MQTT server uses TLS only if the user picks the SSL protocol. Answer **Yes** only after MQTT is made TLS-only (owner decision, obd-jln.3) |
+| Do you provide a way for users to request that their data is deleted? | **Yes** | No accounts and nothing on our servers. In the app: Settings > CoPilot > Delete all conversations (removes threads from OpenAI and the phone); clearing app storage or uninstalling removes everything else. The privacy policy says so |
+
+Account creation: the app has none, so the account deletion URL requirement does not apply.
+
+## Section 2: Data types
+
+Answer **No** (not collected, not shared) for every type not listed below: Personal info (name,
+email, user IDs, address, phone, race/ethnicity, political or religious beliefs, sexual
+orientation), Financial info, Health and fitness, Photos and videos, Audio files, Music files,
+Files and docs, Calendar, Contacts, App activity (page views, in-app search, installed apps, other
+actions), Web browsing, App info and performance (crash logs, diagnostics, other performance data),
+Device or other IDs.
+
+Notes on the ones that look close:
+
+- **Voice or sound recordings: No.** RECORD_AUDIO is declared for Android's `SpeechRecognizer`;
+  the audio goes to the phone's speech service, and the app receives only the recognised text,
+  which is declared under Messages. The app never stores or sends audio.
+- **Files and docs: No.** Exports go only where the user sends them through the share sheet
+  (user-initiated transfer, exempt).
+- **Crash logs / Diagnostics: No.** No crash reporting or analytics SDK; logs stay on the phone.
+- **Device or other IDs: No.** The app reads no device, advertising or Android ID. The VIN is a
+  vehicle identifier and is declared under Personal info > Other info.
+
+### Location > Approximate location, and Location > Precise location
+
+| Question | Answer |
+|---|---|
+| Collected | **Yes** |
+| Shared | **No** (sent only to an MQTT server the user runs and configures) |
+| Processed ephemerally | **No** |
+| Required or optional | **Optional** (Remote Telemetry and GPS telemetry are off by default) |
+| Purposes | **App functionality** |
+
+Both types, because the user can grant either precise or approximate location and the app uses
+whichever it gets (GPS provider, falling back to the network provider).
+
+### Personal info > Other info (VIN and vehicle diagnostic data)
+
+| Question | Answer |
+|---|---|
+| Collected | **Yes** |
+| Shared | **Yes**: NHTSA (VIN decoding, recalls), OpenAI (CoPilot), vehicle history provider (if built in) |
+| Processed ephemerally | **No** (OpenAI keeps CoPilot threads until the user deletes them) |
+| Required or optional | **Optional** |
+| Purposes | **App functionality** |
+
+Judgment call for the owner: Play has no vehicle category. The VIN can be linked to the owner
+through registration records, so it is declared as personal info. Fault codes and sensor values
+travel with it to OpenAI and are covered by the same line.
+
+VIN decoding starts by itself when the VIN is read, so strictly it is not optional while the app is
+online. Answer **Optional** anyway only if the owner adds a setting to turn online decoding off
+(the offline database already decodes without it); otherwise answer **Required** for this type.
+Recommended now: **Required**.
+
+### Messages > Other in-app messages (CoPilot chat)
+
+| Question | Answer |
+|---|---|
+| Collected | **Yes** |
+| Shared | **Yes**: OpenAI, through the user's own API key |
+| Processed ephemerally | **No** (stored as threads in the user's OpenAI account) |
+| Required or optional | **Optional** (CoPilot is off by default and asks for consent first) |
+| Purposes | **App functionality** |
+
+The OpenAI API key and the MQTT login are credentials the user enters for their own accounts. They
+are not a Play data type. They stay in `EncryptedSharedPreferences` (`obddroid_secure_prefs.xml`),
+which is excluded from cloud backup and device transfer (`backup_rules.xml`,
+`data_extraction_rules.xml`).
+
+## Section 3: Permissions declarations (App content > Sensitive permissions)
+
+From the manifest (`app/src/AndroidManifest.xml`). The merged debug manifest adds no permission
+from a library (checked 2026-12-17; AndroidX's own `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` is
+internal and is not a user permission).
+
+| Permission | Kind | Use | Play declaration needed |
+|---|---|---|---|
+| BLUETOOTH_CONNECT | Runtime (12+) | Connect to the paired OBD adapter | No |
+| BLUETOOTH_SCAN, `neverForLocation` | Runtime (12+) | `cancelDiscovery()` before connecting; the app lists paired adapters and never derives location | No |
+| BLUETOOTH, BLUETOOTH_ADMIN (`maxSdkVersion 30`) | Normal | Same, Android 11 and below | No |
+| ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION | Runtime | Track Mode and GPS telemetry only; requested when the user turns one on; foreground only, no ACCESS_BACKGROUND_LOCATION | No (foreground only). The location access form is only for background location |
+| RECORD_AUDIO | Runtime | CoPilot voice input; requested on first tap of the microphone | No |
+| POST_NOTIFICATIONS | Runtime (13+) | Connection and logging notification | No |
+| FOREGROUND_SERVICE, FOREGROUND_SERVICE_CONNECTED_DEVICE | Normal | `CsvLoggingService` and `ScanOrchestrator` keep the adapter link and logging alive | **Yes**: foreground service declaration, see below |
+| CHANGE_NETWORK_STATE | Normal | Satisfies the connectedDevice prerequisite for Wi-Fi adapters when Bluetooth permissions were not granted | No |
+| ACCESS_NETWORK_STATE, INTERNET | Normal | Online features, Wi-Fi adapters | No |
+| WAKE_LOCK | Normal | Dashboard and chart screens keep updating while open | No |
+| WRITE_EXTERNAL_STORAGE (`maxSdkVersion 28`) | Runtime (9 and below) | Exports on Android 9 and below; Android 10+ uses MediaStore | No |
+
+Not declared, on purpose (guarded by `ManifestPolicyTest`): READ_EXTERNAL_STORAGE,
+FOREGROUND_SERVICE_DATA_SYNC (6 h daily cap on Android 15+), ACCESS_BACKGROUND_LOCATION,
+FOREGROUND_SERVICE_LOCATION, FOREGROUND_SERVICE_MICROPHONE.
+
+### Foreground service declaration (connectedDevice)
+
+- **Type:** Connected device.
+- **Tasks:** `CsvLoggingService` logs live OBD-II sensor data from the adapter while the user drives;
+  `ScanOrchestrator` runs a full multi-ECU vehicle scan that can take several minutes. Both hold a
+  live Bluetooth, USB or Wi-Fi link to an external OBD-II adapter plugged into the vehicle.
+- **User impact if deferred or interrupted:** the adapter link drops, logging stops mid-drive and a
+  scan aborts part way, so the user loses data and has to start again.
+- **Started by:** the user (start logging, start a scan). A notification shows while either runs;
+  the logging notification has a Stop action.
+- **Video:** required by Play. Record on the S22 with a real adapter: start logging, lock the
+  screen, show the notification and the log still growing, then stop it from the notification.
+  (Owner or a phone-holding agent; not done here.)
+
+## Section 4: AI-generated content (Developer Program Policy)
+
+CoPilot generates text with an OpenAI model. Play requires an in-app way to report or flag
+offensive AI output: <https://support.google.com/googleplay/android-developer/answer/13985936>.
+
+- Every model answer in the CoPilot chat has a flag button (**Report this answer**). App-written
+  messages (the welcome text, error notices) do not.
+- The dialog explains that answers come from an AI model, offers reasons (Offensive or
+  inappropriate, Unsafe advice, Wrong or misleading, Other) and an optional comment.
+- **Continue** builds a report with the reason, comment, the answer, the question before it, the
+  answer time (UTC) and the app version, and opens it in a mail app addressed to
+  `COPILOT_REPORT_EMAIL`, or in the share sheet if that build property is empty. The answer is then
+  marked **Reported**. Nothing is sent without the user seeing it.
+- Code: `features/copilot/data/CoPilotAnswerReport.java`, `ChatMessageAdapter.bindReport`,
+  `CoPilotActivity.showReportDialog`; tests in `CoPilotAnswerReportTest`.
+
+Before release (owner): set `COPILOT_REPORT_EMAIL` for release builds to a monitored support address
+on the product domain (obd-0n9; tracked in obd-jln.4). An empty value still lets users flag and send the report, but it
+reaches no one at Somnus Labs unless they pick our address themselves. Note: obddroid.com, named in
+docs/launch-plan.md, belongs to someone else (docs/website/README.md); do not use support@obddroid.com.
+
+Reports leave the app through a mail or share app. If a Play reviewer asks for flagging that never
+leaves the app, the next step is a small report endpoint the app posts to (obd-jln.5).
+
+## Other App content answers
+
+| Item | Answer |
+|---|---|
+| Privacy policy URL | The published copy of `docs/privacy-policy.md` (obd-0n9 picks the domain; interim page in docs/website/README.md) |
+| Ads | **No**, the app contains no ads |
+| App access | All features usable without an account. CoPilot needs the reviewer's own OpenAI key; give reviewers a test key or state that CoPilot is optional |
+| Target audience | 18 and over (vehicle diagnostics; not designed for children) |
+| News app | No |
+| Government app | No |
+| Financial features | None |
+| Health | No |

@@ -115,6 +115,20 @@
                     android:textColor="@color/text_secondary_dark"
                     android:textSize="11sp" />
 
+                <!-- Report this answer (Play AI-generated content policy). Shown only on model answers. -->
+                <ImageButton
+                    android:id="@+id/ai_message_report"
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
+                    android:layout_marginEnd="4dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:src="@drawable/ic_flag_24"
+                    android:contentDescription="@string/copilot_report_answer"
+                    android:scaleType="centerInside"
+                    android:padding="4dp"
+                    android:visibility="gone"
+                    app:tint="@color/text_secondary_dark" />
+
                 <ImageButton
                     android:id="@+id/ai_message_speaker"
                     android:layout_width="32dp"

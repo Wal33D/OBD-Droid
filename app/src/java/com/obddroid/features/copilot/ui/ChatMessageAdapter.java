@@ -27,10 +27,16 @@ public class ChatMessageAdapter extends RecyclerView.Adapter<ChatMessageAdapter.
         void onSpeakerClick(ChatMessage message, ImageButton speakerButton);
     }
 
+    public interface OnReportClickListener {
+        /** @param question the user message the answer replied to, or null */
+        void onReportClick(ChatMessage message, ChatMessage question, int position);
+    }
+
     private final List<ChatMessage> messages = new ArrayList<>();
     private final Markwon markwon;
     private final SimpleDateFormat timeFormat = new SimpleDateFormat("HH:mm", Locale.getDefault());
     private OnSpeakerClickListener speakerClickListener;
+    private OnReportClickListener reportClickListener;
 
     public ChatMessageAdapter(Markwon markwon) {
         this.markwon = markwon;
@@ -38,6 +44,27 @@ public class ChatMessageAdapter extends RecyclerView.Adapter<ChatMessageAdapter.
 
     public void setSpeakerClickListener(OnSpeakerClickListener listener) {
         this.speakerClickListener = listener;
+    }
+
+    public void setReportClickListener(OnReportClickListener listener) {
+        this.reportClickListener = listener;
+    }
+
+    /** The nearest user message before {@code position}, or null. */
+    ChatMessage questionBefore(int position) {
+        for (int i = Math.min(position, messages.size()) - 1; i >= 0; i--) {
+            if (messages.get(i).isFromUser()) {
+                return messages.get(i);
+            }
+        }
+        return null;
+    }
+
+    public void markReported(int position) {
+        if (position >= 0 && position < messages.size()) {
+            messages.get(position).setReported(true);
+            notifyItemChanged(position);
+        }
     }
 
     public void addMessage(ChatMessage message) {
@@ -79,6 +106,7 @@ public class ChatMessageAdapter extends RecyclerView.Adapter<ChatMessageAdapter.
         private final TextView aiMessageText;
         private final TextView aiMessageTime;
         private final ImageButton aiMessageSpeaker;
+        private final ImageButton aiMessageReport;
 
         MessageViewHolder(@NonNull View itemView) {
             super(itemView);
@@ -89,6 +117,7 @@ public class ChatMessageAdapter extends RecyclerView.Adapter<ChatMessageAdapter.
             aiMessageText = itemView.findViewById(R.id.ai_message_text);
             aiMessageTime = itemView.findViewById(R.id.ai_message_time);
             aiMessageSpeaker = itemView.findViewById(R.id.ai_message_speaker);
+            aiMessageReport = itemView.findViewById(R.id.ai_message_report);
         }
 
         void bind(ChatMessage message) {
@@ -115,7 +144,29 @@ public class ChatMessageAdapter extends RecyclerView.Adapter<ChatMessageAdapter.
                         speakerClickListener.onSpeakerClick(message, aiMessageSpeaker);
                     }
                 });
+
+                bindReport(message);
             }
+        }
+
+        private void bindReport(ChatMessage message) {
+            if (!message.isAiGenerated()) {
+                aiMessageReport.setVisibility(View.GONE);
+                aiMessageReport.setOnClickListener(null);
+                return;
+            }
+            aiMessageReport.setVisibility(View.VISIBLE);
+            boolean reported = message.isReported();
+            aiMessageReport.setEnabled(!reported);
+            aiMessageReport.setAlpha(reported ? 0.4f : 1f);
+            aiMessageReport.setContentDescription(itemView.getContext().getString(
+                    reported ? R.string.copilot_report_reported : R.string.copilot_report_answer));
+            aiMessageReport.setOnClickListener(reported ? null : v -> {
+                int position = getBindingAdapterPosition();
+                if (reportClickListener != null && position != RecyclerView.NO_POSITION) {
+                    reportClickListener.onReportClick(message, questionBefore(position), position);
+                }
+            });
         }
     }
 }

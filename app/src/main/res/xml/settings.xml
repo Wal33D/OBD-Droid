@@ -329,13 +329,13 @@
             android:layout="@layout/preference_indented"
             app:dependency="ai_diagnostic_analysis_enabled" />
 
+        <!-- Same key as the new settings screen; CoPilotConsent.allowsScanUpload reads it (obd-8xg). -->
         <SwitchPreferenceCompat
-            android:key="ai_upload_scans_to_threads"
-            android:title="Upload Scans to CoPilot"
-            android:summary="Automatically attach scan reports to CoPilot conversations for contextual analysis"
+            android:key="ai_attach_scan_reports"
+            android:title="@string/appset_ai_attach"
+            android:summary="@string/appset_ai_attach_descr"
             android:defaultValue="true"
-            android:layout="@layout/preference_indented"
-            app:dependency="ai_diagnostic_analysis_enabled" />
+            android:layout="@layout/preference_indented" />
 
         <Preference
             android:key="openai_api_info"

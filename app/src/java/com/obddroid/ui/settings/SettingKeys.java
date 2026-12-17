@@ -76,7 +76,10 @@ public final class SettingKeys {
     public static final String OPENAI_API_KEY = "openai_api_key";
     /** New: the model used for analysis. */
     public static final String AI_MODEL = "ai_model";
-    /** New: attach scan reports to CoPilot conversations. */
+    /**
+     * Attach scan reports to CoPilot conversations. CoPilotConsent.allowsScanUpload reads it, and the
+     * legacy settings.xml switch writes the same key (obd-8xg).
+     */
     public static final String AI_ATTACH_SCAN_REPORTS = "ai_attach_scan_reports";
     /** Opens the page that explains how to get a key; stores nothing. */
     public static final String AI_API_KEY_HELP = "appset_ai_api_key_help";

@@ -9,8 +9,9 @@ import com.obddroid.features.copilot.CoPilotFeature;
  * Whether the user has agreed to CoPilot sending their data to OpenAI.
  * <p>
  * Agreement is the first-use privacy dialog in CoPilotActivity. A scan report goes to OpenAI only
- * when the build has CoPilot, the user has switched CoPilot on, and the dialog was accepted; and then
- * only with a message the user sends (review P-2, obd-jln.6).
+ * when the build has CoPilot, the user has switched CoPilot on, the dialog was accepted, and the user
+ * has not turned off "Attach scan reports to CoPilot" (obd-8xg); and then only with a message the
+ * user sends (review P-2, obd-jln.6).
  */
 public final class CoPilotConsent {
 
@@ -34,11 +35,12 @@ public final class CoPilotConsent {
     /** True when a scan report may be uploaded to OpenAI with the user's next CoPilot message. */
     public static boolean allowsScanUpload(Context context) {
         return allowsScanUpload(CoPilotFeature.isBuilt(), CoPilotSettings.isEnabled(context),
-            isAcknowledged(context));
+            isAcknowledged(context), CoPilotSettings.attachesScanReports(context));
     }
 
-    static boolean allowsScanUpload(boolean built, boolean switchedOn, boolean acknowledged) {
-        return built && switchedOn && acknowledged;
+    static boolean allowsScanUpload(boolean built, boolean switchedOn, boolean acknowledged,
+                                    boolean attachScans) {
+        return built && switchedOn && acknowledged && attachScans;
     }
 
     private static SharedPreferences prefs(Context context) {

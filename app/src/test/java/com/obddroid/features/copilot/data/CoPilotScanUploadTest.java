@@ -16,12 +16,18 @@ import java.util.Collections;
 public class CoPilotScanUploadTest {
 
     @Test
-    public void scanUploadNeedsTheBuildTheSwitchAndTheConsentDialog() {
-        assertTrue(CoPilotConsent.allowsScanUpload(true, true, true));
-        assertFalse(CoPilotConsent.allowsScanUpload(false, true, true));
-        assertFalse(CoPilotConsent.allowsScanUpload(true, false, true));
-        assertFalse(CoPilotConsent.allowsScanUpload(true, true, false));
-        assertFalse(CoPilotConsent.allowsScanUpload(false, false, false));
+    public void scanUploadNeedsTheBuildTheSwitchTheConsentDialogAndTheAttachSwitch() {
+        assertTrue(CoPilotConsent.allowsScanUpload(true, true, true, true));
+        assertFalse(CoPilotConsent.allowsScanUpload(false, true, true, true));
+        assertFalse(CoPilotConsent.allowsScanUpload(true, false, true, true));
+        assertFalse(CoPilotConsent.allowsScanUpload(true, true, false, true));
+        assertFalse(CoPilotConsent.allowsScanUpload(false, false, false, false));
+    }
+
+    @Test
+    public void turningOffAttachScanReportsStopsTheUpload() {
+        // obd-8xg: the "Attach scan reports to CoPilot" switch is honoured, not decorative
+        assertFalse(CoPilotConsent.allowsScanUpload(true, true, true, false));
     }
 
     @Test

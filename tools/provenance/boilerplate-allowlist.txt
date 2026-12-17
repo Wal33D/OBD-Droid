@@ -4,6 +4,9 @@
 # program would write belongs here, never a line that is specific to OBD or to AndrOBD.
 # Each line is normalised the same way as source lines (whitespace collapsed, lines
 # under 14 characters ignored). Lines starting with # are comments.
+#
+# Generic one-line shapes (this.x = x;, any catch clause, return x;, ...) need no entry
+# here: the gates skip them by pattern (IDIOMS in provenance_common.py).
 
 # Java
 public static void main(String[] args) {

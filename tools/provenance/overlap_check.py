@@ -4,7 +4,15 @@
 Compares every file in the new packages with AndrOBD (at 02871bfe and master) and with
 the files listed in docs/rewrite/derived-paths.txt at the merge base. A file fails when
 3 or more of its distinct normalised lines of at least 14 characters also appear in the
-reference text, not counting lines on boilerplate-allowlist.txt.
+reference text, not counting lines on boilerplate-allowlist.txt or one-line idioms
+(provenance_common.IDIOMS: ``this.x = x;``, catch clauses, ``return x;``, bare field
+declarations, null and flag checks, argument-free calls and signatures, simple
+annotations and asserts, and so on; --count-idioms counts them).
+
+With --changed-only the gate checks only the lines the branch added since the merge
+base, in the files it changed: lines that were already in a file were gated when they
+landed. A file added by the branch, or moved into the new packages from elsewhere, is
+checked whole.
 
 AndrOBD is mirrored into a cache outside the worktree ($OBDDROID_ANDROBD_CACHE, default
 ~/.cache/obddroid-provenance/AndrOBD.git). Upstream and derived text are read into
@@ -18,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 from typing import Dict, List, Optional, Sequence, Set, Tuple
@@ -107,6 +116,47 @@ def derived_reference(ref: Reference, repo: str, base_sha: str) -> int:
     return count
 
 
+_HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+
+
+def added_lines(repo: str, base_sha: str, rev_sha: str, roots: Sequence[str]) -> Dict[str, Optional[Set[int]]]:
+    """Lines added between base and rev, by path at rev.
+
+    The value is None when the whole file is new to the new packages (added, or renamed
+    or copied from a path outside them); otherwise the set of added line numbers.
+    """
+    out = pc.git(
+        repo, "diff", "--name-status", "-z", "-M", "--diff-filter=ACMR", base_sha, rev_sha
+    )
+    fields = out.split("\0")
+    result: Dict[str, Optional[Set[int]]] = {}
+    i = 0
+    while i < len(fields) and fields[i]:
+        status = fields[i]
+        if status[0] in "RC":
+            old, new = fields[i + 1], fields[i + 2]
+            i += 3
+        else:
+            old = new = fields[i + 1]
+            i += 2
+        if status[0] == "A" or not pc.matches_any(old, roots):
+            result[new] = None
+            continue
+        diff = pc.git(
+            repo, "diff", "-U0", "--no-color", "--no-ext-diff",
+            "%s:%s" % (base_sha, old), "%s:%s" % (rev_sha, new),
+        )
+        nums: Set[int] = set()
+        for line in diff.splitlines():
+            m = _HUNK.match(line)
+            if m:
+                start = int(m.group(1))
+                count = 1 if m.group(2) is None else int(m.group(2))
+                nums.update(range(start, start + count))
+        result[new] = nums
+    return result
+
+
 def check_files(
     repo: str,
     rev: str,
@@ -114,8 +164,13 @@ def check_files(
     ref: Reference,
     allow: Set[str],
     min_lines: int,
+    only: Optional[Dict[str, Optional[Set[int]]]] = None,
+    idioms: bool = True,
 ) -> List[Tuple[str, List[str], bool]]:
-    """Return (path, matching lines, failed) for every file with at least one match."""
+    """Return (path, matching lines, failed) for every file with at least one match.
+
+    ``only`` limits a file to the given line numbers (None: the whole file).
+    """
     blobs = pc.read_blobs(repo, [b for b, _ in files])
     results = []
     for blob_sha, path in sorted(files, key=lambda e: e[1]):
@@ -124,11 +179,14 @@ def check_files(
             continue
         seen: Set[str] = set()
         hits: List[str] = []
-        for line in pc.normalise_text(text, path):
+        wanted = only.get(path) if only is not None else None
+        for lineno, line in pc.normalise_numbered(text, path):
+            if wanted is not None and lineno not in wanted:
+                continue
             if line in seen:
                 continue
             seen.add(line)
-            if line in ref and line not in allow:
+            if line in ref and not pc.is_boilerplate(line, allow, idioms):
                 hits.append(line)
         if hits:
             results.append((path, hits, len(hits) >= min_lines))
@@ -140,7 +198,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--repo", default=".", help="repository to check (default: current directory)")
     ap.add_argument("--rev", default="HEAD", help="revision whose new-package files are checked")
     ap.add_argument("--base", default="origin/main", help="target branch; derived files are read at merge-base(rev, base)")
-    ap.add_argument("--changed-only", action="store_true", help="check only files changed since the merge base")
+    ap.add_argument("--changed-only", action="store_true", help="check only the lines added since the merge base")
     ap.add_argument("--show", action="store_true", help="print the matching lines (reviewers only)")
     ap.add_argument("--cache", help="upstream mirror path (default: $%s or %s)" % (CACHE_ENV, DEFAULT_CACHE))
     ap.add_argument("--upstream-url", default=UPSTREAM_URL)
@@ -150,6 +208,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--offline", action="store_true", help="never touch the network; fail if the cache lacks a ref")
     ap.add_argument("--min-lines", type=int, default=3, help="matching lines that fail a file (default 3)")
     ap.add_argument("--allowlist", default=pc.ALLOWLIST_FILE, help="boilerplate allowlist file")
+    ap.add_argument("--count-idioms", action="store_true", help="also count one-line idioms (this.x = x;, catch clauses, ...)")
     ap.add_argument("--roots", help="file listing the new-package roots (default tools/provenance/new-packages.txt at --rev)")
     args = ap.parse_args(argv)
 
@@ -162,11 +221,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         roots = pc.new_package_roots(repo, rev_sha, args.roots)
 
         files = [(b, p) for b, p in pc.files_under(repo, rev_sha, roots) if pc.is_text_path(p)]
+        only: Optional[Dict[str, Optional[Set[int]]]] = None
         if args.changed_only:
-            changed = set(
-                pc.git(repo, "diff", "--name-only", "--diff-filter=ACMR", base_sha, rev_sha).splitlines()
-            )
-            files = [(b, p) for b, p in files if p in changed]
+            only = added_lines(repo, base_sha, rev_sha, roots)
+            files = [(b, p) for b, p in files if p in only]
 
         ref: Reference = {}
         n_derived = derived_reference(ref, repo, base_sha)
@@ -183,14 +241,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             n_upstream = upstream_reference(ref, cache, resolved)
 
         allow = pc.load_allowlist(args.allowlist)
-        results = check_files(repo, rev_sha, files, ref, allow, args.min_lines)
+        results = check_files(
+            repo, rev_sha, files, ref, allow, args.min_lines, only, not args.count_idioms
+        )
     except pc.GateError as exc:
         pc.eprint("overlap: ERROR: %s" % exc)
         return pc.EXIT_ERROR
 
+    scope = "added lines of " if only is not None else ""
     print(
-        "overlap: %d file(s) checked against %d upstream and %d derived file(s); merge base %s"
-        % (len(files), n_upstream, n_derived, base_sha[:10])
+        "overlap: %s%d file(s) checked against %d upstream and %d derived file(s); merge base %s"
+        % (scope, len(files), n_upstream, n_derived, base_sha[:10])
     )
     failed = 0
     for path, hits, bad in results:

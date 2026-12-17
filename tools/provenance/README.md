@@ -57,7 +57,11 @@ python3 tools/provenance/blame_check.py
   may write.
 - **Whole tree.** The overlap and blame gates check every file under the new-package
   roots, not only the changed ones, so the same commands serve the close-out (R7).
-  `overlap_check.py --changed-only` limits a run to the files the branch changed.
+  `overlap_check.py --changed-only` limits a run to the lines the branch added since the
+  merge base (`git diff -U0` hunks), in the files it changed: lines already in a file
+  were gated when they landed (obd-bd2). A file the branch adds, or moves into the new
+  packages from another path, is checked whole. The whole-tree run still sees every
+  line, so it catches matches that arrive one or two per branch.
 - **Roles.** `--title` reads the role from the bead title; `--role clean|integrator|spec`
   sets it directly.
   - clean: only the new packages, `docs/`, `tools/provenance/`, and build-file lines that
@@ -76,6 +80,14 @@ python3 tools/provenance/blame_check.py
   `#` lines in tables and properties); whitespace is collapsed; `import` and `package`
   lines, brace-only lines, bare `return`/`break`/`continue` and lines under 14 characters
   are dropped. A file fails with 3 or more distinct matching lines (`--min-lines`).
+- **One-line idioms** (obd-bd2). Lines that only repeat names any Java program would
+  write do not count as matches in either gate: `this.x = x;`, catch clauses, `return x;`,
+  field declarations without an initialiser, `if (x == null) {`, `if (!x) {`,
+  `switch (x) {`, `x = <literal>;`, `x.close();`-style calls with no arguments,
+  signatures with no parameters, annotations with at most one plain argument, and
+  asserts whose arguments are only literals and argument-free accessors. The patterns
+  are `IDIOMS` in `provenance_common.py`. A copied block still fails on the lines
+  around them. `overlap_check.py --count-idioms` counts them again.
 - **Derived paths for blame.** Every version of `derived-paths.txt` in the history
   counts, so a path stays covered after the integrator deletes it and its entry. Each
   listed file's earlier names (`git log --follow`) count too.

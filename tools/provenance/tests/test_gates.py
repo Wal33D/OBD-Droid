@@ -190,6 +190,45 @@ class NormaliseTest(unittest.TestCase):
         )
 
 
+class IdiomTest(unittest.TestCase):
+    def test_one_line_idioms(self):
+        for line in (
+            "this.value = value;",
+            "} catch (IllegalArgumentException expected) {",
+            "} catch (IOException | RuntimeException e) {",
+            "return this.service;",
+            "private final Map<String, List<Integer>> byKey;",
+            "if (format == null) {",
+            "switch (pid) {",
+            "public int getItemCount() {",
+            '@SuppressLint("MissingPermission")',
+            'assertEquals("kPa", v.unit());',
+            "assertEquals(-1.5f, reading.value(), 0.001);",
+            "if (!closed) {",
+            "this.closedForGood = true;",
+            "transport.close();",
+        ):
+            self.assertIsNotNone(pc.idiom_of(line), line)
+
+    def test_lines_with_expression_are_not_idioms(self):
+        for line in (
+            "this.value = other;",
+            "closed = isClosed(left);",
+            "transport.write(frame);",
+            "private int quuxRegisterOffset = 0x7f;",
+            "int scaledWidgets = widgetCount * spindleRatio + quuxRegisterOffset;",
+            "if (pid < 0 || pid > 0xFF) {",
+            "assertEquals(0x7f, decode(buf, 3));",
+            "assertTrue(store.values(ValueStore.ANY, ValueStore.ANY).isEmpty());",
+            "public int frobnicateWidget(int widgetCount, int spindleRatio) {",
+        ):
+            self.assertIsNone(pc.idiom_of(line), line)
+
+    def test_numbered_lines_follow_git(self):
+        src = "package a;\n/* two\n lines */\nString urlOfTheThing = null;\n"
+        self.assertEqual(pc.normalise_numbered(src, "A.java"), [(4, "String urlOfTheThing = null;")])
+
+
 class OverlapGateTest(GateTestCase):
     def overlap(self, *extra):
         return call(overlap_check.main, "--repo", self.repo, "--base", "main", "--no-upstream", *extra)
@@ -263,6 +302,75 @@ class OverlapGateTest(GateTestCase):
         code, out = self.overlap("--allowlist", allow)
         self.assertEqual(code, pc.EXIT_PASS, out)
         self.assertIn("2 matching line(s)", out)
+
+    # Four lines of Derived.java, each of which counts on its own.
+    PLANT = (
+        "    private int quuxRegisterOffset = 0x7f;\n"
+        "    int f(int widgetCount, int spindleRatio) {\n"
+        "        int scaledWidgets = widgetCount * spindleRatio + quuxRegisterOffset;\n"
+        "        scaledWidgets ^= (scaledWidgets >>> 3) & 0x55aa;\n"
+        "        return v < lo ? lo : (v > hi ? hi : v);\n"
+        "    }\n"
+    )
+
+    def test_idioms_do_not_count(self):
+        write(
+            self.repo, "app/src/java/oldui/Holder.java",
+            "class Holder {\n    private final ValueStore store;\n    Holder(ValueStore store) {\n"
+            "        this.store = store;\n    }\n    public ValueStore getStore() {\n"
+            "        return store;\n    }\n    void f() {\n        try { g(); }\n"
+            "        } catch (IllegalArgumentException expected) {\n        }\n    }\n}\n",
+        )
+        self.base = commit(self.repo, "derived holder")
+        run_git(self.repo, "branch", "-f", "main")
+        write(
+            self.repo, "app/src/java/com/obddroid/link/Holder.java",
+            "class Holder {\n    private final ValueStore store;\n    Holder(ValueStore store) {\n"
+            "        this.store = store;\n    }\n    public ValueStore getStore() {\n"
+            "        return store;\n    }\n    void f() {\n        try { g(); }\n"
+            "        } catch (IllegalArgumentException expected) {\n        }\n    }\n}\n",
+        )
+        commit(self.repo, "holder")
+        code, out = self.overlap()
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        # The class and constructor lines are not idioms and still match.
+        self.assertIn("ok   app/src/java/com/obddroid/link/Holder.java: 2 matching line(s)", out)
+        code, out = self.overlap("--count-idioms")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("6 matching line(s)", out)
+
+    def test_changed_only_checks_added_lines(self):
+        path = "app/src/java/com/obddroid/link/Grown.java"
+        # Two old matches landed earlier (under the threshold); the branch adds one more.
+        write(self.repo, path, CLEAN_SRC + "class G {\n" + "".join(self.PLANT.splitlines(True)[:2]) + "}\n}\n")
+        self.base = commit(self.repo, "earlier clean work")
+        run_git(self.repo, "branch", "-f", "main")
+        grown = CLEAN_SRC + "class G {\n" + "".join(self.PLANT.splitlines(True)[:3]) + "}\n}\n"
+        write(self.repo, path, grown + "class H {\n" + self.PLANT.splitlines(True)[4] + "}\n")
+        commit(self.repo, "grow")
+        code, out = self.overlap()
+        self.assertEqual(code, pc.EXIT_FAIL, out)  # whole file: 3 matches
+        code, out = self.overlap("--changed-only")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("added lines of 1 file(s)", out)
+        self.assertIn("ok   %s: 2 matching line(s)" % path, out)
+
+    def test_changed_only_new_file_is_checked_whole(self):
+        write(self.repo, "app/src/java/com/obddroid/link/New.java", CLEAN_SRC + "class G {\n" + self.PLANT + "}\n")
+        commit(self.repo, "new")
+        code, out = self.overlap("--changed-only")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("4 matching line(s)", out)
+
+    def test_changed_only_file_moved_in_from_outside_is_checked_whole(self):
+        write(self.repo, "app/src/java/own/Staged.java", CLEAN_SRC + "class G {\n" + self.PLANT + "}\n")
+        self.base = commit(self.repo, "staged outside the new packages")
+        run_git(self.repo, "branch", "-f", "main")
+        move(self.repo, "app/src/java/own/Staged.java", "app/src/java/com/obddroid/link/Staged.java")
+        commit(self.repo, "move in")
+        code, out = self.overlap("--changed-only")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("FAIL app/src/java/com/obddroid/link/Staged.java: 4 matching line(s)", out)
 
     def test_files_outside_new_packages_are_ignored(self):
         write(self.repo, "app/src/java/own/Copy.java", DERIVED_SRC)

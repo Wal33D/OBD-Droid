@@ -1,0 +1,1049 @@
+package com.obddroid.link;
+
+import com.obddroid.link.decode.DecodedValue;
+import com.obddroid.link.decode.Dtc;
+import com.obddroid.link.decode.DtcDecoder;
+import com.obddroid.link.decode.PidDecoder;
+import com.obddroid.link.decode.PidTable;
+import com.obddroid.link.decode.SupportedPids;
+import com.obddroid.link.decode.VehicleInfo;
+import com.obddroid.link.decode.VehicleInfoDecoder;
+import com.obddroid.link.elm.EcuMessage;
+import com.obddroid.link.elm.ElmProtocol;
+import com.obddroid.link.elm.ElmReply;
+import com.obddroid.link.elm.ElmSession;
+import com.obddroid.link.elm.ElmStatus;
+import com.obddroid.link.elm.FrameAssembler;
+import com.obddroid.link.elm.Hex;
+import com.obddroid.link.elm.RawLineListener;
+import com.obddroid.link.transport.Transport;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+/**
+ * The OBD-II layer over one ELM327 adapter connection: initialisation and protocol
+ * detection (spec 4.2), OBD services 01, 02, 03, 04, 07, 09 and 0A (section 5), error
+ * handling (section 9) and link states (section 10).
+ *
+ * <p>Every method blocks until the adapter has answered and must run on a background
+ * thread; one request is in flight at a time (methods are synchronized). Errors come back as
+ * {@link ObdResult} values and never as exceptions, except for programming errors (a PID out
+ * of range, a clear without confirmation).
+ *
+ * <p>This class does not open or reopen transports and does not poll; those belong to the
+ * layer above (spec 2.2 {@code VehicleLink}).
+ */
+public final class ObdClient {
+
+    /** The ELM327's default reply wait ({@code ATST 32}, about 200 ms). */
+    public static final long DEFAULT_ADAPTER_TIMEOUT_MILLIS = 200;
+    /** Extra app-side wait beyond the adapter's own timeout (spec 4.4). */
+    public static final long APP_MARGIN_MILLIS = 1_000;
+    static final long AT_TIMEOUT_MILLIS = 1_000;
+    static final long RESET_TIMEOUT_MILLIS = 2_000;
+    static final long CUSTOM_TIMEOUT_MILLIS = 2_000;
+    static final long DRAIN_SILENCE_MILLIS = 200;
+    static final long DRAIN_MAX_MILLIS = 2_000;
+    /** Timeouts in a row after which the link counts as lost (spec 9). */
+    public static final int MAX_CONSECUTIVE_TIMEOUTS = 3;
+    /** Service 01 PIDs per request on CAN [J1979]. */
+    public static final int MAX_PIDS_PER_REQUEST = 6;
+
+    private final Transport transport;
+    private final ElmSession session;
+    private final Clock clock;
+    private final LinkOptions options;
+    private final PidDecoder decoder;
+    private final LinkLogger log;
+    private final List<LinkListener> listeners = new CopyOnWriteArrayList<>();
+
+    private LinkState state = LinkState.DISCONNECTED;
+    private final Set<String> unsupported = new LinkedHashSet<>();
+    private String identity;
+    private String description;
+    private Double voltage;
+    private ElmProtocol protocol;
+    private boolean protocolAutomatic;
+    private boolean adapterReady;
+    private LinkOptions.AdaptiveTiming timing;
+    private final AppTiming appTiming = new AppTiming();
+    private Boolean multiPid;
+    private int consecutiveTimeouts;
+    private int consecutiveErrors;
+    private boolean reinitializing;
+    private boolean pollingSlowed;
+    private final Map<Integer, Integer> pidFailures = new HashMap<>();
+    private final Set<Integer> suspendedPids = new HashSet<>();
+    private final Set<Integer> answeredPids = new HashSet<>();
+    private SupportedPids supported01;
+    private FreezeFrame lastFreezeFrame;
+    private List<VehicleInfo> vin;
+    private int selectedEcu = EcuMessage.UNKNOWN_ECU;
+
+    public ObdClient(Transport transport, Clock clock, LinkOptions options, PidTable table, LinkLogger log) {
+        this.transport = transport;
+        this.clock = clock;
+        this.options = options == null ? LinkOptions.defaults() : options;
+        this.decoder = new PidDecoder(table);
+        this.log = log == null ? LinkLogger.NONE : log;
+        this.session = new ElmSession(transport, clock, this.log);
+        this.timing = this.options.adaptiveTiming();
+    }
+
+    /** With the system clock, the shipped PID table and no logging. */
+    public ObdClient(Transport transport, LinkOptions options) {
+        this(transport, Clock.SYSTEM, options, PidTable.standard(), LinkLogger.NONE);
+    }
+
+    // ---- observation -----------------------------------------------------------------------
+
+    public void addListener(LinkListener listener) {
+        listeners.add(listener);
+    }
+
+    public void removeListener(LinkListener listener) {
+        listeners.remove(listener);
+    }
+
+    /** Lines as they arrive, before header stripping (spec C14, C13). */
+    public void addRawListener(RawLineListener listener) {
+        session.addRawListener(listener);
+    }
+
+    public void removeRawListener(RawLineListener listener) {
+        session.removeRawListener(listener);
+    }
+
+    public synchronized LinkState state() {
+        return state;
+    }
+
+    /** What init learned about the adapter, or null before the adapter answered. */
+    public synchronized AdapterInfo adapterInfo() {
+        if (!adapterReady) {
+            return null;
+        }
+        return new AdapterInfo(identity, description, voltage, protocol, protocolAutomatic, unsupported, timing);
+    }
+
+    /** The detected vehicle protocol, or null. */
+    public synchronized ElmProtocol protocol() {
+        return protocol;
+    }
+
+    /** Service 01 supported PIDs from the last discovery, cached for the session (C5); or null. */
+    public synchronized SupportedPids supportedPids() {
+        return supported01;
+    }
+
+    /** True after the adapter reported {@code BUFFER FULL}: pollers should double their periods. */
+    public synchronized boolean isPollingSlowed() {
+        return pollingSlowed;
+    }
+
+    /** True once a CAN ECU answered a multi-PID request; false once one refused (quirk Q-09). */
+    public synchronized Boolean multiPidAccepted() {
+        return multiPid;
+    }
+
+    /**
+     * True when the PID failed {@code data_disable_max} times in a row and should not be polled
+     * again this session (spec 5.2).
+     */
+    public synchronized boolean isSuspended(int pid) {
+        return suspendedPids.contains(pid);
+    }
+
+    /** A user action re-enables a suspended PID. */
+    public synchronized void resume(int pid) {
+        suspendedPids.remove(pid);
+        pidFailures.remove(pid);
+    }
+
+    /** The current {@code ATST} value when app-side timing is in effect. */
+    synchronized int appTimingValue() {
+        return appTiming.current();
+    }
+
+    /** The last freeze-frame snapshot, or null (spec 5.3). */
+    public synchronized FreezeFrame cachedFreezeFrame() {
+        return lastFreezeFrame;
+    }
+
+    /** The VIN answers cached this session, or null. */
+    public synchronized List<VehicleInfo> cachedVin() {
+        return vin;
+    }
+
+    // ---- initialisation --------------------------------------------------------------------
+
+    /** Runs the whole initialisation sequence of spec 4.2, steps 1–13. */
+    public synchronized InitResult initialize() {
+        adapterReady = false;
+        setState(LinkState.ADAPTER_INIT);
+        if (session.drain(DRAIN_SILENCE_MILLIS, DRAIN_MAX_MILLIS) < 0) {
+            return linkLostResult();
+        }
+        step(1, null, "ok");
+
+        ElmReply reset = send("ATZ", RESET_TIMEOUT_MILLIS);
+        if (!reset.isOk() && !reset.status().isLinkFailure()) {
+            step(2, "ATZ", outcome(reset));
+            reset = send("ATWS", RESET_TIMEOUT_MILLIS);
+        }
+        if (reset.status().isLinkFailure()) {
+            return linkLostResult();
+        }
+        if (!reset.isOk()) {
+            step(2, reset.command(), "failed");
+            setState(LinkState.DISCONNECTED);
+            return new InitResult(LinkState.DISCONNECTED, ObdError.ADAPTER_NOT_RESPONDING, null, null, null);
+        }
+        identity = banner(reset);
+        step(2, reset.command(), "ok");
+
+        initStep(3, "ATE0");
+        initStep(4, "ATL0");
+        initStep(5, options.spaces() ? "ATS1" : "ATS0");
+        initStep(6, "ATH0");
+
+        LinkOptions.AdaptiveTiming wanted = options.adaptiveTiming();
+        String atCommand = wanted == LinkOptions.AdaptiveTiming.ADAPTER ? "ATAT1"
+                : wanted == LinkOptions.AdaptiveTiming.ADAPTER_AGGRESSIVE ? "ATAT2" : "ATAT0";
+        ElmReply at = initStep(7, atCommand);
+        timing = wanted;
+        if ((wanted == LinkOptions.AdaptiveTiming.ADAPTER || wanted == LinkOptions.AdaptiveTiming.ADAPTER_AGGRESSIVE)
+                && (at == null || !at.isOk())) {
+            timing = LinkOptions.AdaptiveTiming.APP; // quirk Q-01: adapter timing unsupported
+            log.debug("adapter rejected " + atCommand + ": app-side timing in use");
+        }
+
+        ElmProtocol preferred = options.preferredProtocol();
+        ElmReply sp = preferred == null ? null : initStep(8, "ATSP" + preferred.code());
+        if (preferred == null || sp == null || !sp.isOk()) {
+            initStep(8, "ATSP0");
+        }
+
+        int n = 0;
+        for (String command : options.customInitCommands()) {
+            n++;
+            if (options.isDisabled(command)) {
+                step(9, "custom " + n, "skipped");
+                continue;
+            }
+            ElmReply r = session.execute(command, CUSTOM_TIMEOUT_MILLIS, true);
+            if (r.status() == ElmStatus.UNKNOWN_COMMAND) {
+                unsupported.add(Hex.compact(command));
+            }
+            step(9, "custom " + n, outcome(r));
+        }
+
+        ElmReply info = initStep(10, "ATI");
+        if (info != null && info.isOk() && info.firstLine() != null) {
+            identity = info.firstLine();
+        }
+        ElmReply desc = initStep(10, "AT@1");
+        if (desc != null && desc.isOk()) {
+            description = desc.firstLine();
+        }
+        ElmReply rv = initStep(10, "ATRV");
+        voltage = rv != null && rv.isOk() ? AdapterInfo.parseVoltage(rv.firstLine()) : null;
+        if (session.isLinkLost()) {
+            return linkLostResult();
+        }
+        adapterReady = true;
+        setState(LinkState.ADAPTER_READY);
+        return connectVehicle();
+    }
+
+    /**
+     * Steps 11–13 of spec 4.2: detect the vehicle protocol with {@code 0100}, read it back with
+     * {@code ATDPN}, walk the supported-PID ranges and read the VIN. Partial results allowed.
+     */
+    public synchronized InitResult connectVehicle() {
+        setState(LinkState.SEARCHING);
+        Classified first = detect();
+        if (session.isLinkLost()) {
+            return linkLostResult();
+        }
+        if (first.error != null) {
+            setState(LinkState.NO_VEHICLE_DATA);
+            return new InitResult(LinkState.NO_VEHICLE_DATA, first.error, adapterInfo(), null, null);
+        }
+        SupportedPids sp = new SupportedPids();
+        addBitmaps(sp, first.positives, 0x00);
+        walk(0x01, -1, sp, 0x00, new ArrayList<EcuFailure>());
+        supported01 = sp;
+        List<VehicleInfo> vinInfo = null;
+        if (options.readVinAtInit()) {
+            ObdResult<List<VehicleInfo>> v = readVehicleInfo(VehicleInfo.VIN);
+            vinInfo = v.isOk() ? v.value() : null;
+        }
+        step(13, null, "ok");
+        if (session.isLinkLost()) {
+            return linkLostResult();
+        }
+        setState(LinkState.VEHICLE_CONNECTED);
+        return new InitResult(LinkState.VEHICLE_CONNECTED, null, adapterInfo(), sp, vinInfo);
+    }
+
+    /** {@code 0100} with the search timeout (step 11), once more after CAN ERROR; then ATDPN (step 12). */
+    private Classified detect() {
+        ObdResponse r = exchange("0100", ElmSession.SEARCH_TIMEOUT_MILLIS, false);
+        if (r.status == ElmStatus.CAN_ERROR) {
+            step(11, "0100", outcome(r.status));
+            r = exchange("0100", ElmSession.SEARCH_TIMEOUT_MILLIS, false);
+        }
+        step(11, "0100", outcome(r.status));
+        Classified c = classify(r, 0x01);
+        if (c.error != null) {
+            return c;
+        }
+        ElmReply dpn = send("ATDPN", AT_TIMEOUT_MILLIS);
+        ElmProtocol.Detected detected = dpn.isOk() ? ElmProtocol.parseDpn(String.valueOf(dpn.firstLine())) : null;
+        if (detected != null) {
+            protocol = detected.protocol;
+            protocolAutomatic = detected.automatic;
+            session.setProtocol(protocol);
+        }
+        step(12, "ATDPN", detected == null ? outcome(dpn) : "ok");
+        return c;
+    }
+
+    // ---- Service 01 --------------------------------------------------------------------------
+
+    /**
+     * Reads current data (Service 01). On CAN, several PIDs go in one request (up to six)
+     * until an ECU refuses a multi-PID request; from then on single-PID requests are used for
+     * the session (spec 5.2, quirk Q-09).
+     *
+     * @param pids PIDs 0x00–0xFF; custom and sensor values are never sent (spec 6.4)
+     */
+    public synchronized ObdResult<List<DecodedValue>> readCurrent(int... pids) {
+        List<Integer> wanted = new ArrayList<>();
+        for (int pid : pids) {
+            if (pid < 0 || pid > 0xFF) {
+                throw new IllegalArgumentException("PID out of the Service 01 range (custom values are never sent): " + pid);
+            }
+            if (!wanted.contains(pid)) {
+                wanted.add(pid);
+            }
+        }
+        List<DecodedValue> values = new ArrayList<>();
+        List<EcuFailure> failures = new ArrayList<>();
+        Set<Integer> done = new HashSet<>();
+        ObdError firstError = null;
+        int firstNrc = -1;
+        if (wanted.size() > 1 && protocol != null && protocol.isCan() && !Boolean.FALSE.equals(multiPid)) {
+            for (int i = 0; i < wanted.size() && !Boolean.FALSE.equals(multiPid); i += MAX_PIDS_PER_REQUEST) {
+                List<Integer> batch = wanted.subList(i, Math.min(i + MAX_PIDS_PER_REQUEST, wanted.size()));
+                if (batch.size() < 2) {
+                    break;
+                }
+                ObdResult<List<DecodedValue>> r = requestService01(batch);
+                Set<Integer> got = new HashSet<>();
+                if (r.isOk()) {
+                    for (DecodedValue v : r.value()) {
+                        got.add(v.pid());
+                    }
+                    values.addAll(r.value());
+                    failures.addAll(r.ecuFailures());
+                }
+                if (r.isOk() && got.containsAll(batch)) {
+                    multiPid = Boolean.TRUE;
+                } else {
+                    multiPid = Boolean.FALSE;
+                    log.debug("multi-PID request refused (" + r + "): single-PID requests for this session");
+                }
+                for (int pid : got) {
+                    markAnswered(pid);
+                }
+                done.addAll(got);
+            }
+        }
+        for (int pid : wanted) {
+            if (done.contains(pid)) {
+                continue;
+            }
+            ObdResult<List<DecodedValue>> r = requestService01(Collections.singletonList(pid));
+            if (r.isOk()) {
+                values.addAll(r.value());
+                failures.addAll(r.ecuFailures());
+                markAnswered(pid);
+            } else {
+                failures.addAll(r.ecuFailures());
+                if (firstError == null) {
+                    firstError = r.error();
+                    firstNrc = r.nrc();
+                }
+                if (r.error() == ObdError.NO_DATA || r.error() == ObdError.NEGATIVE_RESPONSE) {
+                    markFailed(pid, r.error());
+                }
+            }
+        }
+        if (values.isEmpty()) {
+            return ObdResult.failure(firstError == null ? ObdError.NO_DATA : firstError, firstNrc, failures);
+        }
+        return ObdResult.ok(values, failures);
+    }
+
+    private ObdResult<List<DecodedValue>> requestService01(List<Integer> pids) {
+        StringBuilder request = new StringBuilder("01");
+        for (int pid : pids) {
+            request.append(Hex.byteHex(pid));
+        }
+        ObdResponse r = exchange(request.toString(), normalTimeout(), true);
+        Classified c = classify(r, 0x01);
+        if (c.error != null) {
+            countOutcome(c.error);
+            return ObdResult.failure(c.error, c.nrc, c.failures);
+        }
+        List<DecodedValue> values = new ArrayList<>();
+        List<EcuFailure> failures = new ArrayList<>(c.failures);
+        for (EcuMessage m : c.positives) {
+            PidDecoder.Result d = decoder.decodeService01(m);
+            if (d.isMalformed()) {
+                failures.add(new EcuFailure(m.ecu(), ObdError.MALFORMED_RESPONSE, -1, -1, d.malformedReason()));
+            }
+            for (DecodedValue v : d.values()) {
+                if (pids.contains(v.pid())) {
+                    values.add(v);
+                }
+            }
+        }
+        if (values.isEmpty()) {
+            ObdError e = failures.isEmpty() ? ObdError.NO_DATA : ObdError.MALFORMED_RESPONSE;
+            countOutcome(e);
+            return ObdResult.failure(e, -1, failures);
+        }
+        if (timing == LinkOptions.AdaptiveTiming.APP && r.reply != null) {
+            appTiming.onAnswer(r.reply.elapsedMillis());
+        }
+        countOutcome(null);
+        return ObdResult.ok(values, failures);
+    }
+
+    private void markAnswered(int pid) {
+        answeredPids.add(pid);
+        pidFailures.remove(pid);
+    }
+
+    private void markFailed(int pid, ObdError error) {
+        if (error == ObdError.NO_DATA && timing == LinkOptions.AdaptiveTiming.APP && answeredPids.contains(pid)) {
+            appTiming.onNoDataAfterAnswer(); // quirk Q-10
+        }
+        Integer count = pidFailures.get(pid);
+        int n = count == null ? 1 : count + 1;
+        pidFailures.put(pid, n);
+        if (n >= options.dataDisableMax()) {
+            suspendedPids.add(pid);
+            log.debug(String.format(java.util.Locale.ROOT, "PID %02X unavailable after %d failures", pid, n));
+        }
+    }
+
+    // ---- supported numbers -----------------------------------------------------------------
+
+    /**
+     * Supported PIDs (Service 01), MIDs (06), TIDs (08) or INFOTYPEs (09), per ECU, walking the
+     * ranges 00, 20, ... E0 while the last bit of a range is set (spec 5.1).
+     */
+    public synchronized ObdResult<SupportedPids> discoverSupported(int service) {
+        if (service == 0x02) {
+            return discoverFreezeFrameSupported(0);
+        }
+        return discover(service, -1);
+    }
+
+    /** Supported PIDs of one freeze frame ({@code 02 00 frame}, spec 5.3). */
+    public synchronized ObdResult<SupportedPids> discoverFreezeFrameSupported(int frame) {
+        return discover(0x02, frame);
+    }
+
+    private ObdResult<SupportedPids> discover(int service, int frame) {
+        SupportedPids sp = new SupportedPids();
+        List<EcuFailure> failures = new ArrayList<>();
+        ObdResponse r = exchange(rangeRequest(service, 0x00, frame), normalTimeout(), true);
+        Classified c = classify(r, service);
+        failures.addAll(c.failures);
+        if (c.error != null) {
+            countOutcome(c.error);
+            return ObdResult.failure(c.error, c.nrc, failures);
+        }
+        addBitmaps(sp, c.positives, 0x00);
+        walk(service, frame, sp, 0x00, failures);
+        if (sp.isEmpty()) {
+            return ObdResult.failure(ObdError.MALFORMED_RESPONSE, -1, failures);
+        }
+        if (service == 0x01) {
+            supported01 = sp;
+        }
+        countOutcome(null);
+        return ObdResult.ok(sp, failures);
+    }
+
+    private void walk(int service, int frame, SupportedPids sp, int fromBase, List<EcuFailure> failures) {
+        int base = fromBase;
+        while (base < 0xE0 && sp.isSupported(base + 0x20)) {
+            base += 0x20;
+            ObdResponse r = exchange(rangeRequest(service, base, frame), normalTimeout(), true);
+            Classified c = classify(r, service);
+            failures.addAll(c.failures);
+            if (c.error != null || !addBitmaps(sp, c.positives, base)) {
+                break;
+            }
+        }
+    }
+
+    private static String rangeRequest(int service, int base, int frame) {
+        String s = Hex.byteHex(service) + Hex.byteHex(base);
+        return service == 0x02 ? s + Hex.byteHex(Math.max(0, frame)) : s;
+    }
+
+    /**
+     * Adds every {@code 4x base bitmap} message. A 6-byte message holds the bitmap at bytes
+     * 2–5; a 7-byte one has a frame or message-number byte first (Service 02, non-CAN 09).
+     */
+    private static boolean addBitmaps(SupportedPids sp, List<EcuMessage> positives, int base) {
+        boolean any = false;
+        for (EcuMessage m : positives) {
+            int[] p = m.payload();
+            if (p.length < 6 || p[1] != base) {
+                continue;
+            }
+            int[] bitmap = p.length >= 7 ? Hex.slice(p, 3, 7) : Hex.slice(p, 2, 6);
+            sp.add(m.ecu(), base, bitmap);
+            any = true;
+        }
+        return any;
+    }
+
+    // ---- Service 02 --------------------------------------------------------------------------
+
+    /** Reads one PID of one freeze frame ({@code 02 pid frame}, spec 5.3). */
+    public synchronized ObdResult<List<DecodedValue>> readFreezeFrame(int pid, int frame) {
+        if (pid < 0 || pid > 0xFF || frame < 0 || frame > 0xFF) {
+            throw new IllegalArgumentException("PID and frame must be 0x00-0xFF");
+        }
+        ObdResponse r = exchange("02" + Hex.byteHex(pid) + Hex.byteHex(frame), normalTimeout(), true);
+        Classified c = classify(r, 0x02);
+        if (c.error != null) {
+            countOutcome(c.error);
+            return ObdResult.failure(c.error, c.nrc, c.failures);
+        }
+        List<DecodedValue> values = new ArrayList<>();
+        List<EcuFailure> failures = new ArrayList<>(c.failures);
+        for (EcuMessage m : c.positives) {
+            PidDecoder.Result d = decoder.decodeService02(m, frame);
+            if (d.isMalformed()) {
+                failures.add(new EcuFailure(m.ecu(), ObdError.MALFORMED_RESPONSE, -1, -1, d.malformedReason()));
+            }
+            for (DecodedValue v : d.values()) {
+                if (v.pid() == pid) {
+                    values.add(v);
+                }
+            }
+        }
+        if (values.isEmpty()) {
+            countOutcome(ObdError.MALFORMED_RESPONSE);
+            return ObdResult.failure(ObdError.MALFORMED_RESPONSE, -1, failures);
+        }
+        countOutcome(null);
+        return ObdResult.ok(values, failures);
+    }
+
+    /**
+     * Snapshots a freeze frame: the DTC that stored it ({@code 02 02 frame}; none means no
+     * frame), its supported PIDs, then each PID. The snapshot is cached (spec 5.3).
+     */
+    public synchronized ObdResult<FreezeFrame> snapshotFreezeFrame(int frame) {
+        ObdResult<List<DecodedValue>> dtcResult = readFreezeFrame(0x02, frame);
+        if (!dtcResult.isOk()) {
+            return ObdResult.failure(dtcResult.error(), dtcResult.nrc(), dtcResult.ecuFailures());
+        }
+        Dtc dtc = null;
+        for (DecodedValue v : dtcResult.value()) {
+            if (v.dtc() != null) {
+                dtc = v.dtc();
+                break;
+            }
+        }
+        List<DecodedValue> values = new ArrayList<>(dtcResult.value());
+        List<EcuFailure> failures = new ArrayList<>(dtcResult.ecuFailures());
+        if (dtc != null) {
+            ObdResult<SupportedPids> sp = discover(0x02, frame);
+            failures.addAll(sp.ecuFailures());
+            if (sp.isOk()) {
+                for (int pid : sp.value().all()) {
+                    if (pid % 0x20 == 0 || pid == 0x02) {
+                        continue;
+                    }
+                    ObdResult<List<DecodedValue>> r = readFreezeFrame(pid, frame);
+                    if (r.isOk()) {
+                        values.addAll(r.value());
+                    }
+                    failures.addAll(r.ecuFailures());
+                }
+            }
+        }
+        lastFreezeFrame = new FreezeFrame(frame, dtc, values, clock.nowMillis());
+        return ObdResult.ok(lastFreezeFrame, failures);
+    }
+
+    // ---- Services 03, 07, 0A, 04 -------------------------------------------------------------
+
+    /** Reads stored (03), pending (07) or permanent (0A) DTCs, headers as they are (spec 7). */
+    public ObdResult<List<Dtc>> readDtcs(Dtc.Kind kind) {
+        return readDtcs(kind, false);
+    }
+
+    /**
+     * Reads DTCs. With {@code identifyEcus} the request is sent with headers on, so each DTC
+     * carries its ECU address; headers are switched off again afterwards (spec 4.5, C8).
+     */
+    public synchronized ObdResult<List<Dtc>> readDtcs(Dtc.Kind kind, boolean identifyEcus) {
+        if (kind == Dtc.Kind.FREEZE_FRAME) {
+            throw new IllegalArgumentException("freeze-frame DTCs come from readFreezeFrame(0x02, frame)");
+        }
+        String request = Hex.byteHex(kind.service());
+        ObdResponse r = identifyEcus ? withHeaders(request) : exchange(request, normalTimeout(), true);
+        Classified c = classify(r, kind.service());
+        if (c.error != null) {
+            countOutcome(c.error);
+            return ObdResult.failure(c.error, c.nrc, c.failures);
+        }
+        List<Dtc> dtcs = new ArrayList<>();
+        List<EcuFailure> failures = new ArrayList<>(c.failures);
+        Boolean can = protocol == null ? null : protocol.isCan();
+        for (EcuMessage m : c.positives) {
+            DtcDecoder.Result d = DtcDecoder.decode(m, kind, can);
+            if (d.countMismatch()) {
+                log.debug("DTC count byte says " + d.declaredCount() + ", received " + d.dtcs().size());
+            }
+            if (d.malformed()) {
+                failures.add(new EcuFailure(m.ecu(), ObdError.MALFORMED_RESPONSE, -1, -1, "half a DTC at the end"));
+            }
+            dtcs.addAll(d.dtcs());
+        }
+        countOutcome(null);
+        return ObdResult.ok(dtcs, failures);
+    }
+
+    /**
+     * Clears DTCs (Service 04), only with the user's confirmation. A refusal is reported and
+     * never retried automatically. After {@code 44} the caches are cleared and 03, 07, 0A and
+     * PID 01 are read again to confirm (spec 7.3).
+     */
+    public synchronized ClearResult clearDtcs(ClearConfirmation confirmation) {
+        if (confirmation == null) {
+            throw new IllegalArgumentException("clearing DTCs needs the user's confirmation");
+        }
+        ObdResponse r = exchange("04", normalTimeout(), false);
+        Classified c = classify(r, 0x04);
+        if (c.positives.isEmpty()) {
+            countOutcome(c.error);
+            if (c.error == ObdError.NEGATIVE_RESPONSE) {
+                return new ClearResult(ClearResult.Outcome.REFUSED, c.nrc, null, null, null);
+            }
+            return new ClearResult(ClearResult.Outcome.FAILED, -1, c.error, null, null);
+        }
+        countOutcome(null);
+        lastFreezeFrame = null;
+        List<Dtc> remaining = new ArrayList<>();
+        List<Dtc.Kind> kinds = new ArrayList<>();
+        kinds.add(Dtc.Kind.STORED);
+        kinds.add(Dtc.Kind.PENDING);
+        if (protocol == null || protocol.isCan()) {
+            kinds.add(Dtc.Kind.PERMANENT);
+        }
+        for (Dtc.Kind kind : kinds) {
+            ObdResult<List<Dtc>> d = readDtcs(kind, false);
+            if (d.isOk()) {
+                remaining.addAll(d.value());
+            }
+        }
+        ObdResult<List<DecodedValue>> monitor = readCurrent(0x01);
+        return new ClearResult(ClearResult.Outcome.ACCEPTED, -1, null, remaining,
+                monitor.isOk() ? monitor.value() : null);
+    }
+
+    // ---- Service 09 --------------------------------------------------------------------------
+
+    /** Reads one Service 09 INFOTYPE, headers as they are (spec 8). */
+    public ObdResult<List<VehicleInfo>> readVehicleInfo(int infoType) {
+        return readVehicleInfo(infoType, false);
+    }
+
+    /**
+     * Reads one Service 09 INFOTYPE. With {@code identifyEcus} headers are on for the request,
+     * so each answer carries its ECU address (spec C13), and off again afterwards.
+     */
+    public synchronized ObdResult<List<VehicleInfo>> readVehicleInfo(int infoType, boolean identifyEcus) {
+        String request = "09" + Hex.byteHex(infoType);
+        ObdResponse r = identifyEcus ? withHeaders(request) : exchange(request, normalTimeout(), true);
+        Classified c = classify(r, 0x09);
+        if (c.error != null) {
+            countOutcome(c.error);
+            return ObdResult.failure(c.error, c.nrc, c.failures);
+        }
+        List<VehicleInfo> infos = VehicleInfoDecoder.decode(infoType, c.positives,
+                protocol == null ? null : protocol.isCan());
+        if (infos.isEmpty()) {
+            countOutcome(ObdError.MALFORMED_RESPONSE);
+            return ObdResult.failure(ObdError.MALFORMED_RESPONSE, -1, c.failures);
+        }
+        if (infoType == VehicleInfo.VIN) {
+            vin = infos;
+        }
+        countOutcome(null);
+        return ObdResult.ok(infos, c.failures);
+    }
+
+    // ---- multiple ECUs, raw access -----------------------------------------------------------
+
+    /**
+     * Addresses one ECU physically (CAN only): {@code ATSH 7E0} and {@code ATCRA 7E8} for
+     * 11-bit IDs, {@code ATSH DA xx F1} and {@code ATCRA 18 DA F1 xx} for 29-bit (spec 4.5).
+     *
+     * @param ecu the ECU address as reported: {@code 0x7E8}–{@code 0x7EF}, or the 29-bit source byte
+     */
+    public synchronized ObdResult<Integer> selectEcu(int ecu) {
+        if (protocol == null || !protocol.isCan()) {
+            return ObdResult.failure(ObdError.NOT_SUPPORTED);
+        }
+        String header;
+        String filter;
+        if (protocol.family() == ElmProtocol.Family.CAN_11) {
+            if (ecu < 0x7E8 || ecu > 0x7EF) {
+                throw new IllegalArgumentException("11-bit ECU addresses are 7E8-7EF");
+            }
+            header = "ATSH" + Integer.toHexString(ecu - 8).toUpperCase(java.util.Locale.ROOT);
+            filter = "ATCRA" + Integer.toHexString(ecu).toUpperCase(java.util.Locale.ROOT);
+        } else {
+            header = "ATSHDA" + Hex.byteHex(ecu) + "F1";
+            filter = "ATCRA18DAF1" + Hex.byteHex(ecu);
+        }
+        ElmReply h = send(header, AT_TIMEOUT_MILLIS);
+        ElmReply f = h.isOk() ? send(filter, AT_TIMEOUT_MILLIS) : h;
+        if (!h.isOk() || !f.isOk()) {
+            return ObdResult.failure(errorOf(h.isOk() ? f.status() : h.status()));
+        }
+        selectedEcu = ecu;
+        setState(LinkState.ECU_SELECTED);
+        return ObdResult.ok(ecu);
+    }
+
+    /** Back to functional addressing: {@code ATSH 7DF} (or {@code DB 33 F1}) and {@code ATCRA}. */
+    public synchronized ObdResult<Integer> selectAllEcus() {
+        if (protocol == null || !protocol.isCan()) {
+            return ObdResult.failure(ObdError.NOT_SUPPORTED);
+        }
+        String header = protocol.family() == ElmProtocol.Family.CAN_11 ? "ATSH7DF" : "ATSHDB33F1";
+        ElmReply h = send(header, AT_TIMEOUT_MILLIS);
+        ElmReply f = h.isOk() ? send("ATCRA", AT_TIMEOUT_MILLIS) : h;
+        if (!h.isOk() || !f.isOk()) {
+            return ObdResult.failure(errorOf(h.isOk() ? f.status() : h.status()));
+        }
+        selectedEcu = EcuMessage.UNKNOWN_ECU;
+        setState(LinkState.VEHICLE_CONNECTED);
+        return ObdResult.ok(EcuMessage.UNKNOWN_ECU);
+    }
+
+    /** The physically addressed ECU, or {@link EcuMessage#UNKNOWN_ECU} for all. */
+    public synchronized int selectedEcu() {
+        return selectedEcu;
+    }
+
+    /**
+     * Sends any AT or OBD command and returns the adapter's reply lines, headers included,
+     * before decoding (spec C14). The layer's own state (headers, unsupported commands) follows.
+     */
+    public synchronized ElmReply raw(String command, long timeoutMillis) {
+        return send(command, timeoutMillis);
+    }
+
+    /** Closes the transport. The client cannot be used afterwards. */
+    public synchronized void close() {
+        try {
+            transport.close();
+        } catch (IOException e) {
+            log.debug("closing the transport failed: " + e.getMessage());
+        }
+        setState(LinkState.DISCONNECTED);
+    }
+
+    // ---- plumbing ----------------------------------------------------------------------------
+
+    /** A reply turned into messages, with the adapter-level outcome. */
+    private static final class ObdResponse {
+        final ObdError error;
+        final ElmStatus status;
+        final List<EcuMessage> messages;
+        final ElmReply reply;
+
+        ObdResponse(ObdError error, ElmStatus status, List<EcuMessage> messages, ElmReply reply) {
+            this.error = error;
+            this.status = status;
+            this.messages = messages;
+            this.reply = reply;
+        }
+    }
+
+    /** Messages sorted into positive answers and per-ECU failures. */
+    private static final class Classified {
+        final List<EcuMessage> positives = new ArrayList<>();
+        final List<EcuFailure> failures = new ArrayList<>();
+        ObdError error;
+        int nrc = -1;
+    }
+
+    /** Sends one command; records {@code ?} answers and skips disabled or known-unsupported commands. */
+    private ElmReply send(String command, long timeoutMillis) {
+        String key = Hex.compact(command);
+        if (options.isDisabled(command) || unsupported.contains(key)) {
+            return ElmReply.synthetic(command, ElmStatus.UNKNOWN_COMMAND);
+        }
+        ElmReply reply = session.execute(command, timeoutMillis);
+        if (reply.status() == ElmStatus.UNKNOWN_COMMAND) {
+            unsupported.add(key);
+        } else if (reply.status() == ElmStatus.LINK_LOST) {
+            setState(LinkState.LINK_LOST);
+        }
+        return reply;
+    }
+
+    private ElmReply initStep(int step, String command) {
+        if (options.isDisabled(command)) {
+            step(step, command, "skipped");
+            return null;
+        }
+        ElmReply r = send(command, AT_TIMEOUT_MILLIS);
+        step(step, command, outcome(r));
+        return r;
+    }
+
+    /**
+     * Sends an OBD request with the error handling of spec 9: one resend after STOPPED or a
+     * timeout; link lost after three timeouts in a row; re-init after an adapter reset;
+     * protocol detection once more after CAN ERROR.
+     */
+    private ObdResponse exchange(String request, long timeoutMillis, boolean redetectOnCanError) {
+        if (state == LinkState.LINK_LOST || session.isLinkLost()) {
+            return new ObdResponse(ObdError.LINK_LOST, ElmStatus.LINK_LOST, Collections.<EcuMessage>emptyList(), null);
+        }
+        applyTiming();
+        ElmReply reply = send(request, timeoutMillis);
+        if (reply.status() == ElmStatus.STOPPED || reply.status() == ElmStatus.TIMEOUT) {
+            log.debug("resending " + request + " after " + reply.status());
+            reply = send(request, timeoutMillis);
+        }
+        ElmStatus status = reply.status();
+        if (status == ElmStatus.TIMEOUT) {
+            if (++consecutiveTimeouts >= MAX_CONSECUTIVE_TIMEOUTS) {
+                setState(LinkState.LINK_LOST);
+                return new ObdResponse(ObdError.LINK_LOST, status, Collections.<EcuMessage>emptyList(), reply);
+            }
+        } else if (status != ElmStatus.CANCELLED) {
+            consecutiveTimeouts = 0;
+        }
+        if (status == ElmStatus.BUFFER_FULL) {
+            pollingSlowed = true;
+        }
+        if (status == ElmStatus.ADAPTER_RESET && !reinitializing) {
+            reinitialize();
+            return new ObdResponse(ObdError.ADAPTER_RESET, status, Collections.<EcuMessage>emptyList(), reply);
+        }
+        if (status == ElmStatus.CAN_ERROR && redetectOnCanError && !reinitializing) {
+            log.debug("CAN ERROR on " + request + ": detecting the protocol again");
+            Classified again = detect();
+            if (again.error == null) {
+                return exchange(request, timeoutMillis, false);
+            }
+        }
+        List<EcuMessage> messages = status == ElmStatus.OK
+                ? FrameAssembler.assemble(reply.lines(), session.headersOn(), protocol)
+                : Collections.<EcuMessage>emptyList();
+        return new ObdResponse(errorOf(status), status, messages, reply);
+    }
+
+    private Classified classify(ObdResponse r, int service) {
+        Classified c = new Classified();
+        if (r.error != null) {
+            c.error = r.error;
+            return c;
+        }
+        EcuFailure firstNegative = null;
+        for (EcuMessage m : r.messages) {
+            if (m.isMalformed()) {
+                c.failures.add(new EcuFailure(m.ecu(), ObdError.MALFORMED_RESPONSE, -1, -1, m.malformedReason()));
+            } else if (m.isNegativeResponse()) {
+                if (m.negativeResponseCode() == ObdError.NRC_RESPONSE_PENDING) {
+                    continue;
+                }
+                EcuFailure f = new EcuFailure(m.ecu(), ObdError.NEGATIVE_RESPONSE, m.negativeResponseService(),
+                        m.negativeResponseCode(), ObdError.describeNrc(m.negativeResponseCode()));
+                c.failures.add(f);
+                if (firstNegative == null) {
+                    firstNegative = f;
+                }
+            } else if (m.length() > 0 && m.byteAt(0) == service + 0x40) {
+                c.positives.add(m);
+            } else {
+                log.debug("ignoring a reply to another request: " + m);
+            }
+        }
+        if (c.positives.isEmpty()) {
+            if (firstNegative != null) {
+                c.error = ObdError.NEGATIVE_RESPONSE;
+                c.nrc = firstNegative.nrc();
+            } else if (!c.failures.isEmpty()) {
+                c.error = ObdError.MALFORMED_RESPONSE;
+            } else {
+                c.error = ObdError.NO_DATA;
+            }
+        }
+        return c;
+    }
+
+    private ObdResponse withHeaders(String request) {
+        if (session.headersOn()) {
+            return exchange(request, normalTimeout(), true);
+        }
+        ElmReply on = send("ATH1", AT_TIMEOUT_MILLIS);
+        if (!on.isOk()) {
+            return new ObdResponse(errorOf(on.status()), on.status(), Collections.<EcuMessage>emptyList(), on);
+        }
+        try {
+            return exchange(request, normalTimeout(), true);
+        } finally {
+            send("ATH0", AT_TIMEOUT_MILLIS); // always, on success, failure or cancellation (spec 4.5)
+        }
+    }
+
+    private void applyTiming() {
+        if (timing != LinkOptions.AdaptiveTiming.APP) {
+            return;
+        }
+        int value = appTiming.takePending();
+        if (value >= 0) {
+            send("ATST" + Hex.byteHex(value), AT_TIMEOUT_MILLIS);
+        }
+    }
+
+    private long normalTimeout() {
+        long adapter = timing == LinkOptions.AdaptiveTiming.APP
+                ? appTiming.adapterTimeoutMillis() : DEFAULT_ADAPTER_TIMEOUT_MILLIS;
+        return adapter + APP_MARGIN_MILLIS;
+    }
+
+    /** Setting {@code elm_reset_on_nrc}: re-init after that many bus errors, timeouts or refusals in a row. */
+    private void countOutcome(ObdError error) {
+        int limit = options.resetOnErrorCount();
+        if (limit <= 0 || reinitializing) {
+            return;
+        }
+        if (error == ObdError.BUS_ERROR || error == ObdError.TIMEOUT || error == ObdError.NEGATIVE_RESPONSE) {
+            if (++consecutiveErrors >= limit) {
+                consecutiveErrors = 0;
+                log.debug("re-initialising after " + limit + " errors in a row");
+                reinitialize();
+            }
+        } else if (error == null) {
+            consecutiveErrors = 0;
+        }
+    }
+
+    private void reinitialize() {
+        reinitializing = true;
+        try {
+            initialize();
+        } finally {
+            reinitializing = false;
+        }
+    }
+
+    private InitResult linkLostResult() {
+        setState(LinkState.LINK_LOST);
+        return new InitResult(LinkState.LINK_LOST, ObdError.LINK_LOST, adapterReady ? adapterInfo() : null, null, null);
+    }
+
+    private void setState(LinkState next) {
+        LinkState previous = state;
+        if (previous == next) {
+            return;
+        }
+        state = next;
+        for (LinkListener l : listeners) {
+            l.onStateChanged(previous, next);
+        }
+    }
+
+    private void step(int step, String command, String outcome) {
+        for (LinkListener l : listeners) {
+            l.onInitStep(step, command, outcome);
+        }
+    }
+
+    private static String banner(ElmReply reply) {
+        for (String line : reply.lines()) {
+            if (line.toUpperCase(java.util.Locale.ROOT).startsWith("ELM")) {
+                return line;
+            }
+        }
+        return reply.firstLine();
+    }
+
+    private static String outcome(ElmReply reply) {
+        return outcome(reply.status());
+    }
+
+    private static String outcome(ElmStatus status) {
+        switch (status) {
+            case OK:
+                return "ok";
+            case UNKNOWN_COMMAND:
+                return "unsupported";
+            default:
+                return status.name().toLowerCase(java.util.Locale.ROOT);
+        }
+    }
+
+    static ObdError errorOf(ElmStatus status) {
+        switch (status) {
+            case OK:
+                return null;
+            case UNKNOWN_COMMAND:
+                return ObdError.UNSUPPORTED_COMMAND;
+            case NO_DATA:
+                return ObdError.NO_DATA;
+            case UNABLE_TO_CONNECT:
+                return ObdError.NO_VEHICLE_BUS;
+            case BUS_INIT_ERROR:
+                return ObdError.BUS_INIT_FAILED;
+            case CAN_ERROR:
+            case BUS_ERROR:
+                return ObdError.BUS_ERROR;
+            case BUFFER_FULL:
+                return ObdError.BUFFER_FULL;
+            case STOPPED:
+                return ObdError.STOPPED;
+            case ADAPTER_RESET:
+                return ObdError.ADAPTER_RESET;
+            case TIMEOUT:
+                return ObdError.TIMEOUT;
+            case LINK_LOST:
+                return ObdError.LINK_LOST;
+            case CANCELLED:
+            default:
+                return ObdError.CANCELLED;
+        }
+    }
+}

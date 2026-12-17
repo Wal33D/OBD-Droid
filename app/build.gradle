@@ -9,8 +9,8 @@ android {
         targetSdk 36
         // versionCode is carried over from AndrOBD 2.6.16 (docs/rewrite/PROVENANCE.md). It must only go up:
         // raise it with every release build. versionName is semantic (MAJOR.MINOR.PATCH); About and the logs show it.
-        versionCode 20616
-        versionName '0.1.0'
+        versionCode 20617
+        versionName '1.0.0'
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
@@ -46,9 +46,31 @@ android {
         buildConfig true
     }
 
+    // Upload key for Play: read only from the environment, never from the repo. With any of the four
+    // variables unset the release build is left unsigned (CI and polecats), and Play App Signing re-signs
+    // what is uploaded. OBD_UPLOAD_STORE_FILE is a path to the keystore outside the checkout.
+    def uploadEnv = ['OBD_UPLOAD_STORE_FILE', 'OBD_UPLOAD_STORE_PASSWORD', 'OBD_UPLOAD_KEY_ALIAS', 'OBD_UPLOAD_KEY_PASSWORD']
+            .collectEntries { [(it): providers.environmentVariable(it).orNull] }
+    def uploadKeyConfigured = uploadEnv.values().every { it }
+    signingConfigs {
+        if (uploadKeyConfigured) {
+            release {
+                storeFile file(uploadEnv.OBD_UPLOAD_STORE_FILE)
+                storePassword uploadEnv.OBD_UPLOAD_STORE_PASSWORD
+                keyAlias uploadEnv.OBD_UPLOAD_KEY_ALIAS
+                keyPassword uploadEnv.OBD_UPLOAD_KEY_PASSWORD
+            }
+        }
+    }
+
     buildTypes {
         release {
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (uploadKeyConfigured) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 

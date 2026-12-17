@@ -11,12 +11,16 @@ import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 
 import java.io.File;
+import java.util.Arrays;
+import java.util.Set;
+import java.util.TreeSet;
 
 import javax.xml.parsers.DocumentBuilderFactory;
 
 /**
  * Guards the Play-relevant manifest declarations made for targetSdk 36 (obd-c0s): scoped storage,
- * Bluetooth scan without location, connectedDevice foreground services and predictive back.
+ * Bluetooth scan without location, connectedDevice foreground services and predictive back; and the
+ * permission list the Data safety answers are written from (obd-jln.2).
  * Reads the source manifest; Gradle runs unit tests with the module directory as working directory.
  */
 public class ManifestPolicyTest {
@@ -83,6 +87,54 @@ public class ManifestPolicyTest {
             assertNotNull(name, element);
             assertEquals(name, "connectedDevice", element.getAttributeNS(ANDROID_NS, "foregroundServiceType"));
         }
+    }
+
+    /**
+     * Every permission the app declares, as listed in docs/play/data-safety.md and
+     * docs/privacy-policy.md (obd-jln.2). Adding one means updating both documents, the Play
+     * Console declarations, and this list.
+     */
+    private static final Set<String> DECLARED_PERMISSIONS = new TreeSet<>(Arrays.asList(
+            "android.permission.BLUETOOTH",
+            "android.permission.BLUETOOTH_ADMIN",
+            "android.permission.BLUETOOTH_CONNECT",
+            "android.permission.BLUETOOTH_SCAN",
+            "android.permission.WAKE_LOCK",
+            "android.permission.WRITE_EXTERNAL_STORAGE",
+            "android.permission.ACCESS_NETWORK_STATE",
+            "android.permission.INTERNET",
+            "android.permission.ACCESS_FINE_LOCATION",
+            "android.permission.ACCESS_COARSE_LOCATION",
+            "android.permission.POST_NOTIFICATIONS",
+            "android.permission.FOREGROUND_SERVICE",
+            "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE",
+            "android.permission.CHANGE_NETWORK_STATE",
+            "android.permission.RECORD_AUDIO"));
+
+    @Test
+    public void declaredPermissionsMatchTheDataSafetyList() {
+        Set<String> declared = new TreeSet<>();
+        NodeList nodes = manifest.getElementsByTagName("uses-permission");
+        for (int i = 0; i < nodes.getLength(); i++) {
+            declared.add(((Element) nodes.item(i)).getAttributeNS(ANDROID_NS, "name"));
+        }
+        assertEquals(DECLARED_PERMISSIONS, declared);
+    }
+
+    @Test
+    public void locationIsForegroundOnly() {
+        assertNull("background location (Track Mode and GPS telemetry run in the foreground)",
+                permission("android.permission.ACCESS_BACKGROUND_LOCATION"));
+        assertNull("FOREGROUND_SERVICE_LOCATION (no service reads location)",
+                permission("android.permission.FOREGROUND_SERVICE_LOCATION"));
+        assertNull("FOREGROUND_SERVICE_MICROPHONE (CoPilot listens only while on screen)",
+                permission("android.permission.FOREGROUND_SERVICE_MICROPHONE"));
+    }
+
+    @Test
+    public void legacyBluetoothPermissionsStopAtAndroid11() {
+        assertEquals("30", permission("android.permission.BLUETOOTH").getAttributeNS(ANDROID_NS, "maxSdkVersion"));
+        assertEquals("30", permission("android.permission.BLUETOOTH_ADMIN").getAttributeNS(ANDROID_NS, "maxSdkVersion"));
     }
 
     @Test

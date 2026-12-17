@@ -2,7 +2,9 @@ package com.obddroid.features.copilot.ui;
 
 import android.Manifest;
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.net.Uri;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.speech.RecognitionListener;
@@ -10,10 +12,14 @@ import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.text.TextUtils;
 import android.view.MenuItem;
+import android.view.LayoutInflater;
 import android.view.View;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -32,7 +38,9 @@ import com.google.android.material.textfield.TextInputEditText;
 import android.content.SharedPreferences;
 import androidx.preference.PreferenceManager;
 
+import com.obddroid.BuildConfig;
 import com.obddroid.R;
+import com.obddroid.features.copilot.data.CoPilotAnswerReport;
 import com.obddroid.features.copilot.data.ChatMessage;
 import com.obddroid.features.copilot.data.CoPilotCallback;
 import com.obddroid.features.copilot.data.CoPilotController;
@@ -174,6 +182,76 @@ public class CoPilotActivity extends AppCompatActivity {
         chatAdapter.setSpeakerClickListener((message, speakerButton) -> {
             playResponseAudio(message.getContent(), speakerButton);
         });
+
+        chatAdapter.setReportClickListener(this::showReportDialog);
+    }
+
+    /**
+     * Report a CoPilot answer (Play AI-generated content policy). The user picks a reason and can
+     * add a comment; the report opens in their mail app (or the share sheet when no report address
+     * is configured) so they see exactly what is sent. Nothing leaves the phone without that step.
+     */
+    private void showReportDialog(ChatMessage answer, ChatMessage question, int position) {
+        View view = LayoutInflater.from(this).inflate(R.layout.dialog_copilot_report, null);
+        RadioGroup reasonGroup = view.findViewById(R.id.copilot_report_reasons);
+        EditText noteInput = view.findViewById(R.id.copilot_report_note);
+        String[] labels = getResources().getStringArray(R.array.copilot_report_reasons);
+        CoPilotAnswerReport.Reason[] reasons = CoPilotAnswerReport.Reason.values();
+        for (int i = 0; i < reasons.length && i < labels.length; i++) {
+            RadioButton button = new RadioButton(this);
+            button.setId(View.generateViewId());
+            button.setTag(reasons[i]);
+            button.setText(labels[i]);
+            reasonGroup.addView(button);
+            if (i == 0) {
+                reasonGroup.check(button.getId());
+            }
+        }
+
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.copilot_report_title)
+                .setView(view)
+                .setPositiveButton(R.string.copilot_report_send, (dialog, which) -> {
+                    View checked = reasonGroup.findViewById(reasonGroup.getCheckedRadioButtonId());
+                    CoPilotAnswerReport.Reason reason = checked != null
+                            ? (CoPilotAnswerReport.Reason) checked.getTag()
+                            : CoPilotAnswerReport.Reason.OTHER;
+                    CoPilotAnswerReport report = new CoPilotAnswerReport(reason,
+                            noteInput.getText().toString(), answer.getContent(),
+                            question != null ? question.getContent() : null, answer.getTimestamp());
+                    if (sendReport(report)) {
+                        chatAdapter.markReported(position);
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private boolean sendReport(CoPilotAnswerReport report) {
+        String body = report.body(BuildConfig.VERSION_NAME);
+        String address = BuildConfig.COPILOT_REPORT_EMAIL;
+        Intent intent;
+        if (!TextUtils.isEmpty(address)) {
+            intent = new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + address));
+            intent.putExtra(Intent.EXTRA_EMAIL, new String[]{address});
+        } else {
+            intent = new Intent(Intent.ACTION_SEND);
+            intent.setType("text/plain");
+        }
+        intent.putExtra(Intent.EXTRA_SUBJECT, report.subject());
+        intent.putExtra(Intent.EXTRA_TEXT, body);
+        try {
+            if (TextUtils.isEmpty(address)) {
+                startActivity(Intent.createChooser(intent, getString(R.string.copilot_report_chooser)));
+            } else {
+                startActivity(intent);
+            }
+            Toast.makeText(this, R.string.copilot_report_thanks, Toast.LENGTH_SHORT).show();
+            return true;
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, R.string.copilot_report_no_app, Toast.LENGTH_LONG).show();
+            return false;
+        }
     }
 
     private void setupListeners() {
@@ -337,7 +415,7 @@ public class CoPilotActivity extends AppCompatActivity {
                     showTypingIndicator(false);
                     animateAvatar(false);
 
-                    ChatMessage aiMsg = new ChatMessage(response, false, System.currentTimeMillis());
+                    ChatMessage aiMsg = ChatMessage.aiAnswer(response, System.currentTimeMillis());
                     chatAdapter.addMessage(aiMsg);
 
                     // Scroll to bottom

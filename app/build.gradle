@@ -17,6 +17,11 @@ android {
         // AutoCheck API – override in local.properties (gitignored)
         buildConfigField "String", "AUTOCHECK_API_BASE_URL", "\"${project.findProperty('AUTOCHECK_API_BASE_URL') ?: ''}\""
         buildConfigField "String", "AUTOCHECK_API_KEY", "\"${project.findProperty('AUTOCHECK_API_KEY') ?: ''}\""
+
+        // Where "Report this answer" in CoPilot sends reports (Play AI-generated content policy).
+        // Empty: the report opens in the share sheet instead. Set the support address in
+        // gradle.properties or with -PCOPILOT_REPORT_EMAIL=... once the product domain exists (obd-0n9).
+        buildConfigField "String", "COPILOT_REPORT_EMAIL", "\"${project.findProperty('COPILOT_REPORT_EMAIL') ?: ''}\""
     }
 
     compileOptions {

@@ -2,9 +2,11 @@
 
 <!--
 Draft for the Play listing and the product website (obd-0n9). Written from what the app does in
-app/src/java as of version 0.1.0. Before publishing, the owner fills the two bracketed fields
-(contact email, effective date) and confirms the AutoCheck line. When a feature that sends data
-off the phone is added or changed, update the matching section here in the same change.
+app/src/java as of version 0.1.0; checked against the code again for obd-jln.2 (2026-12-17).
+Before publishing, the owner fills the bracketed fields (contact email, effective date) and
+confirms the vehicle history line. When a feature that sends data off the phone is added or
+changed, update the matching section here, docs/play/data-safety.md and the permission list in
+app/src/test/java/com/obddroid/ManifestPolicyTest.java in the same change.
 -->
 
 **Effective date:** [date of first publication]
@@ -22,8 +24,8 @@ choices you have.
   tracking or crash-reporting SDKs.
 - Vehicle data, scan results, trip logs and settings are stored **on your phone**. We do not
   receive them.
-- Some features you choose to use send specific data to a third-party service (listed below).
-  Nothing is sent to these services unless you use the feature.
+- Some features send specific data to a third-party service (listed below). Apart from VIN
+  decoding, which runs when the app reads your VIN, nothing is sent unless you use the feature.
 - We do not sell or share personal information for advertising.
 
 ## What the app stores on your phone
@@ -33,7 +35,7 @@ choices you have.
 | Live sensor readings (PIDs), fault codes (DTCs), freeze-frame data, readiness monitors | To display diagnostics and keep a scan history |
 | Vehicle identification number (VIN), make, model, year read from the vehicle or decoded | To identify the vehicle, decode it and look up recalls |
 | Vehicle history and saved scan reports | So you can review past scans |
-| Track Mode sessions: sensor data with GPS position, speed and time | To show laps and routes when you use Track Mode |
+| Track Mode sessions and GPS telemetry: sensor data with GPS position, speed and time | To show laps, routes and position alongside sensor data when you turn Track Mode or GPS telemetry on |
 | Custom PID definitions | Your own sensor formulas |
 | CoPilot conversation index (one thread per vehicle VIN) | To continue a CoPilot conversation for that vehicle |
 | Settings, including an OpenAI API key and Remote Telemetry server login if you enter them | To run those features; kept in the app's private storage, which other apps cannot read |
@@ -46,17 +48,20 @@ terms, and you control it in Android settings.
 
 ## When data leaves your phone
 
-Each item below happens only when you use the feature described.
+Each item below happens only when you use the feature described, except VIN decoding, which
+runs once the app has read the VIN from your vehicle (if the phone is offline, the app decodes the
+VIN with its built-in database instead).
 
 | Feature | Data sent | Sent to |
 |---|---|---|
 | VIN decoding | The VIN | U.S. NHTSA vPIC service (vpic.nhtsa.dot.gov) |
 | Recall lookup | The VIN or the make, model and year | U.S. NHTSA recalls service (api.nhtsa.gov) |
-| Vehicle history report | The VIN | AutoCheck vehicle history service [owner: confirm provider and endpoint operator] |
+| Vehicle history report (only in app builds where this service is set up) | The VIN | The vehicle history service that provides AutoCheck reports [owner: confirm provider and who operates the endpoint; if Somnus Labs runs it, change the "does not send anything to Somnus Labs servers" line below] |
 | CoPilot assistant (off by default) | Your chat messages and the vehicle data CoPilot reads to answer (for example fault codes, scan results, VIN) | OpenAI, using the API key **you** enter. Conversations are kept as threads in your OpenAI account until you delete them (Settings > CoPilot > Delete all conversations removes them from OpenAI and from the phone). OpenAI's terms and privacy policy apply to your key |
 | CoPilot spoken replies | The text of CoPilot's replies | OpenAI text-to-speech, using your API key |
 | CoPilot voice input | Your spoken request | Your phone's speech recognition service (for example Google), through Android's standard speech API; the app receives only the recognized text |
-| Remote Telemetry (off by default) | The sensor values you select | The MQTT server **you** configure, with the login you provide |
+| Remote Telemetry (off by default) | The sensor values you select, which can include GPS position and speed if GPS telemetry is on and you select those fields | The MQTT server **you** configure, with the login you provide |
+| Report a CoPilot answer | The reason you pick, your comment, the reported answer, the question before it, the answer time and the app version | The email address or app you choose to send it with; you see the full report before it is sent |
 | Track Mode map | Map tile requests for the area shown | OpenStreetMap tile servers (tile.openstreetmap.org) |
 | Vehicle database update | No personal data; the app downloads a VIN-decoding database file | jsDelivr CDN |
 | Help videos | Opens a link | YouTube, in your browser or the YouTube app |
@@ -65,17 +70,26 @@ Each item below happens only when you use the feature described.
 Like any internet request, these services can see your device's IP address and the time of the
 request. Their handling of data is covered by their own privacy policies.
 
-The app does not send anything to Somnus Labs servers.
+The app does not send anything to Somnus Labs servers. CoPilot answer reports reach us only if
+you send them to us yourself.
+
+## AI-generated answers
+
+CoPilot answers are written by an OpenAI model and can be wrong, incomplete or inappropriate.
+Do not rely on them for safety-critical repairs. Each answer has a **Report this answer** button
+(the flag icon): choose a reason, add a comment if you like, and send the report. We use reports
+to improve CoPilot's instructions and safeguards.
 
 ## Permissions
 
 | Permission | Used for |
 |---|---|
 | Bluetooth / nearby devices | Finding and connecting to your OBD adapter |
-| Location | Track Mode and GPS telemetry (position and speed alongside sensor data); on older Android versions, Bluetooth scanning also requires it |
-| Microphone | CoPilot voice input, only while you are speaking to it |
+| Location (precise or approximate, your choice) | Track Mode and GPS telemetry (position and speed alongside sensor data). Asked for only when you turn one of them on, used only while the app is open, never in the background. Bluetooth does not need it: the app lists your paired adapters and declares that it never derives location from Bluetooth |
+| Microphone | CoPilot voice input, only while you are speaking to it. Asked for the first time you tap the microphone |
 | Notifications | Showing connection status while the app keeps your adapter connected |
-| Foreground service | Keeping the adapter connection alive while you drive |
+| Foreground service (connected device) | Keeping the adapter connection and data logging alive while you drive, with a notification showing |
+| Keep awake | Keeping the dashboard and chart screens updating while they are open |
 | Internet / network state | The online features listed above; Wi-Fi adapters |
 
 USB adapters use Android's USB permission prompt, which appears when you plug the adapter in.

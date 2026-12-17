@@ -459,4 +459,21 @@
         <item>gpt-4o-mini</item>
         <item>gpt-4-turbo</item>
     </string-array>
+    <!-- CoPilot: report an AI answer (Play AI-generated content policy) -->
+    <string name="copilot_report_answer">Report this answer</string>
+    <string name="copilot_report_title">Report this CoPilot answer</string>
+    <string name="copilot_report_message">CoPilot answers are written by an AI model and can be wrong or inappropriate. Tell us what is wrong with this one. You will see the report, with the answer and your question, before it is sent.</string>
+    <string name="copilot_report_note_hint">Comment (optional)</string>
+    <string name="copilot_report_send">Continue</string>
+    <string name="copilot_report_reported">Reported</string>
+    <string name="copilot_report_thanks">Thanks. This answer is marked as reported.</string>
+    <string name="copilot_report_no_app">No mail or sharing app found to send the report.</string>
+    <string name="copilot_report_chooser">Send report with</string>
+    <!-- Same order as CoPilotAnswerReport.Reason -->
+    <string-array name="copilot_report_reasons">
+        <item>Offensive or inappropriate</item>
+        <item>Unsafe advice</item>
+        <item>Wrong or misleading</item>
+        <item>Other</item>
+    </string-array>
 </resources>

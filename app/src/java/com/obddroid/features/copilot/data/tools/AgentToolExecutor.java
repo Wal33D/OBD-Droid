@@ -33,43 +33,34 @@ public class AgentToolExecutor {
     }
 
     /**
-     * Execute tool calls from a Run's required_action.
-     * Returns list of tool outputs to submit back to the API.
+     * Execute the function_call items of a response.
+     * Returns one output per call, to send back as function_call_output items; a call that
+     * fails gets its error as the output, so every call_id is answered.
      */
-    public List<ToolCallResult> executeToolCalls(JSONObject requiredAction) {
+    public List<ToolCallResult> executeToolCalls(List<AgentApiClient.FunctionCall> toolCalls) {
         List<ToolCallResult> results = new ArrayList<>();
 
-        try {
-            JSONObject submitToolOutputs = requiredAction.getJSONObject("submit_tool_outputs");
-            JSONArray toolCalls = submitToolOutputs.getJSONArray("tool_calls");
+        for (AgentApiClient.FunctionCall toolCall : toolCalls) {
+            String toolCallId = toolCall.callId;
+            String toolName = toolCall.name;
 
-            for (int i = 0; i < toolCalls.length(); i++) {
-                JSONObject toolCall = toolCalls.getJSONObject(i);
-                String toolCallId = toolCall.getString("id");
-                JSONObject function = toolCall.getJSONObject("function");
-                String toolName = function.getString("name");
-                String argumentsJson = function.getString("arguments");
+            Log.i(TAG, "Executing tool: " + toolName + " (call ID: " + toolCallId + ")");
 
-                Log.i(TAG, "Executing tool: " + toolName + " (call ID: " + toolCallId + ")");
+            try {
+                JSONObject parameters = new JSONObject(
+                    toolCall.arguments == null || toolCall.arguments.isEmpty() ? "{}" : toolCall.arguments);
+                String output = executeTool(toolName, parameters);
+                results.add(new ToolCallResult(toolCallId, output, true));
 
-                try {
-                    JSONObject parameters = new JSONObject(argumentsJson);
-                    String output = executeTool(toolName, parameters);
-                    results.add(new ToolCallResult(toolCallId, output, true));
+                Log.i(TAG, "Tool " + toolName + " succeeded: " + output.substring(0,
+                    Math.min(100, output.length())));
 
-                    Log.i(TAG, "Tool " + toolName + " succeeded: " + output.substring(0,
-                        Math.min(100, output.length())));
+            } catch (Exception e) {
+                String error = "Tool execution failed: " + e.getMessage();
+                results.add(new ToolCallResult(toolCallId, error, false));
 
-                } catch (Exception e) {
-                    String error = "Tool execution failed: " + e.getMessage();
-                    results.add(new ToolCallResult(toolCallId, error, false));
-
-                    Log.e(TAG, "Tool " + toolName + " failed", e);
-                }
+                Log.e(TAG, "Tool " + toolName + " failed", e);
             }
-
-        } catch (Exception e) {
-            Log.e(TAG, "Failed to parse tool calls from required_action", e);
         }
 
         return results;
@@ -132,16 +123,13 @@ public class AgentToolExecutor {
     }
 
     /**
-     * Get tool schemas for Assistant registration.
-     * Returns list of Tool objects with JSON schemas for the Agent API.
+     * Get the function tool definitions sent with every response request.
+     * Uploaded scan reports reach the model as input_file parts, so there is no file_search tool.
      */
     public List<AgentApiClient.Tool> getToolSchemas() {
         List<AgentApiClient.Tool> toolList = new ArrayList<>();
 
         try {
-            // file_search - Enable retrieval of uploaded scan reports
-            toolList.add(new AgentApiClient.Tool("file_search", null));
-
             // run_full_scan
             JSONObject runFullScanFunc = new JSONObject();
             runFullScanFunc.put("name", "run_full_scan");

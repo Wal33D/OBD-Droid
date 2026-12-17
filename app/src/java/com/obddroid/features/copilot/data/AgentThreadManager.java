@@ -19,11 +19,14 @@ import java.util.Map;
 import com.obddroid.scan.ScanResultsManager;
 
 /**
- * Manages persistent storage of Agent API threads.
- * Threads are keyed by VIN (or session ID) to enable conversation resumption.
+ * Manages persistent storage of CoPilot conversations (one per vehicle).
+ * Conversations are keyed by VIN (or session ID) to enable conversation resumption.
+ * The "thread" names are kept from the Assistants API: the stored value is now an
+ * OpenAI conversation ID (conv_...). A thread_... ID saved before the port can no
+ * longer be read; it is replaced on next use and dropped locally on delete.
  *
  * Storage Strategy:
- * - SharedPreferences for thread_id → VIN/session mapping
+ * - SharedPreferences for conversation_id → VIN/session mapping
  * - Thread metadata stored locally for offline access
  * - Automatic cleanup of old/stale threads
  */
@@ -31,7 +34,8 @@ public class AgentThreadManager {
 
     private static final String TAG = "AgentThreadManager";
     private static final String PREFS_NAME = "agent_threads";
-    private static final String KEY_ASSISTANT_ID = "assistant_id";
+    /** Saved by the Assistants API version; there is no assistant any more. */
+    private static final String KEY_LEGACY_ASSISTANT_ID = "assistant_id";
     private static final String KEY_THREAD_PREFIX = "thread_";
     private static final String KEY_METADATA_PREFIX = "metadata_";
 
@@ -43,15 +47,18 @@ public class AgentThreadManager {
         this.appContext = context.getApplicationContext();
         this.prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         this.apiClient = new AgentApiClient(appContext);
+        if (prefs.contains(KEY_LEGACY_ASSISTANT_ID)) {
+            prefs.edit().remove(KEY_LEGACY_ASSISTANT_ID).apply();
+        }
     }
 
     /**
-     * Get or create a thread for the specified vehicle/session.
-     * Returns existing thread if available, otherwise creates new.
+     * Get or create a conversation for the specified vehicle/session.
+     * Returns the existing conversation if available, otherwise creates one.
      *
      * @param vin Vehicle Identification Number (or session ID)
      * @param metadata Vehicle metadata (make, model, year, etc.)
-     * @return Thread ID
+     * @return Conversation ID
      */
     public String getOrCreateThread(String vin, JSONObject metadata) throws Exception {
         if (vin == null || vin.isEmpty()) {
@@ -60,10 +67,12 @@ public class AgentThreadManager {
 
         // Check if thread already exists for this VIN
         String existingThreadId = getThreadIdForVin(vin);
-        if (existingThreadId != null) {
+        if (existingThreadId != null && !AgentApiClient.Conversation.isConversationId(existingThreadId)) {
+            Log.i(TAG, "Replacing retired Assistants thread " + existingThreadId + " for VIN " + VinMask.mask(vin));
+        } else if (existingThreadId != null) {
             try {
-                // Verify thread still exists on server
-                apiClient.retrieveThread(existingThreadId);
+                // Verify the conversation still exists on the server
+                apiClient.retrieveConversation(existingThreadId);
                 Log.i(TAG, "Resuming existing thread " + existingThreadId + " for VIN " + VinMask.mask(vin));
                 return existingThreadId;
             } catch (Exception e) {
@@ -72,12 +81,11 @@ public class AgentThreadManager {
             }
         }
 
-        // Create new thread
-        AgentApiClient.Thread thread = apiClient.createThread(metadata);
-        saveThreadMapping(vin, thread.id, metadata);
+        AgentApiClient.Conversation conversation = apiClient.createConversation(metadata);
+        saveThreadMapping(vin, conversation.id, metadata);
 
-        Log.i(TAG, "Created new thread " + thread.id + " for VIN " + VinMask.mask(vin));
-        return thread.id;
+        Log.i(TAG, "Created new conversation " + conversation.id + " for VIN " + VinMask.mask(vin));
+        return conversation.id;
     }
 
     /**
@@ -103,13 +111,15 @@ public class AgentThreadManager {
     }
 
     /**
-     * Delete a thread both locally and from the server.
+     * Delete a conversation both locally and from the server.
+     * A retired Assistants thread cannot be reached any more, so it is only removed locally.
      */
     public void deleteThread(String vin) throws Exception {
         String threadId = getThreadIdForVin(vin);
         if (threadId != null) {
-            // Delete from server
-            apiClient.deleteThread(threadId);
+            if (AgentApiClient.Conversation.isConversationId(threadId)) {
+                apiClient.deleteConversation(threadId);
+            }
 
             // Remove from local storage
             SharedPreferences.Editor editor = prefs.edit();
@@ -158,21 +168,6 @@ public class AgentThreadManager {
         }
 
         Log.i(TAG, "Deleted all threads (" + mappings.size() + " total)");
-    }
-
-    /**
-     * Store the assistant ID (created once per app install).
-     */
-    public void saveAssistantId(String assistantId) {
-        prefs.edit().putString(KEY_ASSISTANT_ID, assistantId).apply();
-        Log.i(TAG, "Saved assistant ID: " + assistantId);
-    }
-
-    /**
-     * Retrieve the stored assistant ID.
-     */
-    public String getAssistantId() {
-        return prefs.getString(KEY_ASSISTANT_ID, null);
     }
 
     /**

@@ -25,6 +25,15 @@ android {
         // Empty: the report opens in the share sheet instead. Set the support address in
         // gradle.properties or with -PCOPILOT_REPORT_EMAIL=... once the product domain exists (obd-0n9).
         buildConfigField "String", "COPILOT_REPORT_EMAIL", "\"${project.findProperty('COPILOT_REPORT_EMAIL') ?: ''}\""
+
+        // Map tiles for the GPS previews (Track Mode, GPS Telemetry), review P-9. tile.openstreetmap.org is
+        // not for distributed apps, so the app never uses it (MapTileConfig refuses it). MAP_TILE_URL is an
+        // https raster template from a provider whose terms allow apps, e.g. https://tiles.example/{z}/{x}/{y}.png?key=...
+        // (a provider key here is a client key: restrict it to com.obddroid at the provider). Empty, the
+        // default: no tile is ever requested and the previews show coordinates only. MAP_TILE_ATTRIBUTION
+        // is the provider's credit; "© OpenStreetMap contributors" is always shown after it.
+        buildConfigField "String", "MAP_TILE_URL", "\"${project.findProperty('MAP_TILE_URL') ?: ''}\""
+        buildConfigField "String", "MAP_TILE_ATTRIBUTION", "\"${project.findProperty('MAP_TILE_ATTRIBUTION') ?: ''}\""
     }
 
     compileOptions {

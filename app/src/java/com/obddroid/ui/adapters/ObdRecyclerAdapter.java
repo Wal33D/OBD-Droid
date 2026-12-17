@@ -251,10 +251,12 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
             for (EcuDataPv pv : gpsItems) {
                 items.add(new ListItem(pv, false)); // 2-column grid
             }
-            // Add map preview tile at the end
-            ListItem mapTile = ListItem.createMapTile();
-            items.add(mapTile);
-            DebugLog.d("ObdRecyclerAdapter", "Added map tile to items list. Map tile isMap=" + mapTile.isMap);
+            // Add map preview tile at the end, when this build has a tile source (review P-9)
+            if (com.obddroid.utils.MapTileConfig.isAvailable()) {
+                ListItem mapTile = ListItem.createMapTile();
+                items.add(mapTile);
+                DebugLog.d("ObdRecyclerAdapter", "Added map tile to items list. Map tile isMap=" + mapTile.isMap);
+            }
         }
 
         // Motion Telemetry at the very bottom
@@ -486,6 +488,7 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         public MapViewHolder(@NonNull View itemView) {
             super(itemView);
             mapPreview = itemView.findViewById(R.id.map_preview);
+            com.obddroid.utils.MapTileHelper.bindAttribution(mapPreview, itemView.findViewById(R.id.map_attribution));
         }
     }
 

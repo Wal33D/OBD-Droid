@@ -13,12 +13,33 @@
     app:cardElevation="2dp"
     app:cardBackgroundColor="@color/background_secondary">
 
-    <!-- Map Preview Image (no label) -->
-    <ImageView
-        android:id="@+id/map_preview"
+    <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:scaleType="centerCrop"
-        android:contentDescription="GPS Location Map" />
+        android:layout_height="match_parent">
+
+        <!-- Map Preview Image (no label) -->
+        <ImageView
+            android:id="@+id/map_preview"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="centerCrop"
+            android:contentDescription="GPS Location Map" />
+
+        <!-- Map credit (ODbL): set and shown by MapTileHelper.bindAttribution, hidden without a tile source -->
+        <TextView
+            android:id="@+id/map_attribution"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|end"
+            android:background="#B3FFFFFF"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
+            android:paddingTop="1dp"
+            android:paddingBottom="1dp"
+            android:text="© OpenStreetMap contributors"
+            android:textColor="#FF333333"
+            android:textSize="9sp"
+            android:visibility="gone" />
+    </FrameLayout>
 
 </androidx.cardview.widget.CardView>

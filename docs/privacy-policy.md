@@ -62,7 +62,7 @@ VIN with its built-in database instead).
 | CoPilot voice input | Your spoken request | Your phone's speech recognition service (for example Google), through Android's standard speech API; the app receives only the recognized text |
 | Remote Telemetry (off by default) | The sensor values you select, which can include GPS position and speed if GPS telemetry is on and you select those fields | The MQTT server **you** configure, with the login you provide |
 | Report a CoPilot answer | The reason you pick, your comment, the reported answer, the question before it, the answer time and the app version | The email address or app you choose to send it with; you see the full report before it is sent |
-| Track Mode map | Map tile requests for the area shown | OpenStreetMap tile servers (tile.openstreetmap.org) |
+| GPS map preview (Track Mode, GPS Telemetry; only in app builds where a map tile service is set up) | Map tile requests for the area shown, which reveal roughly where you are | The map tile service named on the map [owner: name the tile provider once one is chosen, obd-jln.12] |
 | Vehicle database update | No personal data; the app downloads a VIN-decoding database file | jsDelivr CDN |
 | Help videos | Opens a link | YouTube, in your browser or the YouTube app |
 | Share / export a report | The report you chose to share | The app or person you pick in Android's share sheet |

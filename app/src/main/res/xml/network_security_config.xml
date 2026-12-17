@@ -2,7 +2,8 @@
 <!--
     HTTP stacks (HttpURLConnection and the like) must use TLS: cleartext is refused for every host.
     No per-host exceptions: the app talks only to https endpoints (OpenAI, NHTSA, the vehicle
-    history proxy, map tiles, database updates), so a private build's VEHICLE_HISTORY_PROXY_URL must be https.
+    history proxy, map tiles, database updates), so a private build's VEHICLE_HISTORY_PROXY_URL and
+    MAP_TILE_URL must be https.
 
     The Wi-Fi ELM327 adapter (user-entered host, usually 192.168.0.10:35000) and MQTT telemetry use
     raw TCP sockets, which this policy does not govern, so they keep working without a cleartext

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- MapTileHelper: the tile URL an ImageView shows or is fetching, so a tile is not downloaded twice. -->
+    <item name="map_tile_url" type="id" />
+</resources>

@@ -491,7 +491,11 @@ class OverlapGateTest(GateTestCase):
         # Only the pid range check names nothing the new packages declare.
         self.assertIn("ok   app/src/java/com/obddroid/link/Linkage.java: 1 matching line(s)", out)
         self.assertIn("4 derived line(s) name identifiers only the new packages declare", out)
+        # The vocabulary rule (obd-1oo) leaves the same lines out on its own.
         code, out = self.overlap("--count-new-api")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("4 line(s) matching only derived files name only API vocabulary", out)
+        code, out = self.overlap("--count-new-api", "--count-vocabulary")
         self.assertEqual(code, pc.EXIT_FAIL, out)
         self.assertIn("FAIL app/src/java/com/obddroid/link/Linkage.java: 5 matching line(s)", out)
 
@@ -541,6 +545,326 @@ class OverlapGateTest(GateTestCase):
             "--cache", os.path.join(self.tmp, "none.git"),
         )
         self.assertEqual(code, pc.EXIT_ERROR, out)
+
+
+# ------------------------------------------- vocabulary and XML idioms (obd-1oo)
+
+OLD_LAYOUT = textwrap.dedent(
+    """\
+    <?xml version="1.0" encoding="utf-8"?>
+    <!-- synthetic derived layout -->
+    <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+        <TextView
+            android:id="@+id/quux_gizmo_banner"
+            android:layout_width="wrap_content"
+            android:textColor="@color/text_primary_dark"
+            android:text="@string/quux_gizmo_label"
+            android:layout_marginStart="@dimen/old_gizmo_margin" />
+        <com.example.oldui.SpindleView
+            android:id="@+id/spindle_dial"
+            android:layout_width="match_parent" />
+    </LinearLayout>
+    """
+)
+
+OLD_PANEL = textwrap.dedent(
+    """\
+    package com.example.oldui;
+
+    public class Panel {
+        static final int GIZMO_TURNS = 7;
+        private SpindleView spindle;
+        void windGizmo(int turns, Object board) {
+            getSupportActionBar().setDisplayHomeAsUpEnabled(true);
+            GaugeBoard.shared().refreshDial(GaugeBoard.DIAL_LIMIT);
+            Log.d(GaugeBoard.TAG, "dial" + GaugeBoard.DIAL_LIMIT);
+            spindle.windGizmo(Panel.GIZMO_TURNS, board);
+            spindle.setTag(R.id.quux_gizmo_banner, turns);
+            float sprocketPitch = turns * 0.5f + GIZMO_TURNS;
+            Toast.makeText(this, "Spindle is not wound", Toast.LENGTH_LONG).show();
+            int[] table = {
+                0x11, 0x22, 0x33, 0x44, 0x55,
+            };
+        }
+    }
+    """
+)
+
+GAUGE_BOARD = textwrap.dedent(
+    """\
+    package own;
+
+    public final class GaugeBoard {
+        static final String TAG = "gauges";
+        static final int DIAL_LIMIT = 9;
+        static GaugeBoard shared() { return null; }
+        void refreshDial(int limit) { }
+    }
+    """
+)
+
+
+class VocabularyGateTest(GateTestCase):
+    """Mayor's ruling on obd-7ba.14: XML layout idioms and API vocabulary (obd-1oo)."""
+
+    def setUp(self):
+        super().setUp()
+        run_git(self.repo, "checkout", "-q", "main")
+        write(
+            self.repo, pc.DERIVED_PATHS_FILE,
+            DERIVED_LIST
+            + "app/src/main/res/layout/old_screen.xml\napp/src/main/res/values/old_dimens.xml\n",
+        )
+        write(self.repo, pc.NEW_PACKAGES_FILE, NEW_PACKAGES + "app/src/main/res/layout/home_*.xml\n")
+        write(self.repo, "app/src/main/res/layout/old_screen.xml", OLD_LAYOUT)
+        write(
+            self.repo, "app/src/main/res/values/old_dimens.xml",
+            '<resources>\n    <dimen name="old_gizmo_margin">4dp</dimen>\n</resources>\n',
+        )
+        write(
+            self.repo, "app/src/main/res/values/colors.xml",
+            '<resources>\n    <color name="text_primary_dark">#DE000000</color>\n'
+            '    <string name="quux_gizmo_label">Gizmo</string>\n</resources>\n',
+        )
+        write(self.repo, "app/src/java/oldui/Panel.java", OLD_PANEL)
+        write(self.repo, "app/src/java/oldui/SpindleView.java", "public class SpindleView { }\n")
+        write(self.repo, "app/src/java/own/GaugeBoard.java", GAUGE_BOARD)
+        commit(self.repo, "derived layout and panel")
+        run_git(self.repo, "checkout", "-q", "-B", "feature", "main")
+
+    def overlap(self, *extra):
+        return call(overlap_check.main, "--repo", self.repo, "--base", "main", "--no-upstream", *extra)
+
+    HOME_LAYOUT = textwrap.dedent(
+        """\
+        <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+            <TextView
+                android:id="@+id/home_banner"
+                android:layout_width="wrap_content"
+                android:textColor="@color/text_primary_dark"
+                android:text="@string/quux_gizmo_label" />
+            <androidx.appcompat.widget.AppCompatTextView
+                android:layout_width="match_parent" />
+        </LinearLayout>
+        """
+    )
+
+    def test_layout_idioms_do_not_count(self):
+        write(self.repo, "app/src/main/res/layout/home_screen.xml", self.HOME_LAYOUT)
+        commit(self.repo, "home layout")
+        code, out = self.overlap()
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("matching res XML line(s) are layout idioms; not counted", out)
+        self.assertNotIn("home_screen.xml:", out)
+        code, out = self.overlap("--count-idioms")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("FAIL app/src/main/res/layout/home_screen.xml", out)
+
+    def test_derived_layout_block_with_derived_ids_fails(self):
+        planted = self.HOME_LAYOUT.replace(
+            "    <androidx.appcompat.widget.AppCompatTextView\n",
+            "    <TextView\n"
+            '        android:id="@+id/quux_gizmo_banner"\n'
+            '        android:layout_width="wrap_content"\n'
+            '        android:layout_marginStart="@dimen/old_gizmo_margin" />\n'
+            "    <com.example.oldui.SpindleView\n"
+            '        android:id="@+id/spindle_dial"\n',
+        )
+        write(self.repo, "app/src/main/res/layout/home_screen.xml", planted)
+        commit(self.repo, "planted layout")
+        code, out = self.overlap()
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        # Two derived-only ids, a derived-only dimen and a derived custom view.
+        self.assertIn("FAIL app/src/main/res/layout/home_screen.xml: 4 matching line(s)", out)
+
+    def test_id_declared_in_a_non_derived_file_is_vocabulary(self):
+        run_git(self.repo, "checkout", "-q", "main")
+        write(
+            self.repo, "app/src/main/res/values/ids.xml",
+            '<resources>\n    <item name="quux_gizmo_banner" type="id"/>\n'
+            '    <item name="spindle_dial" type="id"/>\n'
+            '    <dimen name="old_gizmo_margin">4dp</dimen>\n</resources>\n',
+        )
+        commit(self.repo, "ids")
+        run_git(self.repo, "checkout", "-q", "-B", "feature", "main")
+        planted = self.HOME_LAYOUT.replace(
+            "    <androidx.appcompat.widget.AppCompatTextView\n",
+            "    <TextView\n"
+            '        android:id="@+id/quux_gizmo_banner"\n'
+            '        android:layout_marginStart="@dimen/old_gizmo_margin" />\n'
+            "    <com.example.oldui.SpindleView\n"
+            '        android:id="@+id/spindle_dial"\n',
+        )
+        write(self.repo, "app/src/main/res/layout/home_screen.xml", planted)
+        commit(self.repo, "planted layout")
+        code, out = self.overlap()
+        # Only the derived custom view still counts.
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("ok   app/src/main/res/layout/home_screen.xml: 1 matching line(s)", out)
+
+    def java(self, body):
+        return "package com.obddroid.link;\n\nclass Home {\n    void render(int turns) {\n" + body + "    }\n}\n"
+
+    def test_lines_naming_only_vocabulary_do_not_count(self):
+        write(
+            self.repo, "app/src/java/com/obddroid/link/Home.java",
+            self.java(
+                "        getSupportActionBar().setDisplayHomeAsUpEnabled(true);\n"
+                "        GaugeBoard.shared().refreshDial(GaugeBoard.DIAL_LIMIT);\n"
+                '        Log.d(GaugeBoard.TAG, "dial" + GaugeBoard.DIAL_LIMIT);\n'
+            ),
+        )
+        commit(self.repo, "home")
+        code, out = self.overlap()
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("3 line(s) matching only derived files name only API vocabulary", out)
+        code, out = self.overlap("--count-vocabulary")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("FAIL app/src/java/com/obddroid/link/Home.java: 3 matching line(s)", out)
+
+    def test_statement_with_derived_only_names_fails(self):
+        write(
+            self.repo, "app/src/java/com/obddroid/link/Home.java",
+            self.java(
+                "        spindle.windGizmo(Panel.GIZMO_TURNS, board);\n"
+                "        spindle.setTag(R.id.quux_gizmo_banner, turns);\n"
+                "        float sprocketPitch = turns * 0.5f + GIZMO_TURNS;\n"
+            ),
+        )
+        commit(self.repo, "planted statements")
+        code, out = self.overlap()
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("FAIL app/src/java/com/obddroid/link/Home.java: 3 matching line(s)", out)
+        self.assertNotIn("API vocabulary", out)
+
+    def test_prose_and_number_rows_still_count(self):
+        write(
+            self.repo, "app/src/java/com/obddroid/link/Home.java",
+            self.java(
+                '        Toast.makeText(this, "Spindle is not wound", Toast.LENGTH_LONG).show();\n'
+                "        int[] t = {\n            0x11, 0x22, 0x33, 0x44, 0x55,\n        };\n"
+                "        getSupportActionBar().setDisplayHomeAsUpEnabled(true);\n"
+            ),
+        )
+        commit(self.repo, "prose")
+        code, out = self.overlap()
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("ok   app/src/java/com/obddroid/link/Home.java: 2 matching line(s)", out)
+
+    def test_upstream_match_still_counts(self):
+        upstream = os.path.join(self.tmp, "upstream")
+        os.makedirs(upstream)
+        run_git(upstream, "init", "-q", "-b", "master")
+        write(upstream, "src/U.java", "class U {\n" + OLD_PANEL.split("{", 1)[1])
+        commit(upstream, "upstream")
+        write(
+            self.repo, "app/src/java/com/obddroid/link/Home.java",
+            self.java(
+                "        getSupportActionBar().setDisplayHomeAsUpEnabled(true);\n"
+                "        GaugeBoard.shared().refreshDial(GaugeBoard.DIAL_LIMIT);\n"
+                '        Log.d(GaugeBoard.TAG, "dial" + GaugeBoard.DIAL_LIMIT);\n'
+            ),
+        )
+        commit(self.repo, "home")
+        code, out = call(
+            overlap_check.main, "--repo", self.repo, "--base", "main",
+            "--cache", os.path.join(self.tmp, "cache", "mirror.git"),
+            "--upstream-url", upstream, "--upstream-ref", "master",
+        )
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("FAIL app/src/java/com/obddroid/link/Home.java: 3 matching line(s)", out)
+
+
+class VocabularyUnitTest(unittest.TestCase):
+    def setUp(self):
+        self.v = pc.Vocabulary()
+        self.v.add_derived(OLD_PANEL, "app/src/java/oldui/Panel.java")
+        self.v.add_derived("public class SpindleView { }\n", "app/src/java/oldui/SpindleView.java")
+        self.v.add_derived(OLD_LAYOUT, "app/src/main/res/layout/old_screen.xml")
+        self.v.add_non_derived(GAUGE_BOARD, "app/src/java/own/GaugeBoard.java")
+        self.path = "app/src/main/res/layout/home.xml"
+
+    def test_xml_idioms(self):
+        for line in (
+            "</LinearLayout>",
+            "<androidx.recyclerview.widget.RecyclerView",
+            'android:layout_width="match_parent"',
+            'android:orientation="vertical" android:gravity="center_vertical|start">',
+            '<TextView android:textAppearance="?android:attr/textAppearanceLarge" />',
+            'android:background="?attr/selectableItemBackground"',
+            'android:id="@+id/home_only_id"',
+            'android:text="@string/declared_nowhere_in_tree"',
+            'xmlns:android="http://schemas.android.com/apk/res/android"',
+        ):
+            self.assertTrue(pc.is_xml_idiom(line, self.v, self.path), line)
+        for line in (
+            'android:id="@+id/quux_gizmo_banner"',
+            'android:layout_width="match_parent" android:id="@id/spindle_dial"',
+            "<com.example.oldui.SpindleView",
+            "</com.example.oldui.SpindleView>",
+            'android:text="Spindle is not wound"',
+            '<string name="x">Some words</string>',
+            'tools:context=".oldui.Panel"',
+        ):
+            self.assertFalse(pc.is_xml_idiom(line, self.v, self.path), line)
+
+    def test_api_vocabulary(self):
+        p = "app/src/java/com/obddroid/link/Home.java"
+        self.assertTrue(pc.is_api_vocabulary("GaugeBoard.shared().refreshDial(GaugeBoard.DIAL_LIMIT);", self.v, p))
+        self.assertTrue(pc.is_api_vocabulary("view.setVisibility(View.GONE);", self.v, p))
+        self.assertTrue(pc.is_api_vocabulary("findViewById(R.id.home_only_id);", self.v, p))
+        self.assertFalse(pc.is_api_vocabulary("findViewById(R.id.spindle_dial);", self.v, p))
+        self.assertFalse(pc.is_api_vocabulary("spindle.windGizmo(GIZMO_TURNS, board);", self.v, p))
+        self.assertFalse(pc.is_api_vocabulary("0x11, 0x22, 0x33, 0x44, 0x55,", self.v, p))
+        self.assertFalse(pc.is_api_vocabulary('Log.d(TAG, "Spindle is not wound");', self.v, p))
+
+    def test_own_declaration_does_not_whitewash_itself(self):
+        # A non-derived file that declares a derived name only vouches for other files.
+        self.v.add_non_derived("class Copy { void windGizmo(int t, Object b) {} }\n", "own/Copy.java")
+        line = "spindle.windGizmo(turns, board);"
+        self.assertFalse(pc.is_api_vocabulary(line.replace("spindle", "GaugeBoard"), self.v, "own/Copy.java"))
+        self.v.add_derived("class Q { Object spindle; void f(int turns, Object board) {} }\n", "oldui/Q.java")
+        self.assertFalse(pc.is_api_vocabulary(line, self.v, "own/Other.java"))  # locals still count
+
+    def test_non_derived_locals_and_sdk_members(self):
+        p = "app/src/java/com/obddroid/link/Home.java"
+        self.v.add_derived("class Builder { boolean f(Menu menu) { return true; } }\n", "oldui/B.java")
+        line = "return super.onPrepareOptionsMenu(menu);"
+        self.assertFalse(pc.is_api_vocabulary(line, self.v, p))
+        # A parameter a non-derived file declares too is vocabulary.
+        self.v.add_non_derived("class Own { void g(Menu menu) { } }\n", "own/Own.java")
+        self.assertTrue(pc.is_api_vocabulary(line, self.v, p))
+        # Builder is declared in a derived file, but here it is a member of an SDK type.
+        self.assertTrue(pc.is_api_vocabulary("new AlertDialog.Builder(this)", self.v, p))
+        self.assertFalse(pc.is_api_vocabulary("Builder dialogBuilder = new Builder();", self.v, p))
+
+    def test_derived_overrides_and_locals(self):
+        names = pc.declared_identifiers(
+            "class A extends B {\n  @Override\n  public void onResume() { int localCount = 0;"
+            " for (String part : parts) {} run(x -> x); }\n  void ownMethod(Bundle state) {}\n}\n",
+            "A.java", locals_too=True, skip_overrides=True,
+        )
+        self.assertNotIn("onResume", names)
+        for n in ("A", "ownMethod", "localCount", "part", "x", "state"):
+            self.assertIn(n, names)
+
+    def test_declared_resources(self):
+        self.assertEqual(
+            pc.declared_resources(None, "app/src/main/res/drawable-hdpi/ic_dial.9.png"),
+            {("drawable", "ic_dial")},
+        )
+        res = pc.declared_resources(
+            '<resources>\n  <style name="Theme.Dial" parent="Base">\n    <item name="x">1</item>\n'
+            '  </style>\n  <string-array name="dial_modes"/>\n  <item name="dial_id" type="id"/>\n</resources>\n',
+            "app/src/main/res/values-night/themes.xml",
+        )
+        self.assertEqual(res, {("style", "Theme_Dial"), ("array", "dial_modes"), ("id", "dial_id")})
 
 
 # ----------------------------------------------------------------------- blame

@@ -422,8 +422,27 @@ def _enum_constants(src: str, start: int) -> Set[str]:
     return names
 
 
-def declared_identifiers(text: str, path: str) -> Set[str]:
+_VAR_DECL = re.compile(
+    r"(?<![\w$.])(" + _QUAL + r"(?:\s*<[\w$.,?\[\] <>]*>)?(?:\s*\[\])*)\s+(" + _ID + r")\s*(?=[=;,):])")
+_KOTLIN_VAR = re.compile(r"\b(?:val|var)\s+(" + _ID + r")")
+_LAMBDA_PARAMS = re.compile(r"(?:\(([\w$,\s]*)\)|(?<![\w$.])(" + _ID + r"))\s*->")
+
+
+def _is_override(src: str, start: int) -> bool:
+    """True if the declaration starting at ``start`` carries @Override (or Kotlin override)."""
+    head = max(src.rfind(";", 0, start), src.rfind("{", 0, start), src.rfind("}", 0, start))
+    prefix = src[head + 1 : start]
+    return "@Override" in prefix or re.search(r"\boverride\b", prefix) is not None
+
+
+def declared_identifiers(
+    text: str, path: str, locals_too: bool = False, skip_overrides: bool = False
+) -> Set[str]:
     """Names a Java or Kotlin file declares: types, enum constants, methods, constants.
+
+    ``locals_too`` adds fields, local variables, parameters and lambda parameters.
+    ``skip_overrides`` leaves out methods marked @Override (Kotlin ``override``): their
+    name belongs to the type they override, often the SDK.
 
     A regular-expression reading, not a parser: it may miss a declaration or take a
     rare expression for one.
@@ -432,15 +451,236 @@ def declared_identifiers(text: str, path: str) -> Set[str]:
         return set()
     src = strip_strings(strip_c_comments(text))
     names = set(_TYPE_DECL.findall(src))
-    names.update(_KOTLIN_FUN.findall(src))
     names.update(_CONSTANT_DECL.findall(src))
+    for m in _KOTLIN_FUN.finditer(src):
+        if not (skip_overrides and _is_override(src, m.start())):
+            names.add(m.group(1))
     for m in _ENUM_OPEN.finditer(src):
         names.update(_enum_constants(src, m.end()))
     for m in _METHOD_DECL.finditer(src):
         type_word = m.group(1).split("<")[0].strip().rsplit(".", 1)[-1]
-        if type_word not in _NOT_A_TYPE:
-            names.add(m.group(2))
+        if type_word in _NOT_A_TYPE:
+            continue
+        if skip_overrides and _is_override(src, m.start()):
+            continue
+        names.add(m.group(2))
+    if locals_too:
+        for m in _VAR_DECL.finditer(src):
+            type_word = m.group(1).split("<")[0].strip().rsplit(".", 1)[-1]
+            if type_word not in _NOT_A_TYPE:
+                names.add(m.group(2))
+        names.update(_KOTLIN_VAR.findall(src))
+        for m in _LAMBDA_PARAMS.finditer(src):
+            names.update(_ID_RX.findall(m.group(1) or m.group(2) or ""))
     return names - JAVA_KEYWORDS
+
+
+# ------------------------------------------- API vocabulary and XML idioms (obd-1oo)
+
+# Mayor's ruling on obd-7ba.14 (2026-12-17). A line that matches only a derived file is
+# not a match when every name on it is API vocabulary: declared (locals included) by a non-derived
+# file of OBD-Droid at the merge base other than the file under check, or declared by no
+# derived file and no AndrOBD file (an SDK or library name; a member named through such a
+# type, as in AlertDialog.Builder, is one too). In res/**/*.xml, closing tags, bare opening tags and attribute
+# lines whose values are literals or references to resources that are not declared only
+# in derived files are idioms. Names and resources declared only in derived files (and,
+# for names, AndrOBD) still count; so do prose literals and lines with no name at all.
+
+RES_FILE_TYPES = {
+    "layout", "drawable", "mipmap", "menu", "anim", "animator", "xml", "raw", "color",
+    "font", "navigation", "interpolator", "transition",
+}
+_VALUE_TAG_TYPES = {
+    "string": "string", "color": "color", "dimen": "dimen", "style": "style", "attr": "attr",
+    "declare-styleable": "styleable", "integer": "integer", "bool": "bool", "array": "array",
+    "string-array": "array", "integer-array": "array", "plurals": "plurals",
+    "fraction": "fraction", "drawable": "drawable", "id": "id",
+}
+_RES_PATH = re.compile(r"(?:^|/)res/([a-z]+)(?:-[^/]*)?/([^/]+)$")
+_XML_TAG_OPEN = re.compile(r"<([\w.:-]+)((?:\s+[\w.:-]+\s*=\s*(?:\"[^\"]*\"|'[^']*'))*)\s*/?>", re.DOTALL)
+_XML_ATTR = re.compile(r"([\w.:-]+)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')")
+_ID_DECL = re.compile(r"@\+id/([\w.]+)")
+_XML_CLOSE = re.compile(r"^</([\w.:-]+)\s*>$")
+_XML_BARE_OPEN = re.compile(r"^<([\w.:-]+)\s*/?>?$")
+_XML_ATTR_LINE = re.compile(
+    r"^(?:<([\w.:-]+)\s+)?((?:[\w.:-]+\s*=\s*(?:\"[^\"]*\"|'[^']*')\s*)+)(?:/?>)?$")
+_RES_REF = re.compile(r"^[@?](\+)?(?:\*?([\w.]+):)?(?:([\w-]+)/)?([\w.]+)$")
+_R_REF = re.compile(r"(?<![\w$.])(?:[\w$]+\.)*R\.(\w+)\.(\w+)")
+_CLASS_NAME = re.compile(r"^\.?" + _ID + r"(?:\." + _ID + r")+$")
+_PROSE = re.compile(r"[A-Za-z]{2,}\s+[A-Za-z]{2,}")
+_NUMBER = re.compile(r"(?<![\w$])\.?\d[\w.]*")
+_QUALIFIED = re.compile(r"(?<![\w$])" + _ID + r"(?:\s*\.\s*" + _ID + r")*")
+_NAME_ATTRS = {"class", "name", "context", "onClick", "layout_behavior"}
+
+
+def is_res_xml(path: str) -> bool:
+    return extension(path) == ".xml" and ("/" + path).find("/res/") >= 0
+
+
+def _res_key(rtype: str, name: str) -> Tuple[str, str]:
+    return (rtype, name.replace(".", "_"))
+
+
+def declared_resources(text: Optional[str], path: str) -> Set[Tuple[str, str]]:
+    """(type, name) of the Android resources a file declares.
+
+    A file under res/<type>/ declares itself; a values file declares its <string>,
+    <color>, <style>, ... entries; any res XML declares the ids it names as ``@+id/``.
+    ``text`` may be None for a binary file.
+    """
+    m = _RES_PATH.search(path)
+    if not m:
+        return set()
+    rtype, fname = m.group(1), m.group(2)
+    out: Set[Tuple[str, str]] = set()
+    if rtype in RES_FILE_TYPES:
+        out.add(_res_key(rtype, fname.split(".")[0]))
+    if text is None or extension(path) != ".xml":
+        return out
+    text = _XML_COMMENT.sub("", text)
+    out.update(_res_key("id", n) for n in _ID_DECL.findall(text))
+    if rtype == "values":
+        for tag in _XML_TAG_OPEN.finditer(text):
+            attrs = {a: v1 or v2 for a, v1, v2 in _XML_ATTR.findall(tag.group(2))}
+            name = attrs.get("name")
+            if not name:
+                continue
+            kind = _VALUE_TAG_TYPES.get(tag.group(1))
+            if tag.group(1) == "item" and attrs.get("type"):
+                kind = attrs["type"]
+            if kind:
+                out.add(_res_key(kind, name))
+    return out
+
+
+class Vocabulary:
+    """Who declares which names and resources at the merge base (obd-1oo).
+
+    ``api`` and ``res``: name (or (type, name)) -> the non-derived files that declare it.
+    ``derived_names`` and ``derived_res``: what derived files (and, for names, AndrOBD)
+    declare. A name counts for a file when a derived file declares it and no non-derived
+    file other than the one being checked (under its path at the merge base too, given
+    in ``aliases`` for a moved file) does.
+    """
+
+    def __init__(self) -> None:
+        self.api: Dict[str, Set[str]] = {}
+        self.res: Dict[Tuple[str, str], Set[str]] = {}
+        self.derived_names: Set[str] = set()
+        self.derived_res: Set[Tuple[str, str]] = set()
+        self.aliases: Dict[str, str] = {}  # path at rev -> path at the merge base
+
+    def _self(self, path: str) -> Set[str]:
+        return {path, self.aliases.get(path, path)}
+
+    def add_non_derived(self, text: Optional[str], path: str) -> None:
+        if text is not None:
+            for name in declared_identifiers(text, path, locals_too=True):
+                self.api.setdefault(name, set()).add(path)
+        for key in declared_resources(text, path):
+            self.res.setdefault(key, set()).add(path)
+
+    def add_derived(self, text: Optional[str], path: str) -> None:
+        if text is not None:
+            self.derived_names |= declared_identifiers(text, path, locals_too=True, skip_overrides=True)
+        self.derived_res |= declared_resources(text, path)
+
+    def name_counts(self, name: str, path: str) -> bool:
+        if name not in self.derived_names:
+            return False
+        return not (self.api.get(name, set()) - self._self(path))
+
+    def is_sdk_type(self, name: str) -> bool:
+        """A capitalised name no OBD-Droid, derived or AndrOBD file declares."""
+        return name[:1].isupper() and name not in self.derived_names and name not in self.api
+
+    def resource_counts(self, rtype: str, name: str, path: str) -> bool:
+        key = _res_key(rtype, name)
+        if key not in self.derived_res:
+            return False
+        return not (self.res.get(key, set()) - self._self(path))
+
+
+def _has_prose(norm: str) -> bool:
+    return any(_PROSE.search(s) for s in _STRING_RX.findall(norm))
+
+
+def is_api_vocabulary(norm: str, vocab: Vocabulary, path: str) -> bool:
+    """True if a normalised Java or Kotlin line names only API vocabulary and literals.
+
+    ``R.<type>.<name>`` is read as a resource reference. A line with no name at all (a
+    row of numbers) or with a prose string literal is not vocabulary.
+    """
+    if _has_prose(norm):
+        return False
+    src = strip_strings(norm)
+    refs = _R_REF.findall(src)
+    if any(vocab.resource_counts(t, n, path) for t, n in refs):
+        return False
+    src = _NUMBER.sub(" ", _R_REF.sub(" ", src))
+    names: Set[str] = set()
+    for chain in _QUALIFIED.finditer(src):
+        parts = re.split(r"\s*\.\s*", chain.group(0))
+        # Members named through an SDK type (AlertDialog.Builder, View.GONE) are SDK.
+        names.add(parts[0])
+        if not vocab.is_sdk_type(parts[0]):
+            names.update(parts[1:])
+    names -= JAVA_KEYWORDS
+    if not names and not refs:
+        return False
+    return not any(vocab.name_counts(n, path) for n in names)
+
+
+def _class_name_ok(value: str, vocab: Vocabulary, path: str) -> bool:
+    return not any(vocab.name_counts(n, path) for n in _ID_RX.findall(value))
+
+
+def _xml_value_ok(tag: Optional[str], attr: str, value: str, vocab: Vocabulary, path: str) -> bool:
+    if attr.startswith("xmlns"):
+        return True
+    if value.startswith("@") or value.startswith("?"):
+        if value in ("@null", "@empty"):
+            return True
+        m = _RES_REF.match(value)
+        if not m:
+            return False
+        if m.group(2) == "android":
+            return True
+        rtype = m.group(3) or ("attr" if value.startswith("?") else None)
+        return rtype is not None and not vocab.resource_counts(rtype, m.group(4), path)
+    if _PROSE.search(value):
+        return False
+    local = attr.rsplit(":", 1)[-1]
+    if "/values" in path and tag in _VALUE_TAG_TYPES and local == "name":
+        return not vocab.resource_counts(_VALUE_TAG_TYPES[tag], value, path)
+    if local == "parent":
+        return not vocab.resource_counts("style", value, path)
+    if _CLASS_NAME.match(value) or local in _NAME_ATTRS:
+        return _class_name_ok(value, vocab, path)
+    return True
+
+
+def is_xml_idiom(norm: str, vocab: Vocabulary, path: str) -> bool:
+    """True if a normalised res XML line is a layout idiom.
+
+    Closing tags, opening tags with no attributes on the line, and lines of attributes
+    whose values are literals or references to resources not declared only in derived
+    files. A tag that names a class (a custom view) must name API vocabulary.
+    """
+    for rx in (_XML_CLOSE, _XML_BARE_OPEN):
+        m = rx.match(norm)
+        if m:
+            return _class_name_ok(m.group(1), vocab, path)
+    m = _XML_ATTR_LINE.match(norm)
+    if not m:
+        return False
+    tag = m.group(1)
+    if tag and "." in tag and not _class_name_ok(tag, vocab, path):
+        return False
+    return all(
+        _xml_value_ok(tag, attr, v1 or v2, vocab, path)
+        for attr, v1, v2 in _XML_ATTR.findall(m.group(2))
+    )
 
 
 def decode(blob: bytes) -> Optional[str]:

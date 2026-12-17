@@ -149,6 +149,40 @@ python3 tools/provenance/blame_check.py   --base origin/main --integrator
   left out; `--count-new-api` keeps them. With `--no-upstream` the AndrOBD names are not
   known, so more lines are left out than in the full run. Declarations are read with
   regular expressions (`provenance_common.declared_identifiers`), not a parser.
+- **XML layout idioms** (obd-1oo, mayor's ruling on obd-7ba.14). In `res/**/*.xml` the
+  overlap gate does not count, against AndrOBD or the derived files:
+  - closing tags (`</LinearLayout>`) and opening tags with no attribute on the line
+    (`<TextView`);
+  - attribute lines (with or without the opening tag, `/>` or `>`) whose every value is
+    a literal (`vertical`, `match_parent`, `16dp`, `#DE000000`), an `@android:` or
+    `?android:` reference, `@null`, or a reference to a resource that is *not declared
+    only in derived files*. A resource is declared by its file under `res/<type>/`, by
+    a `<string>`, `<color>`, `<style>`, `<item type="id">` ... entry in a values file,
+    or by `@+id/` in any res XML; the declarations are read from the tree at the merge
+    base. A library resource, declared nowhere in the tree, is an idiom.
+  These still count: a reference (`@id/`, `@+id/`, `@string/`, `@layout/`, `@dimen/`,
+  `?attr/` ...) declared in a derived file and in no non-derived file other than the one
+  being checked; a tag, `class`, `android:name`, `tools:context` or `onClick` that names
+  a class or method only derived code declares (a derived custom view); a literal with
+  two or more words (prose, such as hard-coded text); and any line that is not tags and
+  attributes only (`<string name="x">Text</string>`). `--count-idioms` counts XML idioms
+  too.
+- **API vocabulary** (obd-1oo, extends obd-pcy). In Java and Kotlin, a line that matches
+  only the derived files, not AndrOBD, is not counted when every name on it (outside
+  string and number literals) is API vocabulary:
+  - declared by a non-derived file of OBD-Droid at the merge base: types, methods,
+    constants, enum constants, fields, locals and parameters; the file under check does
+    not vouch for itself, under its path at the merge base either when it was moved; or
+  - an SDK or library name: declared by no derived file and no AndrOBD file (methods
+    marked `@Override` there do not count as declarations). A member named through such
+    a type (`AlertDialog.Builder`, `View.GONE`) is one too.
+  `R.<type>.<name>` is read as a resource reference, under the XML rule above. Lines
+  that match AndrOBD keep counting at full strength; so do lines with a prose string
+  literal (two or more words) and lines with no name at all (rows of numbers). Names
+  are read with regular expressions (`provenance_common.declared_identifiers` with
+  `locals_too`), not a parser. The run prints how many lines each rule left out;
+  `--count-vocabulary` counts them. `--show` marks a derived match that AndrOBD also
+  holds with `(also upstream@...)`.
 - **Derived paths for blame.** Every version of `derived-paths.txt` in the history
   counts, so a path stays covered after the integrator deletes it and its entry. Each
   listed file's earlier names (`git log --follow`) count too.

@@ -435,6 +435,18 @@ the rewrite.
   - **Failure.** Any new file with 3 or more matching lines of at least 14 characters
     fails, unless the line is on a short allowlist of Java and Android boilerplate kept
     beside the script.
+  - **What is not a match** (mayor, 2026-12-17, on obd-7ba.14; obd-1oo). One-line Java
+    idioms (obd-bd2) and derived lines written against the new API (obd-pcy), as in the
+    gates' README. In `res/**/*.xml`: closing tags, opening tags with no attributes on
+    the line, and attribute lines whose values are literals or references to resources
+    declared in a non-derived file (or in no file of the tree: library resources). An
+    attribute whose `@id`, `@string`, `@layout` ... reference is declared only in
+    derived files still counts. In Java and Kotlin, a line that matches only the derived
+    files is not a match when its only non-keyword tokens are API vocabulary
+    (identifiers declared in any non-derived file of OBD-Droid at the merge base, other
+    than the file under check), Java and Android SDK names (declared by no derived and
+    no AndrOBD file) and literals; prose literals and lines with no identifier still
+    count. The comparison with AndrOBD is unchanged for Java.
   - **Output.** File names and counts. `--show` prints the matching lines, for reviewers
     only.
 - **Blame gate:** `git blame -w -C -C -M` over the new packages. No line may come from a

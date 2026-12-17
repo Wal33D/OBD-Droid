@@ -247,11 +247,13 @@ adb shell am start -n com.obddroid/.ui.activities.MainActivity
 | Unit tests | `./gradlew :app:testDebugUnitTest` |
 | Lint & static analysis | `./gradlew :app:lintDebug` |
 | Instrumentation tests | `./gradlew :app:connectedDebugAndroidTest` |
-| Generate signed bundle | `./gradlew :app:bundleRelease` |
+| Release bundle (AAB, R8-minified) | `./gradlew :app:bundleRelease` |
 
 **Environment toggles**
 - `gradle.properties` houses feature flags, logging verbosity, and Claude API settings.
 - `app/build.gradle` encapsulates flavors, signing configs, and dependency graph.
+- The release bundle is signed with the upload key only when `OBD_UPLOAD_STORE_FILE` (keystore path, outside the repo), `OBD_UPLOAD_STORE_PASSWORD`, `OBD_UPLOAD_KEY_ALIAS` and `OBD_UPLOAD_KEY_PASSWORD` are all set; otherwise it is built unsigned. Keys and passwords never go in the repo.
+- R8 keep rules live in `app/proguard-rules.pro`: a class read by Gson or by reflection needs a rule there. The R8 mapping file is `app/build/outputs/mapping/release/mapping.txt`; keep it with each upload to de-obfuscate crash traces.
 
 ---
 

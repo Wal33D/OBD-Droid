@@ -3,7 +3,7 @@
 
 > **Profile Created:** October 23, 2025 6:31 PM
 > **Profile Type:** `BASELINE`
-> **VIN:** 778459 (last 6)
+> **VIN:** 000000 (invented example id, not a real VIN)
 
 ---
 
@@ -12,7 +12,7 @@
 
 | Field | Value | Source |
 |-------|-------|--------|
-| **VIN** | 1N6AD0EV1HN778459 | Mode 09 PID 02 |
+| **VIN** | 1N6AD0EV0HN000000 (invented example, fails the check digit) | Mode 09 PID 02 |
 | **Year** | 2017 | VIN decode |
 | **Make** | NISSAN | VIN decode |
 | **Model** | Frontier | VIN decode |
@@ -50,7 +50,7 @@ ECU Software:       (Not available)
 
 **Log Command:**
 ```bash
-adb logcat -d | grep -E "ECU.*Discovery|Mode.*09" > logs/778459_ecu_scan.log
+adb logcat -d | grep -E "ECU.*Discovery|Mode.*09" > logs/000000_ecu_scan.log
 ```
 
 ---
@@ -80,7 +80,7 @@ adb logcat -d | grep -E "ECU.*Discovery|Mode.*09" > logs/778459_ecu_scan.log
 
 **Log Command:**
 ```bash
-adb logcat -d | grep -E "OBD_SVC_READ_CODES|PENDINGCODES|PERMACODES" > logs/778459_fault_codes.log
+adb logcat -d | grep -E "OBD_SVC_READ_CODES|PENDINGCODES|PERMACODES" > logs/000000_fault_codes.log
 ```
 
 ---
@@ -92,7 +92,7 @@ adb logcat -d | grep -E "OBD_SVC_READ_CODES|PENDINGCODES|PERMACODES" > logs/7784
 
 **Log Command:**
 ```bash
-adb logcat -d | grep -E "OBD_SVC_FREEZEFRAME|Frame.*0" > logs/778459_freeze_frame.log
+adb logcat -d | grep -E "OBD_SVC_FREEZEFRAME|Frame.*0" > logs/000000_freeze_frame.log
 ```
 
 ---
@@ -162,7 +162,7 @@ adb logcat -d | grep -E "OBD_SVC_FREEZEFRAME|Frame.*0" > logs/778459_freeze_fram
 
 **Log Command:**
 ```bash
-adb logcat -d | grep -E "OBD_SVC_DATA|PID.*0x" > logs/778459_live_data_idle.log
+adb logcat -d | grep -E "OBD_SVC_DATA|PID.*0x" > logs/000000_live_data_idle.log
 ```
 
 ---
@@ -173,7 +173,7 @@ adb logcat -d | grep -E "OBD_SVC_DATA|PID.*0x" > logs/778459_live_data_idle.log
 
 **Log Command:**
 ```bash
-adb logcat -d | grep -E "Speed.*60|Load.*[5-9][0-9]" > logs/778459_live_data_driving.log
+adb logcat -d | grep -E "Speed.*60|Load.*[5-9][0-9]" > logs/000000_live_data_driving.log
 ```
 
 ---
@@ -230,7 +230,7 @@ adb logcat -d | grep -E "Speed.*60|Load.*[5-9][0-9]" > logs/778459_live_data_dri
 
 **Log Command:**
 ```bash
-adb logcat -d | grep -E "Emissions|Monitor.*Status|IUMPR" > logs/778459_emissions.log
+adb logcat -d | grep -E "Emissions|Monitor.*Status|IUMPR" > logs/000000_emissions.log
 ```
 
 ---
@@ -335,15 +335,15 @@ adb logcat -d | grep -E "Emissions|Monitor.*Status|IUMPR" > logs/778459_emission
 
 ### Log Files Generated
 ```
-logs/778459_ecu_scan.log (partial)
-logs/778459_live_data_idle.log
-logs/778459_emissions.log
-logs/778459_complete_session.log
+logs/000000_ecu_scan.log (partial)
+logs/000000_live_data_idle.log
+logs/000000_emissions.log
+logs/000000_complete_session.log
 ```
 
 **Generate Complete Log:**
 ```bash
-adb logcat -d | grep -E "ObdProt|Mode.*0[0-9]|OBD_SVC|ECU" > logs/778459_complete_session.log
+adb logcat -d | grep -E "ObdProt|Mode.*0[0-9]|OBD_SVC|ECU" > logs/000000_complete_session.log
 ```
 
 ---

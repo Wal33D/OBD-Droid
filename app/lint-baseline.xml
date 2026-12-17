@@ -15763,8 +15763,8 @@
 
     <issue
         id="HardcodedText"
-        message="Hardcoded string &quot;VIN: 1N6AD0EV1HN778459&quot;, should use `@string` resource"
-        errorLine1="                android:text=&quot;VIN: 1N6AD0EV1HN778459&quot;"
+        message="Hardcoded string &quot;VIN: 1N6AD0EV0HN000000&quot;, should use `@string` resource"
+        errorLine1="                android:text=&quot;VIN: 1N6AD0EV0HN000000&quot;"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/item_thread.xml"

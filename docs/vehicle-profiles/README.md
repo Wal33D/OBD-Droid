@@ -1,7 +1,9 @@
 # Vehicle Profiles
 **OBD-Droid Baseline & Diagnostic Records**
 
-Central hub for vehicle profile reports captured with OBD-Droid. Use this folder to document baseline scans, diagnostic snapshots, and post-repair confirmations for every stock unit.
+Central hub for vehicle profile reports captured with OBD-Droid. Use this folder to document baseline scans, diagnostic snapshots, and post-repair confirmations for each vehicle scanned.
+
+> **Privacy:** this repo is public. Never commit a real VIN, the last digits of one, a stock number, a plate, an owner or a location. The example profiles below use invented ids (`000000`, `000001`) and an invented VIN that fails the check digit; see [CONTRIBUTING.md](../../CONTRIBUTING.md#privacy-first-no-vins).
 
 ---
 
@@ -10,8 +12,8 @@ Central hub for vehicle profile reports captured with OBD-Droid. Use this folder
 ```
 vehicle-profiles/
 ├── README.md                        ← Overview + template
-├── 2022_GMC_Canyon_VIN107528.md      ← Example profile (diagnostic)
-└── 2017_Nissan_Frontier_VIN778459.md ← Example profile (baseline)
+├── 2022_GMC_Canyon_VIN000001.md      ← Example profile (diagnostic)
+└── 2017_Nissan_Frontier_VIN000000.md ← Example profile (baseline)
 ```
 
 ---
@@ -19,12 +21,12 @@ vehicle-profiles/
 ## 🚀 Quick Start
 
 1. **Scan the vehicle** with OBD-Droid (Modes 01/02/03/06/07/09 as needed) and gather screenshots/logs.
-2. **Create a new profile file** named `YYYY_Make_Model_VINXXXXXX.md` (use last 6 of VIN for uniqueness).
+2. **Create a new profile file** named `YYYY_Make_Model_VINXXXXXX.md` (use an invented 6-digit id for uniqueness, never digits from the real VIN).
 3. **Copy the template section below** (`## 📋 Vehicle Profile Template`) into the new file.
 4. **Fill in each section** with data from the scan, highlighting abnormal readings and action items.
 5. **Update over time**: add notes for repairs, follow-up scans, and final verification.
 
-Tip: Keep supporting artifacts (screenshots, logs) in a matching folder under `vehicle-profiles/<VIN>/` if needed.
+Tip: Keep supporting artifacts (screenshots, logs) in a matching folder under `vehicle-profiles/<id>/` if needed, and keep real scans and logs out of the repo.
 
 ---
 

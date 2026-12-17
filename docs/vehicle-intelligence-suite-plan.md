@@ -513,7 +513,7 @@ Display Response with Streaming (optional)
 - **Thread Metadata**:
   ```json
   {
-    "vin": "1N6AD0EV1HN778459",
+    "vin": "1N6AD0EV0HN000000",
     "make": "NISSAN",
     "model": "Frontier",
     "year": 2017,

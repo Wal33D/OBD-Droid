@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ids the main screen's own code names (docs/ui-spec.md section 4) that no layout of the new
+     main screen declares: the cards are made in code, and the service ids stay for
+     MainMenuController. -->
+<resources>
+    <item name="card_live_data" type="id" />
+    <item name="card_test_control" type="id" />
+    <item name="card_fault_codes" type="id" />
+    <item name="card_fuel_economy" type="id" />
+    <item name="card_emissions" type="id" />
+    <item name="card_vehicle_history" type="id" />
+    <item name="card_vehicle_recalls" type="id" />
+    <item name="card_ecu_list" type="id" />
+    <item name="card_vehicle_info" type="id" />
+    <item name="card_copilot" type="id" />
+    <item name="card_full_scan" type="id" />
+    <item name="card_track_mode" type="id" />
+    <item name="service_home" type="id" />
+    <item name="service_none" type="id" />
+    <item name="service_data" type="id" />
+    <item name="service_testcontrol" type="id" />
+    <item name="service_codes" type="id" />
+</resources>

@@ -67,3 +67,26 @@ app/src/main/res/values/themes_settings.xml
 app/src/java/com/obddroid/ui/valueviews/
 app/src/test/java/com/obddroid/ui/valueviews/
 app/src/main/res/values/value_screens.xml
+
+# P6 main screen and navigation (obd-7ba.14, R6b): files added beside the reused main-screen
+# classes in ui/activities, so they can use those package-private classes
+app/src/java/com/obddroid/ui/activities/HomeActivity.java
+app/src/java/com/obddroid/ui/activities/HomeCards.java
+app/src/java/com/obddroid/ui/activities/HomeConnector.java
+app/src/java/com/obddroid/ui/activities/HomeIntents.java
+app/src/java/com/obddroid/ui/activities/HomeResponses.java
+app/src/java/com/obddroid/ui/activities/HomeSession.java
+app/src/java/com/obddroid/ui/activities/HomeStatus.java
+app/src/java/com/obddroid/ui/activities/HomeTestControl.java
+app/src/test/java/com/obddroid/ui/activities/HomeCardsTest.java
+app/src/test/java/com/obddroid/ui/activities/HomeConnectorTest.java
+app/src/test/java/com/obddroid/ui/activities/HomeResponsesTest.java
+app/src/test/java/com/obddroid/ui/activities/HomeStatusTest.java
+app/src/test/java/com/obddroid/ui/activities/HomeTestControlTest.java
+app/src/main/res/layout/activity_home.xml
+app/src/main/res/layout/home_card.xml
+app/src/main/res/layout/home_test_row.xml
+app/src/main/res/menu/home_toolbar.xml
+app/src/main/res/values/ids_home.xml
+app/src/main/res/values/dimens_home.xml
+app/src/main/res/values/strings_home.xml

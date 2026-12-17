@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Main screen (docs/ui-spec.md 3.1). -->
+<resources>
+    <string name="home_title">OBD-Droid</string>
+
+    <string name="home_status_not_connected">Not connected</string>
+    <string name="home_status_connecting">Connecting to the adapter…</string>
+    <string name="home_status_adapter_ready">Adapter ready, looking for the vehicle</string>
+    <string name="home_status_vehicle_connected">Vehicle connected</string>
+    <string name="home_status_ecu_selected">ECU selected</string>
+    <string name="home_status_no_vehicle_data">No answer from the vehicle. Is the ignition on?</string>
+    <string name="home_status_link_lost">Connection lost</string>
+
+    <string name="home_action_connect">Connect</string>
+    <string name="home_action_disconnect">Connected: tap to disconnect</string>
+    <string name="home_action_help">Help</string>
+    <string name="home_action_settings">Settings</string>
+    <string name="home_close">Close</string>
+
+    <string name="home_card_live_data">Live Data</string>
+    <string name="home_card_test_control">Test Control</string>
+    <string name="home_card_fault_codes">Fault Codes</string>
+    <string name="home_card_fuel_economy">Fuel Economy</string>
+    <string name="home_card_emissions">Emissions</string>
+    <string name="home_card_vehicle_history">Vehicle History</string>
+    <string name="home_card_recalls">Safety Recalls</string>
+    <string name="home_card_ecu_list">ECU Modules</string>
+    <string name="home_card_vehicle_info">VIN Decoder</string>
+    <string name="home_card_copilot">CoPilot</string>
+    <string name="home_card_full_scan">Full Scan</string>
+    <string name="home_card_track_mode">Track Mode</string>
+
+    <string name="home_disconnect_title">Disconnect?</string>
+    <string name="home_disconnect_message">This closes the connection to the adapter.</string>
+    <string name="home_disconnect_yes">Disconnect</string>
+    <string name="home_disconnect_no">Not now</string>
+
+    <string name="home_picker_nothing">No adapter was chosen.</string>
+    <string name="home_reconnect_no_address">The last adapter\'s address is not saved. Choose it again.</string>
+    <plurals name="home_reconnect_wait">
+        <item quantity="one">Wait %d second before reconnecting.</item>
+        <item quantity="other">Wait %d seconds before reconnecting.</item>
+    </plurals>
+
+    <string name="home_usb_attached_title">USB adapter plugged in</string>
+    <string name="home_usb_attached_message">Connect to the USB adapter now?</string>
+    <string name="home_usb_attached_connect">Choose and connect</string>
+
+    <string name="home_ecu_not_ready">Connect to the vehicle first: no ECU has answered yet.</string>
+    <string name="home_test_control_loading">Asking the vehicle for its on-board tests…</string>
+    <string name="home_test_control_empty">The vehicle lists no on-board tests.</string>
+    <string name="home_test_control_unsupported">This vehicle does not support Test Control (service 08).</string>
+    <string name="home_test_ecu">ECU %1$s</string>
+    <string name="home_test_run">Run test (not supported yet)</string>
+    <string name="home_request_refused">The vehicle refused the request (response code %1$s).</string>
+    <string name="home_request_failed">The request failed (%1$s).</string>
+
+    <string name="home_help_title">Home screen</string>
+    <string name="home_help_message">Tap the plug icon to choose an adapter and connect. When connected the icon turns green; tap it to disconnect.\n\nTap a card to open a feature, or press and hold it to read what it does.\n\nThe bar at the bottom shows the connected vehicle; tap it for details.</string>
+</resources>

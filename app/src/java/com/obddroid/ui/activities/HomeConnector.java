@@ -1,0 +1,319 @@
+package com.obddroid.ui.activities;
+
+import com.obddroid.connection.ConnectionMedium;
+import com.obddroid.connection.ConnectionState;
+import com.obddroid.connection.VehicleStatus;
+import com.obddroid.ui.model.OperatingMode;
+
+/**
+ * Connect, disconnect and reconnect for the main screen (docs/ui-spec.md 3.1), without views.
+ * <p>
+ * The adapter picker's result says what to connect to; this class saves it as the last adapter,
+ * asks the {@link Link} to connect and sets the mode. It also decides the once-per-process
+ * auto-reconnect, the reconnect to the last adapter and the 15 s cooldown of a manual one, using
+ * the session's {@link MainConnectionState}.
+ */
+final class HomeConnector {
+
+    /** Preference keys of the last adapter, shared with the adapter picker. */
+    static final String KEY_LAST_ADAPTER_TYPE = "LAST_ADAPTER_TYPE";
+    static final String KEY_LAST_BT_ADDRESS = "LAST_DEV_ADDRESS";
+    static final String KEY_NETWORK_ADDRESS = "DEVICE_ADDRESS";
+    static final String KEY_NETWORK_PORT = "DEVICE_PORT";
+    /** Name the adapter gave when it last connected, for the auto-reconnect countdown. */
+    static final String KEY_LAST_ADAPTER_NAME = "last_adapter_name";
+    /** The picker's secure Bluetooth switch. */
+    static final String KEY_BT_SECURE = "bt_secure_connection";
+
+    /** The picker's value of {@code adapter_type} for the demo source. */
+    static final String PICKED_DEMO = "DEMO";
+
+    /** Port of a Wi-Fi adapter when none is saved. */
+    static final int DEFAULT_NETWORK_PORT = 35000;
+
+    /** The parts of LinkService the main screen uses. */
+    interface Link {
+        void setMedium(ConnectionMedium medium);
+
+        void connectBluetooth(String address, boolean secure);
+
+        /**
+         * Connects to the USB port the picker chose.
+         *
+         * @return false when the picker left no port
+         */
+        boolean connectUsb();
+
+        void connectNetwork(String host, int port);
+
+        void startDemo();
+
+        void stopDemo();
+
+        void disconnect();
+
+        /** The adapter connection, or null when no link exists yet. */
+        ConnectionState state();
+
+        boolean isDemoRunning();
+    }
+
+    /** The saved preferences this class reads and writes. */
+    interface Settings {
+        String getString(String key);
+
+        int getInt(String key, int fallback);
+
+        boolean getBoolean(String key, boolean fallback);
+
+        void putString(String key, String value);
+
+        void putInt(String key, int value);
+    }
+
+    /** What a picker result did. */
+    enum Picked {
+        /** An adapter connection was started. */
+        CONNECTING,
+        /** The demo source was started. */
+        DEMO,
+        /** The result named nothing usable; nothing was started. */
+        INVALID
+    }
+
+    /** What a reconnect to the last adapter does. */
+    static final class Reconnect {
+        enum Kind {
+            /** A connection was started. */
+            CONNECTING,
+            /** The picker has to choose: USB, no adapter yet, or an unknown type. */
+            OPEN_PICKER,
+            /** The saved address is missing: say so, then open the picker. */
+            MISSING_ADDRESS,
+            /** A manual reconnect came too soon; {@link #secondsLeft} says how long to wait. */
+            COOLDOWN
+        }
+
+        final Kind kind;
+        final long secondsLeft;
+
+        private Reconnect(Kind kind, long secondsLeft) {
+            this.kind = kind;
+            this.secondsLeft = secondsLeft;
+        }
+
+        static Reconnect of(Kind kind) {
+            return new Reconnect(kind, 0);
+        }
+    }
+
+    private final HomeSession session;
+    private final Link link;
+    private final Settings settings;
+
+    HomeConnector(HomeSession session, Link link, Settings settings) {
+        this.session = session;
+        this.link = link;
+        this.settings = settings;
+    }
+
+    /**
+     * Acts on the adapter picker's result.
+     *
+     * @param adapterType {@code adapter_type}: BLUETOOTH, USB, NETWORK or DEMO
+     * @param btAddress   {@code device_address}, for Bluetooth
+     * @param networkIp   {@code network_ip}, for Wi-Fi
+     * @param networkPort {@code network_port}, for Wi-Fi; 0 or less for the default
+     */
+    Picked onPickerResult(String adapterType, String btAddress, String networkIp, int networkPort) {
+        if (adapterType == null) {
+            return Picked.INVALID;
+        }
+        switch (adapterType) {
+            case MainConnectionState.ADAPTER_BLUETOOTH:
+                if (isBlank(btAddress)) {
+                    return Picked.INVALID;
+                }
+                settings.putString(KEY_LAST_ADAPTER_TYPE, adapterType);
+                settings.putString(KEY_LAST_BT_ADDRESS, btAddress);
+                connectBluetooth(btAddress);
+                return Picked.CONNECTING;
+            case MainConnectionState.ADAPTER_USB:
+                settings.putString(KEY_LAST_ADAPTER_TYPE, adapterType);
+                return connectUsb() ? Picked.CONNECTING : Picked.INVALID;
+            case MainConnectionState.ADAPTER_NETWORK:
+                if (isBlank(networkIp)) {
+                    return Picked.INVALID;
+                }
+                int port = networkPort > 0 ? networkPort : DEFAULT_NETWORK_PORT;
+                settings.putString(KEY_LAST_ADAPTER_TYPE, adapterType);
+                settings.putString(KEY_NETWORK_ADDRESS, networkIp);
+                settings.putInt(KEY_NETWORK_PORT, port);
+                connectNetwork(networkIp, port);
+                return Picked.CONNECTING;
+            case PICKED_DEMO:
+                session.startConnection(OperatingMode.DEMO);
+                link.startDemo();
+                return Picked.DEMO;
+            default:
+                return Picked.INVALID;
+        }
+    }
+
+    /** True while an adapter connection is open or opening, or the demo runs. */
+    boolean isLinkUp() {
+        ConnectionState state = link.state();
+        return link.isDemoRunning()
+                || state == ConnectionState.CONNECTED
+                || state == ConnectionState.CONNECTING;
+    }
+
+    /**
+     * Drops whatever is connected, without asking (the connect icon, before the picker opens).
+     */
+    void dropConnection() {
+        boolean demo = link.isDemoRunning();
+        ConnectionState state = link.state();
+        // Mode first: the link may report OFFLINE at once, and that is not a lost connection.
+        session.endConnection(false);
+        if (demo) {
+            link.stopDemo();
+        }
+        if (state == ConnectionState.CONNECTED || state == ConnectionState.CONNECTING) {
+            link.disconnect();
+        }
+    }
+
+    /**
+     * The disconnect the user confirmed. Only one runs at a time, and nothing happens when nothing
+     * is connected, so a second trigger does not stop the link again.
+     *
+     * @return true when this call disconnected
+     */
+    boolean disconnect() {
+        MainConnectionState guard = session.connection;
+        if (!guard.beginDisconnect()) {
+            return false;
+        }
+        try {
+            if (session.mode() == OperatingMode.OFFLINE && !isLinkUp()) {
+                return false;
+            }
+            dropConnection();
+            return true;
+        } finally {
+            guard.endDisconnect();
+        }
+    }
+
+    /**
+     * The adapter connection changed.
+     *
+     * @return true when the connection dropped without the user asking (show "connection lost")
+     */
+    boolean onConnectionState(ConnectionState state) {
+        if (state == ConnectionState.OFFLINE && session.mode() == OperatingMode.ONLINE) {
+            session.endConnection(true);
+            return true;
+        }
+        return false;
+    }
+
+    /** The link reported a vehicle status; a selected ECU is remembered. */
+    void onVehicleStatus(VehicleStatus status) {
+        session.setVehicleStatus(status);
+        if (status == VehicleStatus.ECU_SELECTED) {
+            session.connection.setEcuUserSelected(true);
+        }
+    }
+
+    /** The adapter told its name: kept for the next auto-reconnect countdown. */
+    void onDeviceName(String name) {
+        if (!isBlank(name)) {
+            settings.putString(KEY_LAST_ADAPTER_NAME, name);
+        }
+    }
+
+    /**
+     * The once-per-process auto-reconnect check, for the screen's first resume.
+     */
+    MainConnectionState.AutoReconnect checkAutoReconnect(boolean enabled) {
+        MainConnectionState.AutoReconnect decision = session.connection.checkAutoReconnect(
+                enabled, settings.getString(KEY_LAST_ADAPTER_TYPE), isLinkUp(), null);
+        if (decision == MainConnectionState.AutoReconnect.COUNTDOWN
+                && session.mode() != OperatingMode.OFFLINE) {
+            return MainConnectionState.AutoReconnect.NOT_OFFLINE;
+        }
+        return decision;
+    }
+
+    /** The name the countdown shows for the last adapter. */
+    String lastAdapterName() {
+        String name = settings.getString(KEY_LAST_ADAPTER_NAME);
+        return MainConnectionState.adapterDisplayName(
+                settings.getString(KEY_LAST_ADAPTER_TYPE), name, name);
+    }
+
+    /**
+     * Reconnects to the last adapter.
+     *
+     * @param manual true when the user asked; a manual reconnect waits out the cooldown
+     * @param now    current time in milliseconds
+     */
+    Reconnect reconnect(boolean manual, long now) {
+        MainConnectionState guard = session.connection;
+        if (manual) {
+            long wait = guard.reconnectCooldownSecondsLeft(now);
+            if (wait > 0) {
+                return new Reconnect(Reconnect.Kind.COOLDOWN, wait);
+            }
+        }
+        String btAddress = settings.getString(KEY_LAST_BT_ADDRESS);
+        String networkIp = settings.getString(KEY_NETWORK_ADDRESS);
+        switch (MainConnectionState.planReconnect(
+                settings.getString(KEY_LAST_ADAPTER_TYPE), btAddress, networkIp)) {
+            case BLUETOOTH:
+                guard.markReconnectAttempt(now);
+                connectBluetooth(btAddress);
+                return Reconnect.of(Reconnect.Kind.CONNECTING);
+            case NETWORK:
+                guard.markReconnectAttempt(now);
+                connectNetwork(networkIp, settings.getInt(KEY_NETWORK_PORT, DEFAULT_NETWORK_PORT));
+                return Reconnect.of(Reconnect.Kind.CONNECTING);
+            case BLUETOOTH_NO_ADDRESS:
+            case NETWORK_NO_ADDRESS:
+                return Reconnect.of(Reconnect.Kind.MISSING_ADDRESS);
+            case USB_MANUAL:
+            case NO_ADAPTER:
+            case UNKNOWN_TYPE:
+            default:
+                return Reconnect.of(Reconnect.Kind.OPEN_PICKER);
+        }
+    }
+
+    private void connectBluetooth(String address) {
+        session.startConnection(OperatingMode.ONLINE);
+        link.setMedium(ConnectionMedium.BLUETOOTH);
+        link.connectBluetooth(address, settings.getBoolean(KEY_BT_SECURE, false));
+    }
+
+    private boolean connectUsb() {
+        session.startConnection(OperatingMode.ONLINE);
+        link.setMedium(ConnectionMedium.USB);
+        if (!link.connectUsb()) {
+            session.endConnection(false);
+            return false;
+        }
+        return true;
+    }
+
+    private void connectNetwork(String host, int port) {
+        session.startConnection(OperatingMode.ONLINE);
+        link.setMedium(ConnectionMedium.NETWORK);
+        link.connectNetwork(host, port);
+    }
+
+    private static boolean isBlank(String s) {
+        return s == null || s.trim().isEmpty();
+    }
+}

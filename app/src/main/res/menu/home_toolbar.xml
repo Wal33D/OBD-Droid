@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Main screen toolbar (docs/ui-spec.md 3.1). The ids are the ones MainMenuController handles. -->
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <item
+        android:id="@+id/secure_connect_scan"
+        android:icon="@drawable/ic_device_connect"
+        android:title="@string/home_action_connect"
+        app:showAsAction="always" />
+
+    <item
+        android:id="@+id/disconnect"
+        android:icon="@drawable/ic_device_connected"
+        android:title="@string/home_action_disconnect"
+        android:visible="false"
+        app:showAsAction="always" />
+
+    <item
+        android:id="@+id/action_info"
+        android:icon="@drawable/ic_info_24"
+        android:title="@string/home_action_help"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/settings"
+        android:icon="@drawable/ic_settings_24"
+        android:title="@string/home_action_settings"
+        app:showAsAction="never" />
+</menu>

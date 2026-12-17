@@ -28,6 +28,36 @@ no upstream cache offline). The land-bot treats 1 and 2 alike: FIX-FIRST.
 
 ## How the land-bot runs them
 
+The refinery runs one command on every merge request, from the root of its rehearsal
+checkout (obd-e4a):
+
+```bash
+python3 tools/provenance/land_gate.py --notify-mayor
+```
+
+`land_gate.py` does the steps below in order and ends with one summary:
+
+1. If the branch changes anything under `tools/provenance/`, it runs the unit tests
+   (`python3 -m unittest discover -s tools/provenance/tests`).
+2. It reads the bead title: `--title`, or `bd show <id> --json` with the id from
+   `--issue`, the branch name, the branch's upstream (the refinery's `temp` branch tracks
+   the MR branch) or the commit subjects since the merge base. A title without
+   `(clean)`, `(integrator)` or `(spec)` is not a rewrite bead, and step 3 is skipped.
+   `--role clean|integrator|spec|none` sets the role directly.
+3. For a rewrite bead it unshallows the checkout (the rig worktrees are shallow, and
+   blame exits 2 without the history), keeps `OBDDROID_ANDROBD_CACHE` outside the
+   worktree (default `~/.cache/obddroid-provenance/AndrOBD.git`), and runs the path,
+   overlap (`--refresh`) and blame gates as below, with `--integrator` for an
+   integrator bead.
+
+Any check that exits 1 or 2, and a bead it cannot identify, prints `FIX-FIRST <check>`
+and the script exits non-zero: the MR does not land. Path-gate `REVIEW` lines pass, are
+printed as `REVIEW-FOR-MAYOR`, and with `--notify-mayor` are mailed to `mayor/` for
+sign-off. `--offline` and `--no-upstream` pass through to the overlap gate;
+`--no-unshallow` skips the fetch.
+
+The same steps by hand:
+
 On every merge request whose bead title carries `(clean)`, `(integrator)` or `(spec)`
 (the rewrite beads, PLAN.md section 4.3), from the root of a checkout of the merge
 request branch with the target branch fetched:

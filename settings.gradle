@@ -5,6 +5,8 @@ pluginManagement {
         maven { url 'https://jitpack.io' }
     }
 }
+// Fixed name, so a checkout in any folder (e.g. the overseer's .main-test-worktree) configures.
+rootProject.name = 'OBD-Droid'
 include ':app'
 
 // Automotive Logo Library

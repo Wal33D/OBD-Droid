@@ -1,0 +1,197 @@
+"""Tests of land_gate.py, the refinery's driver for the provenance gates (obd-e4a).
+
+Synthetic repositories only (see test_gates.py). bd and gt are stand-in scripts; the
+overlap gate runs with --no-upstream, so nothing touches the network.
+
+Run: python3 -m unittest discover -s tools/provenance/tests -v
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import stat
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+
+import land_gate  # noqa: E402
+import provenance_common as pc  # noqa: E402
+from test_gates import CLEAN_SRC, GateTestCase, call, commit, run_git, write  # noqa: E402
+
+PLANTED_SRC = CLEAN_SRC.replace(
+    "    public void pushSample(int sample) {",
+    "    private int quuxRegisterOffset = 0x7f;\n"
+    "    int frobnicate(int widgetCount, int spindleRatio) {\n"
+    "        int scaledWidgets   =   widgetCount * spindleRatio + quuxRegisterOffset;\n"
+    "        scaledWidgets ^= (scaledWidgets >>> 3) & 0x55aa;\n"
+    "        return scaledWidgets;\n    }\n"
+    "    public void pushSample(int sample) {",
+)
+
+PASSING_TEST = "import unittest\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        pass\n"
+FAILING_TEST = "import unittest\n\nclass T(unittest.TestCase):\n    def test_bad(self):\n        self.fail('x')\n"
+
+
+class IssueFromTextTest(unittest.TestCase):
+    def test_reads_polecat_branch_names(self):
+        self.assertEqual(land_gate.issue_from_text("polecat/chrome/obd-e4a+mxro00vs", "obd"), "obd-e4a")
+        self.assertEqual(
+            land_gate.issue_from_text("origin/polecat/foundation/obd-7ba.12+mxrmo4sp", "obd"), "obd-7ba.12"
+        )
+        self.assertEqual(land_gate.issue_from_text("feat(link): engine (obd-7ba.12)", "obd"), "obd-7ba.12")
+
+    def test_ignores_other_names(self):
+        self.assertIsNone(land_gate.issue_from_text("temp", "obd"))
+        self.assertIsNone(land_gate.issue_from_text("main", "obd"))
+        self.assertIsNone(land_gate.issue_from_text("robd-x1", "obd"))
+
+
+class LandGateTest(GateTestCase):
+    def setUp(self):
+        super().setUp()
+        self.bin = os.path.join(self.tmp, "bin")
+        os.makedirs(self.bin)
+        self.mail_log = os.path.join(self.tmp, "mail.log")
+
+    def script(self, name, body):
+        path = os.path.join(self.bin, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("#!/bin/sh\n" + body)
+        os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
+        return path
+
+    def fake_bd(self, titles):
+        """A bd whose 'show <id> --json' prints the given titles; unknown ids fail."""
+        cases = "".join(
+            "  %s) echo '%s' ;;\n" % (issue, json.dumps([{"id": issue, "title": title}]).replace("'", ""))
+            for issue, title in titles.items()
+        )
+        return self.script("bd", 'case "$2" in\n%s  *) echo "no such issue" >&2; exit 1 ;;\nesac\n' % cases)
+
+    def fake_gt(self):
+        return self.script("gt", 'printf "%%s\\n" "$@" > "%s"\n' % self.mail_log)
+
+    def land(self, *extra):
+        return call(land_gate.main, "--repo", self.repo, "--base", "main", "--no-upstream", "--no-unshallow", *extra)
+
+    def test_not_a_rewrite_bead_skips_the_gates(self):
+        write(self.repo, "app/src/java/own/CallSite.java", "class CallSite { void rewired() {} }\n")
+        commit(self.repo, "app change")
+        code, out = self.land("--title", "Fix the gauge colours")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("role none (not a rewrite bead)", out)
+        self.assertIn("path, overlap, blame: skipped", out)
+        self.assertIn("unit tests: skipped", out)
+        self.assertNotIn("== overlap", out)
+
+    def test_clean_bead_runs_all_three_gates(self):
+        write(self.repo, "app/src/java/com/obddroid/link/Clean.java", CLEAN_SRC)
+        commit(self.repo, "clean")
+        code, out = self.land("--title", "R2 ring buffer (clean)")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        for gate in ("path: PASS", "overlap: PASS", "blame: PASS", "land: PASS (path, overlap, blame)"):
+            self.assertIn(gate, out)
+
+    def test_planted_match_is_fix_first(self):
+        write(self.repo, "app/src/java/com/obddroid/link/Planted.java", PLANTED_SRC)
+        commit(self.repo, "planted")
+        code, out = self.land("--role", "clean")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("FIX-FIRST overlap (exit 1)", out)
+        self.assertNotIn("land: PASS", out)
+
+    def test_path_violation_is_fix_first(self):
+        write(self.repo, "app/src/java/own/CallSite.java", "class CallSite { void rewired() {} }\n")
+        commit(self.repo, "outside the new packages")
+        code, out = self.land("--role", "clean")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("FIX-FIRST path (exit 1)", out)
+
+    def test_integrator_bead_checks_its_added_files(self):
+        write(self.repo, "app/src/java/own/Glue.java", PLANTED_SRC.replace("Clean", "Glue"))
+        commit(self.repo, "integrator adds a file")
+        code, out = self.land("--title", "R5 wire it (integrator)")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("overlap_check.py --base main --no-upstream --integrator", out)
+        self.assertIn("FIX-FIRST overlap (exit 1)", out)
+
+    def test_provenance_change_runs_the_unit_tests(self):
+        write(self.repo, "tools/provenance/tests/test_fake.py", FAILING_TEST)
+        commit(self.repo, "tooling")
+        code, out = self.land("--role", "none")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("== unit tests:", out)
+        self.assertIn("FIX-FIRST unit tests (exit 1)", out)
+
+        write(self.repo, "tools/provenance/tests/test_fake.py", PASSING_TEST)
+        commit(self.repo, "tooling fixed")
+        code, out = self.land("--role", "none")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("land: PASS (unit tests)", out)
+
+    def test_review_lines_are_surfaced_and_mailed(self):
+        write(self.repo, pc.NEW_PACKAGES_FILE, "app/src/java/com/obddroid/link/\napp/src/java/com/obddroid/ui/\n")
+        write(self.repo, "tools/provenance/tests/test_fake.py", PASSING_TEST)
+        commit(self.repo, "new root")
+        code, out = self.land("--title", "R3 ui root (clean)", "--notify-mayor", "--gt", self.fake_gt())
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("REVIEW-FOR-MAYOR M tools/provenance/new-packages.txt", out)
+        self.assertIn("REVIEW lines mailed to the mayor", out)
+        with open(self.mail_log, encoding="utf-8") as fh:
+            mail = fh.read()
+        self.assertIn("mail\nsend\nmayor/\n-s\nProvenance REVIEW: R3 ui root (clean)", mail)
+        self.assertIn("M tools/provenance/new-packages.txt", mail)
+
+    def test_bead_from_branch_name(self):
+        run_git(self.repo, "checkout", "-q", "-b", "polecat/chrome/obd-abc+mx1")
+        write(self.repo, "docs/spec.md", "a spec\n")
+        commit(self.repo, "spec")
+        bd = self.fake_bd({"obd-abc": "R1 protocol notes (spec)"})
+        code, out = self.land("--bd", bd)
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("bead obd-abc (from branch polecat/chrome/obd-abc+mx1)", out)
+        self.assertIn("-> role spec", out)
+
+    def test_bead_from_upstream_of_rehearsal_branch(self):
+        run_git(self.repo, "checkout", "-q", "-b", "polecat/chrome/obd-abc+mx1")
+        write(self.repo, "app/src/java/own/CallSite.java", "class CallSite { void rewired() {} }\n")
+        commit(self.repo, "spec writes code")
+        run_git(self.repo, "checkout", "-q", "-b", "temp", "--track", "polecat/chrome/obd-abc+mx1")
+        bd = self.fake_bd({"obd-abc": "R1 protocol notes (spec)"})
+        code, out = self.land("--bd", bd)
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("bead obd-abc (from branch polecat/chrome/obd-abc+mx1)", out)
+        self.assertIn("FIX-FIRST path (exit 1)", out)
+
+    def test_bead_from_commit_subjects(self):
+        run_git(self.repo, "checkout", "-q", "-b", "temp")
+        write(self.repo, "docs/spec.md", "a spec\n")
+        commit(self.repo, "docs: notes (obd-xyz)")
+        bd = self.fake_bd({"obd-xyz": "Plain docs fix"})
+        code, out = self.land("--bd", bd)
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("bead obd-xyz (from commit subjects)", out)
+
+    def test_unknown_bead_is_fix_first(self):
+        run_git(self.repo, "checkout", "-q", "-b", "temp")
+        write(self.repo, "docs/spec.md", "a spec\n")
+        commit(self.repo, "no bead id here")
+        code, out = self.land("--bd", self.fake_bd({}))
+        self.assertEqual(code, pc.EXIT_ERROR, out)
+        self.assertIn("cannot tell which bead this is", out)
+        self.assertIn("FIX-FIRST bead role (exit 2)", out)
+
+        commit_msg = "docs: more (obd-gone)"
+        write(self.repo, "docs/spec.md", "a spec, again\n")
+        commit(self.repo, commit_msg)
+        code, out = self.land("--bd", self.fake_bd({}))
+        self.assertEqual(code, pc.EXIT_ERROR, out)
+        self.assertIn("bd show obd-gone failed", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

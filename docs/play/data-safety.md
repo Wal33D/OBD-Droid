@@ -11,11 +11,14 @@ penalised; under-declaring is. Data that stays on the phone is not "collected" i
 is not declared.
 
 **1.0 is built without CoPilot** (obd-jln.7): CoPilot ran on the OpenAI Assistants API, which OpenAI shut
-down on 2026-08-26. It now runs on the Responses API with Conversations (obd-11k), but `COPILOT_FEATURE`
-stays off in release builds (`app/build.gradle`) until P-4 and P-5 (obd-jln.8, .9) are done (P-2 is done, obd-jln.6). Such a build hides every
+down on 2026-08-26. It now runs on the Responses API with Conversations (obd-11k), and the review fixes it
+waited on are done: P-2 (obd-jln.6), P-4 (obd-jln.8) and P-5 (obd-jln.9). `COPILOT_FEATURE` still stays off
+in release builds (`app/build.gradle`) until the owner decides to turn it on; a release build with it on
+also needs `COPILOT_REPORT_URL` or `COPILOT_REPORT_EMAIL`, or the build fails (P-4). A build without CoPilot hides every
 way into CoPilot, sends nothing to OpenAI, and drops RECORD_AUDIO from the merged manifest
 (`app/src/copilot-off/AndroidManifest.xml`). For a 1.0 upload, leave out the OpenAI rows, the CoPilot chat
-data type, the RECORD_AUDIO declaration and Section 4; the answers below describe a build with CoPilot.
+data type, the RECORD_AUDIO declaration and Section 4; the answers below describe a build with CoPilot,
+so an upload built with it on uses them as written.
 The location answers also depend on the build: see "Location" below for a build with and without
 `MAP_TILE_URL`.
 

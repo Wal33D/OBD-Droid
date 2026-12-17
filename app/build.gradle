@@ -55,11 +55,11 @@ android {
         }
     }
 
-    // CoPilot is built on the OpenAI Assistants API, which OpenAI is retiring (review P-3, obd-jln.7).
-    // 1.0 ships without it: COPILOT_FEATURE is off in release and on in debug. -PCOPILOT_FEATURE=true|false
-    // overrides both. With it off, every entry point is hidden (CoPilotFeature) and RECORD_AUDIO, used only
-    // by CoPilot voice input, is removed from the merged manifest. Turn it on again once CoPilot runs on
-    // the Responses API.
+    // 1.0 ships without CoPilot (review P-3, obd-jln.7): COPILOT_FEATURE is off in release and on in debug.
+    // -PCOPILOT_FEATURE=true|false overrides both. With it off, every entry point is hidden (CoPilotFeature)
+    // and RECORD_AUDIO, used only by CoPilot voice input, is removed from the merged manifest. CoPilot now
+    // runs on the Responses API (obd-11k) and review P-2, P-4 and P-5 are done (obd-jln.6, .8, .9); turning
+    // it on in release is the owner's call (obd-7aa). Update docs/play/data-safety.md when it changes.
     def copilotOverride = project.findProperty('COPILOT_FEATURE')
     def copilotFeature = { boolean byDefault ->
         copilotOverride == null ? byDefault : Boolean.parseBoolean(copilotOverride.toString())

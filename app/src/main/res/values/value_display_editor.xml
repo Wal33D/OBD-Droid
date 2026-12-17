@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The value display editor (docs/ui-spec.md 3.6, obd-7ba.17): strings, colours and theme. -->
+<resources>
+    <string name="value_display_title">Value display</string>
+    <string name="value_display_current">Now: %1$s</string>
+    <string name="value_display_no_value">Now: no value yet</string>
+    <string name="value_display_standard_range">Standard range: %1$s to %2$s</string>
+    <string name="value_display_standard_range_none">Standard range: none (the scale follows the values seen)</string>
+    <string name="value_display_label">Label</string>
+    <string name="value_display_scale_min">Scale minimum</string>
+    <string name="value_display_scale_max">Scale maximum</string>
+    <string name="value_display_default">Default: %1$s</string>
+    <string name="value_display_default_automatic">Default: automatic</string>
+    <string name="value_display_scale_note">Gauges and the head-up display use this scale. Leave a field empty for its default.</string>
+    <string name="value_display_colour">Colour</string>
+    <string name="value_display_colour_default">Default</string>
+    <string name="value_display_colour_chosen">Chosen</string>
+    <string name="value_display_colour_change">Change colour</string>
+    <string name="value_display_save">Save</string>
+    <string name="value_display_reset">Reset</string>
+    <string name="value_display_cancel">Cancel</string>
+    <string name="value_display_error_number">Not a number</string>
+    <string name="value_display_error_min_order">Must be below the maximum</string>
+    <string name="value_display_error_max_order">Must be above the minimum</string>
+    <string name="value_display_error_both_ends">Set both ends, or leave both empty</string>
+    <string name="value_display_missing">This value is not known yet. Open it again from Live Data.</string>
+    <string name="value_display_back">Back</string>
+
+    <!-- Ids of the fields built in code, fixed so that their text survives a rotation. -->
+    <item name="value_display_label_input" type="id" />
+    <item name="value_display_min_input" type="id" />
+    <item name="value_display_max_input" type="id" />
+
+    <color name="value_display_background">#FF161A1D</color>
+    <color name="value_display_surface">#FF22282C</color>
+    <color name="value_display_bar">#FF101315</color>
+    <color name="value_display_accent">#FF64B5F6</color>
+    <color name="value_display_text">#FFECEFF1</color>
+    <color name="value_display_text_muted">#FF9EA7AD</color>
+
+    <style name="Theme.ObdDroid.ValueDisplayEditor" parent="Theme.MaterialComponents">
+        <item name="colorPrimary">@color/value_display_bar</item>
+        <item name="colorPrimaryDark">@color/value_display_bar</item>
+        <item name="colorPrimaryVariant">@color/value_display_bar</item>
+        <item name="colorSecondary">@color/value_display_accent</item>
+        <item name="colorAccent">@color/value_display_accent</item>
+        <item name="android:windowBackground">@color/value_display_background</item>
+        <item name="android:statusBarColor">@color/value_display_bar</item>
+    </style>
+</resources>

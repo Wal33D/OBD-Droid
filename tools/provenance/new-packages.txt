@@ -27,3 +27,8 @@ app/src/test/java/com/obddroid/ui/widgets/
 app/src/main/res/xml/obddroid_file_paths.xml
 app/src/main/res/values/strings_display_helpers.xml
 app/src/main/res/drawable/ic_colour_selected.xml
+
+# P6 value display editor (obd-7ba.17, R6e)
+app/src/java/com/obddroid/ui/valuedisplay/
+app/src/test/java/com/obddroid/ui/valuedisplay/
+app/src/main/res/values/value_display_editor.xml

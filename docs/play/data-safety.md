@@ -1,8 +1,8 @@
 # Play Console: Data safety, permissions and AI content answers
 
 Answers for OBD-Droid (`com.obddroid`), item by item in the order the Play Console asks. They are
-written from the code on main as of 2026-12-17 (obd-jln.2) and agree with
-[`docs/privacy-policy.md`](../privacy-policy.md). Google's guide to the form:
+written from the code on main as of 2026-12-17 (obd-jln.2; data flows rechecked for obd-jln.11) and
+agree with [`docs/privacy-policy.md`](../privacy-policy.md). Google's guide to the form:
 <https://support.google.com/googleplay/android-developer/answer/10787469>.
 
 Rule used throughout: **if the app sends a piece of data off the phone, it is declared**, even when
@@ -15,6 +15,8 @@ is retiring, so `COPILOT_FEATURE` is off in release builds (`app/build.gradle`).
 way into CoPilot, sends nothing to OpenAI, and drops RECORD_AUDIO from the merged manifest
 (`app/src/copilot-off/AndroidManifest.xml`). For a 1.0 upload, leave out the OpenAI rows, the CoPilot chat
 data type, the RECORD_AUDIO declaration and Section 4; the answers below describe a build with CoPilot.
+The location answers also depend on the build: see "Location" below for a build with and without
+`MAP_TILE_URL`.
 
 When a feature that sends data off the phone, or a permission, is added or changed: update this
 file, the privacy policy, and `DECLARED_PERMISSIONS` in
@@ -26,15 +28,17 @@ the manifest and the list drift apart.
 | Data | Leaves the phone? | To | When |
 |---|---|---|---|
 | VIN | Yes | NHTSA vPIC (vpic.nhtsa.dot.gov), NHTSA recalls (api.nhtsa.gov) | Automatically once the VIN is read (decode); recall lookup when opened |
-| VIN | Yes | Vehicle history (AutoCheck) backend | Only in builds with `AUTOCHECK_API_BASE_URL` set, when the user opens Vehicle History |
+| VIN | Yes | Vehicle history (AutoCheck) proxy | Only in builds with `VEHICLE_HISTORY_PROXY_URL` set: when the user opens Vehicle History, and when the user opens the Open Recalls tab of the Recalls screen (`RecallService.fetchOpenRecalls`, which asks the same proxy for the AutoCheck report) |
 | Make, model, year | Yes | NHTSA recalls | Recall lookup |
-| Fault codes, scan results, sensor values, VIN | Yes | OpenAI (user's own API key) | CoPilot, off by default, after an in-app consent dialog |
+| Fault codes, scan results, sensor values, VIN | Yes | OpenAI (user's own API key) | CoPilot, off by default, after an in-app consent dialog (but see the scan upload row below) |
+| Full scan report as JSON (VIN, fault codes, freeze frames, sensor values, per-module results) | Yes | OpenAI Files (`/v1/files`), then the assistant's file_search vector store, through the user's own API key | Builds with CoPilot only: after every completed full scan, whenever an OpenAI key is stored (`ScanActivity.uploadScanToCoPilot`). Today it does **not** check that CoPilot is switched on or that its consent dialog was accepted, and Delete all conversations leaves the uploaded files and the vector store in the user's OpenAI account (review P-2; obd-jln.6 gates it and deletes them, and must update this row). A 1.0 build without CoPilot never uploads |
 | CoPilot chat text (typed, or speech already turned into text) | Yes | OpenAI | CoPilot |
 | CoPilot answer text | Yes | OpenAI text-to-speech | Spoken replies |
 | Raw voice audio | Not by the app | Android's speech service (e.g. Google) receives it; the app gets only text | CoPilot voice input |
 | Selected sensor values, optionally GPS position and speed | Yes | User's own MQTT server | Remote Telemetry, off by default |
-| GPS position, speed | Only through Remote Telemetry or a file the user shares | as above | Track Mode / GPS telemetry are stored on the phone |
-| Map area shown | Yes (tile requests), only in builds with MAP_TILE_URL set | The tile provider in MAP_TILE_URL (never tile.openstreetmap.org) [owner: name it once chosen] | Track Mode / GPS Telemetry map preview |
+| GPS position, speed | Through Remote Telemetry, a file the user shares, and (position only, to about 1 km) map tile requests | See the Remote Telemetry row above and the map row below | Track Mode / GPS telemetry are otherwise stored on the phone |
+| Map area shown, which locates the phone | Yes (tile requests), only in builds with `MAP_TILE_URL` set | The tile provider in `MAP_TILE_URL` (never tile.openstreetmap.org) [owner: name it once chosen] | Track Mode and the GPS Telemetry tile, while they show a position. Each request names the zoom-15 tile around the current position (`MapTileHelper`), a square about 1.2 km wide at the equator and narrower further from it (about 0.9 km at 42° N) |
+| No user data (vPIC database download) | Only the request itself | jsDelivr CDN (cdn.jsdelivr.net), for the pinned `@cardog/corgi` vPIC database (`DatabaseUpdateManager`) | Automatically at app start, at most every 30 days, on Wi-Fi only. Like every request it shows the phone's IP address; it carries no VIN or other user data, so it is not a Play data type |
 | CoPilot answer report | Yes, sent by the user | Mail or share app the user picks | Report this answer |
 | Exports, reports | Yes, sent by the user | App picked in the share sheet | Share/export |
 | Crash logs, analytics, advertising ID | Never | No SDK for any of these is in the app | n/a |
@@ -43,9 +47,9 @@ the manifest and the list drift apart.
 
 | Question | Answer | Why |
 |---|---|---|
-| Does your app collect or share any of the required user data types? | **Yes** | VIN, chat messages and (through Remote Telemetry) location leave the phone |
+| Does your app collect or share any of the required user data types? | **Yes** | VIN, chat messages and location (through Remote Telemetry, and through map tile requests in builds with `MAP_TILE_URL`) leave the phone |
 | Is all of the user data collected by your app encrypted in transit? | **Yes** | Every HTTP request is HTTPS only (`network_security_config.xml` refuses cleartext), and Remote Telemetry to the user's MQTT server always uses TLS (`RemoteTelemetryManager` builds the client with `sslWithDefaultConfig()`; there is no plaintext option, obd-jln.15) |
-| Do you provide a way for users to request that their data is deleted? | **Yes** | No accounts and nothing on our servers. In the app: Settings > CoPilot > Delete all conversations (removes threads from OpenAI and the phone); clearing app storage or uninstalling removes everything else. The privacy policy says so |
+| Do you provide a way for users to request that their data is deleted? | **Yes** | No accounts and nothing on our servers. In the app: Settings > CoPilot > Delete all conversations (removes threads from OpenAI and the phone); clearing app storage or uninstalling removes everything else. The privacy policy says so. Gap in a build with CoPilot until obd-jln.6: uploaded scan files and the vector store stay in the user's OpenAI account (see the scan upload row) |
 
 Account creation: the app has none, so the account deletion URL requirement does not apply.
 
@@ -71,24 +75,41 @@ Notes on the ones that look close:
 
 ### Location > Approximate location, and Location > Precise location
 
-| Question | Answer |
-|---|---|
-| Collected | **Yes** |
-| Shared | **No** (sent only to an MQTT server the user runs and configures) |
-| Processed ephemerally | **No** |
-| Required or optional | **Optional** (Remote Telemetry and GPS telemetry are off by default) |
-| Purposes | **App functionality** |
+| Question | Build with `MAP_TILE_URL` | Build without it |
+|---|---|---|
+| Collected | **Yes** | **Yes** |
+| Shared | **Yes**: the map tile provider | **No** |
+| Processed ephemerally | **No** | **No** |
+| Required or optional | **Optional** | **Optional** |
+| Purposes | **App functionality** | **App functionality** |
 
 Both types, because the user can grant either precise or approximate location and the app uses
 whichever it gets (GPS provider, falling back to the network provider).
+
+How the answers were derived:
+
+- **Collected, Yes**: Remote Telemetry can send GPS position and speed to the user's MQTT server, and
+  in a build with `MAP_TILE_URL` every map preview sends tile requests that locate the phone.
+- **Shared, the tile provider**: the tile URL names the zoom-15 tile around the current position.
+  That tile is about 1.2 km wide at the equator and narrower elsewhere (about 0.9 km at 42° N), so
+  it places the phone more finely than Play's 3 km² line for approximate location; it counts for
+  **Precise** as well as Approximate.
+  The provider is a third party that receives this as the app runs, so under the over-declare rule
+  above the answer is **Yes**. A build without `MAP_TILE_URL` requests no tile at all
+  (`MapTileConfig.isAvailable()`), and the MQTT server is one the user runs and configures, so
+  there the answer stays **No**.
+- **Processed ephemerally, No**: the tile request is used only to fetch the image, but Remote
+  Telemetry delivers positions to a server that keeps them, so the type as a whole is not ephemeral.
+- **Optional**: Track Mode, GPS telemetry and Remote Telemetry are all off until the user turns
+  them on, and location is asked for only then.
 
 ### Personal info > Other info (VIN and vehicle diagnostic data)
 
 | Question | Answer |
 |---|---|
 | Collected | **Yes** |
-| Shared | **Yes**: NHTSA (VIN decoding, recalls), OpenAI (CoPilot), vehicle history provider (if built in) |
-| Processed ephemerally | **No** (OpenAI keeps CoPilot threads until the user deletes them) |
+| Shared | **Yes**: NHTSA (VIN decoding, recalls), OpenAI (CoPilot chat and the scan report upload), vehicle history provider (Vehicle History and the Open Recalls tab, if built in) |
+| Processed ephemerally | **No** (OpenAI keeps CoPilot threads until the user deletes them, and uploaded scan reports until obd-jln.6 deletes them with the conversations) |
 | Required or optional | **Optional** |
 | Purposes | **App functionality** |
 

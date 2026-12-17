@@ -56,7 +56,7 @@ VIN with its built-in database instead).
 |---|---|---|
 | VIN decoding | The VIN | U.S. NHTSA vPIC service (vpic.nhtsa.dot.gov) |
 | Recall lookup | The VIN or the make, model and year | U.S. NHTSA recalls service (api.nhtsa.gov) |
-| Vehicle history report (only in app builds where this service is set up) | The VIN | The vehicle history service that provides AutoCheck reports [owner: confirm provider and who operates the endpoint; if Somnus Labs runs it, change the "does not send anything to Somnus Labs servers" line below] |
+| Vehicle history report, and the Open Recalls tab of the Recalls screen (only in app builds where this service is set up) | The VIN | The vehicle history service that provides AutoCheck reports [owner: confirm provider and who operates the endpoint; if Somnus Labs runs it, change the "does not send anything to Somnus Labs servers" line below] |
 | CoPilot assistant (off by default) | Your chat messages and the vehicle data CoPilot reads to answer (for example fault codes, scan results, VIN) | OpenAI, using the API key **you** enter. Conversations are kept as threads in your OpenAI account until you delete them (Settings > CoPilot > Delete all conversations removes them from OpenAI and from the phone). OpenAI's terms and privacy policy apply to your key |
 | CoPilot spoken replies | The text of CoPilot's replies | OpenAI text-to-speech, using your API key |
 | CoPilot voice input | Your spoken request | Your phone's speech recognition service (for example Google), through Android's standard speech API; the app receives only the recognized text |

@@ -199,7 +199,8 @@ public class ThreadManagerActivity extends AppCompatActivity {
         new AlertDialog.Builder(this)
             .setTitle("Delete Conversation")
             .setMessage("Delete conversation for " + thread.getDisplayName() + "?\n\n" +
-                "This will permanently delete the conversation from both your device and OpenAI's servers.")
+                "This will permanently delete the conversation, and the scan reports sent in it, " +
+                "from both your device and OpenAI's servers.")
             .setPositiveButton("Delete", (dialog, which) -> performDeleteThread(thread))
             .setNegativeButton("Cancel", null)
             .show();
@@ -229,8 +230,8 @@ public class ThreadManagerActivity extends AppCompatActivity {
     private void showDeleteAllConfirmation() {
         new AlertDialog.Builder(this)
             .setTitle("Delete All Data")
-            .setMessage("This will permanently delete ALL your CoPilot conversations from both " +
-                "your device and OpenAI's servers.\n\n" +
+            .setMessage("This will permanently delete ALL your CoPilot conversations, and every scan " +
+                "report sent to OpenAI, from both your device and OpenAI's servers.\n\n" +
                 "This action cannot be undone.\n\n" +
                 "Are you sure?")
             .setPositiveButton("Delete All", (dialog, which) -> performDeleteAll())
@@ -266,13 +267,18 @@ public class ThreadManagerActivity extends AppCompatActivity {
     private void performDeleteAll() {
         new Thread(() -> {
             try {
-                threadManager.deleteAllThreads();
+                boolean allDeleted = threadManager.deleteAllThreads();
 
                 runOnUiThread(() -> {
-                    threads.clear();
-                    adapter.notifyDataSetChanged();
-                    updateUI();
-                    Toast.makeText(this, "All conversations deleted", Toast.LENGTH_SHORT).show();
+                    if (allDeleted) {
+                        threads.clear();
+                        adapter.notifyDataSetChanged();
+                        updateUI();
+                        Toast.makeText(this, "All conversations deleted", Toast.LENGTH_SHORT).show();
+                    } else {
+                        loadThreads();
+                        Toast.makeText(this, R.string.appset_copilot_delete_incomplete, Toast.LENGTH_LONG).show();
+                    }
                 });
 
             } catch (Exception e) {

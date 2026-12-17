@@ -626,7 +626,7 @@ public class SettingsActivity
 		{
 			new AlertDialog.Builder(requireContext())
 				.setTitle("Delete All Conversations?")
-				.setMessage("This will permanently delete all stored CoPilot conversation threads from OpenAI's servers.\n\n" +
+				.setMessage("This will permanently delete all CoPilot conversations, and the scan reports sent with them, from OpenAI's servers.\n\n" +
 						"This action cannot be undone.\n\n" +
 						"Are you sure you want to continue?")
 				.setNegativeButton("Cancel", null)
@@ -636,7 +636,7 @@ public class SettingsActivity
 					com.obddroid.features.copilot.data.AgentCoPilotController agentController =
 						com.obddroid.features.copilot.data.AgentCoPilotController.getInstance();
 					agentController.deleteAllConversations();
-					SnackbarHelper.showSuccess(getActivity(), "All conversation threads deleted");
+					SnackbarHelper.showSuccess(getActivity(), "Deleting all conversations and scan reports");
 				})
 				.show();
 		}

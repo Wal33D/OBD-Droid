@@ -211,14 +211,64 @@ public class ScanResultsManager {
         return entry != null ? toSummary(entry) : null;
     }
 
-    public synchronized ScanSummary getLatestUploadedScanPendingAttachment() {
+    /**
+     * The newest scan, if it has not been sent to a CoPilot conversation yet. Older scans are never
+     * sent on their own: only the latest goes with the user's next message.
+     */
+    public synchronized ScanSummary getLatestScanPendingAttachment() {
         loadIndexIfNeeded();
+        ScanEntry entry = entries.peekFirst();
+        return entry != null && !entry.fileAttached ? toSummary(entry) : null;
+    }
+
+    /**
+     * The scan_report.json of a stored scan, or null if the scan or its file is gone.
+     */
+    public synchronized File getReportJsonFile(String scanId) {
+        if (TextUtils.isEmpty(scanId)) {
+            return null;
+        }
+        loadIndexIfNeeded();
+        ScanEntry entry = findEntry(scanId);
+        if (entry == null || TextUtils.isEmpty(entry.outputDir)) {
+            return null;
+        }
+        return fileIfExists(new File(entry.outputDir, REPORT_JSON));
+    }
+
+    /**
+     * Every OpenAI file id recorded against a stored scan, including uploads from older versions.
+     */
+    public synchronized List<String> getUploadedFileIds() {
+        loadIndexIfNeeded();
+        List<String> ids = new ArrayList<>();
         for (ScanEntry entry : entries) {
-            if (!TextUtils.isEmpty(entry.fileId) && !entry.fileAttached) {
-                return toSummary(entry);
+            if (!TextUtils.isEmpty(entry.fileId) && !ids.contains(entry.fileId)) {
+                ids.add(entry.fileId);
             }
         }
-        return null;
+        return ids;
+    }
+
+    /**
+     * Drop a file id once the file is deleted from OpenAI. The scan keeps its "sent" mark, so a
+     * deleted report is not uploaded again; the next scan is.
+     */
+    public synchronized void forgetUploadedFile(String fileId) {
+        if (TextUtils.isEmpty(fileId)) {
+            return;
+        }
+        loadIndexIfNeeded();
+        boolean changed = false;
+        for (ScanEntry entry : entries) {
+            if (fileId.equals(entry.fileId)) {
+                entry.fileId = null;
+                changed = true;
+            }
+        }
+        if (changed) {
+            persistIndexSafe();
+        }
     }
 
     public synchronized void markFileAttached(String scanId) {

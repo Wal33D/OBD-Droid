@@ -330,8 +330,9 @@ public class AppSettingsFragment extends PreferenceFragmentCompat implements Pre
         Handler main = new Handler(Looper.getMainLooper());
         new Thread(() -> {
             try {
-                new AgentThreadManager(app).deleteAllThreads();
-                main.post(() -> Toast.makeText(app, R.string.appset_copilot_deleted, Toast.LENGTH_SHORT).show());
+                boolean allDeleted = new AgentThreadManager(app).deleteAllThreads();
+                int message = allDeleted ? R.string.appset_copilot_deleted : R.string.appset_copilot_delete_incomplete;
+                main.post(() -> Toast.makeText(app, message, Toast.LENGTH_LONG).show());
             } catch (RuntimeException e) {
                 log.log(Level.WARNING, "deleting CoPilot conversations failed", e);
             }

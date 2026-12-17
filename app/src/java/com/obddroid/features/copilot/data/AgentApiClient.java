@@ -80,10 +80,10 @@ public class AgentApiClient {
     }
 
     /**
-     * Delete a conversation and its items.
+     * Delete a conversation and its items. A conversation that is already gone counts as deleted.
      */
     public void deleteConversation(String conversationId) throws Exception {
-        delete(CONVERSATIONS_ENDPOINT + "/" + conversationId, getApiKey());
+        deleteIfPresent(CONVERSATIONS_ENDPOINT + "/" + conversationId, getApiKey());
     }
 
     /**
@@ -221,6 +221,14 @@ public class AgentApiClient {
         }
     }
 
+    /**
+     * Delete an uploaded file from the user's OpenAI account. A file that is already gone counts
+     * as deleted.
+     */
+    public void deleteFile(String fileId) throws Exception {
+        deleteIfPresent(FILES_ENDPOINT + "/" + fileId, getApiKey());
+    }
+
     // ========== HTTP HELPERS ==========
 
     private JSONObject get(String endpoint, String apiKey) throws Exception {
@@ -251,11 +259,15 @@ public class AgentApiClient {
         }
     }
 
-    private void delete(String endpoint, String apiKey) throws Exception {
+    private void deleteIfPresent(String endpoint, String apiKey) throws Exception {
         HttpURLConnection connection = null;
         try {
             connection = open(endpoint, "DELETE", apiKey);
             readResponse(connection);
+        } catch (ApiException e) {
+            if (!e.isNotFound()) {
+                throw e;
+            }
         } finally {
             if (connection != null) connection.disconnect();
         }
@@ -276,7 +288,7 @@ public class AgentApiClient {
         if (responseCode >= 400) {
             String error = readStream(connection.getErrorStream());
             Log.e(TAG, "API error (" + responseCode + "): " + error);
-            throw new Exception("API error (HTTP " + responseCode + "): " + error);
+            throw new ApiException(responseCode, error);
         }
 
         String response = readStream(connection.getInputStream());
@@ -304,6 +316,20 @@ public class AgentApiClient {
             throw new Exception("OpenAI API key not configured");
         }
         return apiKey;
+    }
+
+    /** An HTTP error from the OpenAI API. */
+    public static class ApiException extends Exception {
+        public final int status;
+
+        public ApiException(int status, String body) {
+            super("API error (HTTP " + status + "): " + body);
+            this.status = status;
+        }
+
+        public boolean isNotFound() {
+            return status == HttpURLConnection.HTTP_NOT_FOUND;
+        }
     }
 
     // ========== DATA MODELS ==========

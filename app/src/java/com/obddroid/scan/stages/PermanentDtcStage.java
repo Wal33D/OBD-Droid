@@ -53,7 +53,7 @@ public final class PermanentDtcStage implements ScanStage {
                 JSONObject codeObj = new JSONObject();
                 codeObj.put("code", code.code);
                 codeObj.put("description", code.description);
-                codeObj.put("dtcNumber", code.dtcNumber);
+                codeObj.put("ecu", code.ecu);
                 codesArray.put(codeObj);
             }
 

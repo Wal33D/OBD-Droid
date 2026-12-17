@@ -68,7 +68,7 @@ public final class FaultCodeStage implements ScanStage {
                 codeObj.put("type", code.type.name());
                 codeObj.put("isPending", code.isPending);
                 codeObj.put("hasFreeze", code.hasFreeze);
-                codeObj.put("dtcNumber", code.dtcNumber);
+                codeObj.put("ecu", code.ecu);
                 codesArray.put(codeObj);
 
                 switch (code.type) {

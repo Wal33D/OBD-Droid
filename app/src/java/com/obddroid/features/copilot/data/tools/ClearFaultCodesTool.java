@@ -2,7 +2,7 @@ package com.obddroid.features.copilot.data.tools;
 
 import android.content.Context;
 
-import com.obddroid.services.CommService;
+import com.obddroid.connection.LinkService;
 import com.obddroid.services.FaultCodeService;
 
 import org.json.JSONObject;
@@ -32,16 +32,16 @@ public class ClearFaultCodesTool implements AgentTool {
                 "This is a destructive action that will erase diagnostic history.");
         }
 
-        if (CommService.elm == null) {
+        if (!LinkService.get().isVehicleReachable()) {
             throw new Exception("No active OBD connection. Please connect to a vehicle first.");
         }
 
-        // Use FaultCodeService to clear codes (Mode 04)
+        // Service 04 with the user's confirmation; the ECU's DTCs are read again afterwards
         FaultCodeService faultCodeService = new FaultCodeService();
 
         try {
             CompletableFuture<Boolean> clearFuture = faultCodeService.clearFaultCodes();
-            Boolean success = clearFuture.get(5, TimeUnit.SECONDS);
+            Boolean success = clearFuture.get(30, TimeUnit.SECONDS);
 
             if (success) {
                 return "✓ Fault codes cleared successfully!\n\n" +
@@ -58,6 +58,7 @@ public class ClearFaultCodesTool implements AgentTool {
             } else {
                 return "⚠ Failed to clear fault codes.\n\n" +
                     "The vehicle did not acknowledge the clear command. Possible reasons:\n" +
+                    "• The engine is running: many ECUs only clear with the engine off, ignition on\n" +
                     "• Vehicle may not support Mode 04\n" +
                     "• Communication timeout\n" +
                     "• ECU may be busy or not responding\n\n" +

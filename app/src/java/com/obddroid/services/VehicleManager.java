@@ -2,7 +2,8 @@ package com.obddroid.services;
 
 import android.content.Context;
 import android.util.Log;
-import com.obddroid.obd.ElmProt;
+import com.obddroid.connection.VehicleStatus;
+import com.obddroid.link.decode.VehicleInfo;
 import com.obddroid.utils.VINDecoder;
 import com.obddroid.utils.VehicleData;
 import com.obddroid.utils.DebugLog;
@@ -29,10 +30,13 @@ public class VehicleManager {
     private String currentVIN = null;
     private VehicleData currentVehicleData = null;
     private boolean isDecoding = false;
-    private ElmProt.STAT ecuConnectionState = ElmProt.STAT.UNDEFINED;
+    private VehicleStatus ecuConnectionState = VehicleStatus.NONE;
     private boolean ecuSelected = false;
     private boolean vinRetrievalAttempted = false;
     private boolean vinRetrievalFailed = false;
+
+    // Service 09 answers read on this connection, in arrival order
+    private final List<VehicleInfo> vehicleInfo = new ArrayList<>();
 
     // Listeners for vehicle changes
     private final List<VehicleChangeListener> listeners = new ArrayList<>();
@@ -47,7 +51,7 @@ public class VehicleManager {
         void onVINChanged(String vin);
         void onVehicleDecoded(VehicleData vehicleData);
         void onVehicleDisconnected();
-        void onECUConnectionChanged(ElmProt.STAT state);
+        void onECUConnectionChanged(VehicleStatus state);
         void onVINRetrievalFailed();
         void onDecodingStarted();
         void onDecodingError(String error);
@@ -60,7 +64,7 @@ public class VehicleManager {
         @Override public void onVINChanged(String vin) {}
         @Override public void onVehicleDecoded(VehicleData vehicleData) {}
         @Override public void onVehicleDisconnected() {}
-        @Override public void onECUConnectionChanged(ElmProt.STAT state) {}
+        @Override public void onECUConnectionChanged(VehicleStatus state) {}
         @Override public void onVINRetrievalFailed() {}
         @Override public void onDecodingStarted() {}
         @Override public void onDecodingError(String error) {}
@@ -231,12 +235,44 @@ public class VehicleManager {
         ecuSelected = false;
         vinRetrievalAttempted = false;
         vinRetrievalFailed = false;
+        clearVehicleInfo();
         // Don't reset ECU state here - it's managed separately
 
         // Notify all listeners
         for (VehicleChangeListener listener : listeners) {
             listener.onVehicleDisconnected();
         }
+    }
+
+    /** The Service 09 answers read on this connection (VIN, calibration IDs, counters...). */
+    public synchronized List<VehicleInfo> getVehicleInfo() {
+        return new ArrayList<>(vehicleInfo);
+    }
+
+    /** True once any Service 09 answer has been stored. */
+    public synchronized boolean hasVehicleInfo() {
+        return !vehicleInfo.isEmpty();
+    }
+
+    /** Stores Service 09 answers, replacing earlier answers of the same INFOTYPE and ECU. */
+    public synchronized void addVehicleInfo(List<VehicleInfo> answers) {
+        if (answers == null) {
+            return;
+        }
+        for (VehicleInfo answer : answers) {
+            for (int i = vehicleInfo.size() - 1; i >= 0; i--) {
+                VehicleInfo old = vehicleInfo.get(i);
+                if (old.infoType() == answer.infoType() && old.ecu() == answer.ecu()) {
+                    vehicleInfo.remove(i);
+                }
+            }
+            vehicleInfo.add(answer);
+        }
+    }
+
+    /** Forgets the stored Service 09 answers. */
+    public synchronized void clearVehicleInfo() {
+        vehicleInfo.clear();
     }
 
     /**
@@ -273,14 +309,14 @@ public class VehicleManager {
     /**
      * Update ECU connection state
      */
-    public void setECUConnectionState(ElmProt.STAT state) {
+    public void setECUConnectionState(VehicleStatus state) {
         DebugLog.d(TAG, "ECU connection state changed: " + state);
-        ElmProt.STAT oldState = ecuConnectionState;
+        VehicleStatus oldState = ecuConnectionState;
         ecuConnectionState = state;
 
         // Don't notify about ECU connection until actually selected
         // ECU_DETECTED means ECUs are found but not selected yet
-        if (state != ElmProt.STAT.ECU_DETECTED) {
+        if (state != VehicleStatus.ECUS_DETECTED) {
             // Notify all listeners
             for (VehicleChangeListener listener : listeners) {
                 listener.onECUConnectionChanged(state);
@@ -288,18 +324,18 @@ public class VehicleManager {
         }
 
         // If ECU disconnected or no longer detected, clear selection state
-        if (state == ElmProt.STAT.UNDEFINED ||
-            state == ElmProt.STAT.DISCONNECTED ||
-            state == ElmProt.STAT.STOPPED ||
-            state == ElmProt.STAT.NODATA) {
+        if (state == VehicleStatus.NONE ||
+            state == VehicleStatus.DISCONNECTED ||
+            state == VehicleStatus.STOPPED ||
+            state == VehicleStatus.NO_DATA) {
             ecuSelected = false;
             vinRetrievalAttempted = false;
             vinRetrievalFailed = false;
         }
 
         // If going from connected/initialized back to initializing, we're reconnecting
-        if ((oldState == ElmProt.STAT.CONNECTED || oldState == ElmProt.STAT.INITIALIZED) &&
-            state == ElmProt.STAT.INITIALIZING) {
+        if ((oldState == VehicleStatus.CONNECTED || oldState == VehicleStatus.ADAPTER_READY) &&
+            state == VehicleStatus.INITIALIZING) {
             // Clear vehicle data for new connection
             clearVehicle();
         }
@@ -308,7 +344,7 @@ public class VehicleManager {
     /**
      * Get current ECU connection state
      */
-    public ElmProt.STAT getECUConnectionState() {
+    public VehicleStatus getECUConnectionState() {
         return ecuConnectionState;
     }
 
@@ -325,7 +361,7 @@ public class VehicleManager {
             // Now notify listeners that ECU is truly connected
             // But don't assume Mode 9 failure yet
             for (VehicleChangeListener listener : listeners) {
-                listener.onECUConnectionChanged(ElmProt.STAT.CONNECTED);
+                listener.onECUConnectionChanged(VehicleStatus.CONNECTED);
             }
         }
     }
@@ -342,8 +378,8 @@ public class VehicleManager {
      */
     public boolean isECUConnected() {
         // Only consider connected if ECU is actually selected
-        return ecuSelected && (ecuConnectionState == ElmProt.STAT.ECU_DETECTED ||
-                               ecuConnectionState == ElmProt.STAT.CONNECTED);
+        return ecuSelected && (ecuConnectionState == VehicleStatus.ECUS_DETECTED ||
+                               ecuConnectionState == VehicleStatus.CONNECTED);
     }
 
     /**

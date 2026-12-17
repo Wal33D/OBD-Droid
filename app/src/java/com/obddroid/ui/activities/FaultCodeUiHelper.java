@@ -19,16 +19,13 @@ import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.obddroid.R;
-import com.obddroid.ecu.EcuCodeItem;
 import com.obddroid.features.copilot.CoPilotFeature;
-import com.obddroid.ecu.EcuDataPv;
-import com.obddroid.obd.FreezeFrameManager;
-import com.obddroid.obd.ElmProt;
-import com.obddroid.obd.ObdProt;
-import com.obddroid.common.ProcessVariables.PvList;
-import com.obddroid.services.CommService;
+import com.obddroid.connection.LinkService;
+import com.obddroid.link.FreezeFrame;
+import com.obddroid.link.ObdResult;
+import com.obddroid.link.decode.DecodedValue;
+import com.obddroid.link.decode.Units;
 import com.obddroid.services.FaultCodeService;
-import com.obddroid.ui.adapters.ObdItemAdapter;
 import com.obddroid.utils.SnackbarHelper;
 import com.obddroid.services.VehicleManager;
 import com.obddroid.features.copilot.ui.CoPilotActivity;
@@ -38,7 +35,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
-import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -62,10 +58,7 @@ final class FaultCodeUiHelper
     static void showFaultCodeOptionsModal(FaultCodesActivity activity,
                                           FaultCodeService.FaultCodeInfo faultCode)
     {
-        // Check connection state
-        boolean isConnected = CommService.elm != null &&
-                (CommService.elm.getStatus() == ElmProt.STAT.CONNECTED ||
-                 CommService.elm.getStatus() == ElmProt.STAT.ECU_DETECTED);
+        boolean isConnected = LinkService.get().isVehicleReachable();
 
         LayoutInflater inflater = activity.getLayoutInflater();
         View dialogView = inflater.inflate(R.layout.dialog_fault_code_options, null);
@@ -190,19 +183,12 @@ final class FaultCodeUiHelper
      * Show fault code options modal for MainActivity.
      * This is the legacy implementation.
      */
+    /** The options modal for a code on the main screen's fault code list. */
     static void showFaultCodeOptionsModal(MainActivity activity,
-                                          ObdItemAdapter adapter,
-                                          int position,
-                                          ElmProt.STAT ecuConnectionState)
+                                          String code,
+                                          String description,
+                                          FaultCodeService.CodeType type)
     {
-        Object item = adapter.getItem(position);
-        if (!(item instanceof EcuCodeItem))
-        {
-            SnackbarHelper.showWarning(activity, "No fault code data available for this item");
-            return;
-        }
-
-        EcuCodeItem dfc = (EcuCodeItem) item;
         LayoutInflater inflater = activity.getLayoutInflater();
         View dialogView = inflater.inflate(R.layout.dialog_fault_code_options, null);
 
@@ -211,33 +197,26 @@ final class FaultCodeUiHelper
         TextView codeType = dialogView.findViewById(R.id.fault_code_type);
         ImageView statusIcon = dialogView.findViewById(R.id.fault_code_status_icon);
 
-        String code = String.valueOf(dfc.get(EcuCodeItem.FID_CODE));
-        String description = String.valueOf(dfc.get(EcuCodeItem.FID_DESCRIPT));
-
         codeNumber.setText(code);
         codeDesc.setText(description);
 
-        Integer svc = (Integer) dfc.get(EcuCodeItem.FID_STATUS);
-        if (svc != null)
+        switch (type)
         {
-            switch (svc)
-            {
-                case ObdProt.OBD_SVC_PENDINGCODES:
-                    codeType.setText("Pending Code");
-                    statusIcon.setImageResource(android.R.drawable.ic_menu_recent_history);
-                    statusIcon.setColorFilter(Color.parseColor("#FF9800"));
-                    break;
-                case ObdProt.OBD_SVC_PERMACODES:
-                    codeType.setText("Permanent Code");
-                    statusIcon.setImageResource(android.R.drawable.ic_dialog_alert);
-                    statusIcon.setColorFilter(Color.parseColor("#F44336"));
-                    break;
-                default:
-                    codeType.setText("Confirmed Code");
-                    statusIcon.setImageResource(android.R.drawable.ic_menu_myplaces);
-                    statusIcon.setColorFilter(Color.parseColor("#F57C00"));
-                    break;
-            }
+            case PENDING:
+                codeType.setText("Pending Code");
+                statusIcon.setImageResource(android.R.drawable.ic_menu_recent_history);
+                statusIcon.setColorFilter(Color.parseColor("#FF9800"));
+                break;
+            case PERMANENT:
+                codeType.setText("Permanent Code");
+                statusIcon.setImageResource(android.R.drawable.ic_dialog_alert);
+                statusIcon.setColorFilter(Color.parseColor("#F44336"));
+                break;
+            default:
+                codeType.setText("Confirmed Code");
+                statusIcon.setImageResource(android.R.drawable.ic_menu_myplaces);
+                statusIcon.setColorFilter(Color.parseColor("#F57C00"));
+                break;
         }
 
         AlertDialog dialog = new AlertDialog.Builder(activity)
@@ -257,8 +236,7 @@ final class FaultCodeUiHelper
         View copyOption = dialogView.findViewById(R.id.option_copy_code);
         Button closeButton = dialogView.findViewById(R.id.btn_close);
 
-        boolean canViewFreezeFrames = (ecuConnectionState == ElmProt.STAT.CONNECTED ||
-                                       ecuConnectionState == ElmProt.STAT.ECU_DETECTED);
+        boolean canViewFreezeFrames = LinkService.get().isVehicleReachable();
 
         TextView freezeStatus = dialogView.findViewById(R.id.freeze_frame_status);
         if (!canViewFreezeFrames)
@@ -275,14 +253,14 @@ final class FaultCodeUiHelper
             freezeFrameOption.setOnClickListener(v ->
             {
                 dialog.dismiss();
-                showFreezeFrameDialog(activity, position, dfc);
+                showFreezeFrameDialog(activity, code, description);
             });
         }
 
         searchOption.setOnClickListener(v ->
         {
             dialog.dismiss();
-            searchFaultCodeOnWeb(activity, dfc);
+            searchFaultCodeOnWeb(activity, code);
         });
 
         if (nondaOption != null)
@@ -337,9 +315,11 @@ final class FaultCodeUiHelper
         dialog.show();
     }
 
-    private static void showFreezeFrameDialog(MainActivity activity,
-                                              int dtcIndex,
-                                              EcuCodeItem dfc)
+    /**
+     * Shows freeze frame 0 for a code: the vehicle's values when the ECU stored the frame,
+     * read through the active link.
+     */
+    private static void showFreezeFrameDialog(AppCompatActivity activity, String code, String description)
     {
         try
         {
@@ -347,8 +327,7 @@ final class FaultCodeUiHelper
             View dialogView = inflater.inflate(R.layout.dialog_freeze_frame_data, null);
 
             TextView codeText = dialogView.findViewById(R.id.freeze_frame_code);
-            String codeInfo = dfc.get(EcuCodeItem.FID_CODE) + " - " + dfc.get(EcuCodeItem.FID_DESCRIPT);
-            codeText.setText(codeInfo);
+            codeText.setText(code + " - " + description);
 
             View loadingContainer = dialogView.findViewById(R.id.loading_container);
             View dataContainer = dialogView.findViewById(R.id.data_container);
@@ -369,121 +348,42 @@ final class FaultCodeUiHelper
 
             closeButton.setOnClickListener(v -> freezeDialog.dismiss());
 
-            Consumer<Boolean> loadFreezeFrameData = forceRefreshObj ->
+            Runnable load = () ->
             {
-                boolean forceRefresh = Boolean.TRUE.equals(forceRefreshObj);
-                int frameIndex = Math.max(dtcIndex, 0);
+                loadingContainer.setVisibility(View.VISIBLE);
+                dataContainer.setVisibility(View.GONE);
+                noDataContainer.setVisibility(View.GONE);
+                dataList.removeAllViews();
+                refreshButton.setVisibility(View.GONE);
 
-                activity.runOnUiThread(() ->
+                // The callback runs on the main thread.
+                LinkService.get().link().freezeFrame(0, (ObdResult<FreezeFrame> result) ->
                 {
-                    loadingContainer.setVisibility(View.VISIBLE);
-                    dataContainer.setVisibility(View.GONE);
-                    noDataContainer.setVisibility(View.GONE);
-                    dataList.removeAllViews();
-                    refreshButton.setVisibility(View.GONE);
+                    if (!freezeDialog.isShowing())
+                    {
+                        return;
+                    }
+                    loadingContainer.setVisibility(View.GONE);
+                    refreshButton.setVisibility(View.VISIBLE);
+                    FreezeFrame frame = result.isOk() ? result.value() : null;
+                    if (frame != null && frame.exists() && !frame.values().isEmpty())
+                    {
+                        populateFreezeFrameList(activity, dataList, frame);
+                        dataContainer.setVisibility(View.VISIBLE);
+                        noDataContainer.setVisibility(View.GONE);
+                    }
+                    else
+                    {
+                        log.info("Freeze frame: none available (" + (result.isOk() ? "empty" : result.error()) + ")");
+                        noDataContainer.setVisibility(View.VISIBLE);
+                    }
                 });
-
-                try
-                {
-                    // Try cached data first when not forcing a refresh
-                    if (!forceRefresh)
-                    {
-                        PvList cachedFrame = CommService.elm.getCachedFreezeFrame(frameIndex);
-                        if (cachedFrame == null || cachedFrame.isEmpty())
-                        {
-                            FreezeFrameManager manager = CommService.elm.getFreezeFrameManager();
-                            if (manager != null)
-                            {
-                                FreezeFrameManager.FreezeFrameData cachedData =
-                                    manager.getFreezeFrame(frameIndex);
-                                if (cachedData != null && cachedData.data != null && !cachedData.data.isEmpty())
-                                {
-                                    cachedFrame = cachedData.data;
-                                }
-                            }
-                        }
-
-                        if (cachedFrame != null && !cachedFrame.isEmpty())
-                        {
-                            final PvList displayData = cachedFrame;
-                            activity.runOnUiThread(() ->
-                            {
-                                populateFreezeFrameList(activity, dataList, displayData);
-                                loadingContainer.setVisibility(View.GONE);
-                                dataContainer.setVisibility(View.VISIBLE);
-                                noDataContainer.setVisibility(View.GONE);
-                                refreshButton.setVisibility(View.VISIBLE);
-                            });
-                            return;
-                        }
-                    }
-
-                    // Request fresh data from the ECU
-                    CommService.elm.requestFreezeFrameSnapshot(frameIndex);
-
-                    PvList freezeFrameData = null;
-                    long start = System.currentTimeMillis();
-                    while (System.currentTimeMillis() - start < 3000)
-                    {
-                        freezeFrameData = CommService.elm.getCachedFreezeFrame(frameIndex);
-                        if (freezeFrameData != null && !freezeFrameData.isEmpty())
-                        {
-                            break;
-                        }
-                        try
-                        {
-                            Thread.sleep(200);
-                        }
-                        catch (InterruptedException ie)
-                        {
-                            Thread.currentThread().interrupt();
-                            break;
-                        }
-                    }
-
-                    if (freezeFrameData == null || freezeFrameData.isEmpty())
-                    {
-                        // Fallback to data service if cache is empty
-                        freezeFrameData = ObdProt.getDataService().getFreezeFrameData(frameIndex);
-                    }
-
-                    final PvList displayData = freezeFrameData;
-                    activity.runOnUiThread(() ->
-                    {
-                        if (displayData != null && !displayData.isEmpty())
-                        {
-                            populateFreezeFrameList(activity, dataList, displayData);
-                            loadingContainer.setVisibility(View.GONE);
-                            dataContainer.setVisibility(View.VISIBLE);
-                            noDataContainer.setVisibility(View.GONE);
-                            refreshButton.setVisibility(View.VISIBLE);
-                        }
-                        else
-                        {
-                            log.warning("Freeze Frame: No data available after request");
-                            loadingContainer.setVisibility(View.GONE);
-                            noDataContainer.setVisibility(View.VISIBLE);
-                            refreshButton.setVisibility(View.VISIBLE);
-                        }
-                    });
-                }
-                catch (Exception e)
-                {
-                    log.log(Level.SEVERE, "Show freeze frame modal", e);
-                    activity.runOnUiThread(() ->
-                            SnackbarHelper.showError(activity,
-                                    "Error showing freeze frame data: " + e.getMessage()));
-                }
-                finally
-                {
-                    // No service state change required when using snapshot requests
-                }
             };
 
-            refreshButton.setOnClickListener(v -> new Thread(() -> loadFreezeFrameData.accept(Boolean.TRUE)).start());
-            new Thread(() -> loadFreezeFrameData.accept(Boolean.FALSE)).start();
+            refreshButton.setOnClickListener(v -> load.run());
 
             freezeDialog.show();
+            load.run();
             if (freezeDialog.getWindow() != null)
             {
                 freezeDialog.getWindow().setLayout(
@@ -500,78 +400,22 @@ final class FaultCodeUiHelper
 
     private static void populateFreezeFrameList(Context context,
                                                 LinearLayout dataList,
-                                                PvList freezeFrameData)
+                                                FreezeFrame frame)
     {
         LayoutInflater inflater = LayoutInflater.from(context);
-
-        if (freezeFrameData == null || freezeFrameData.isEmpty())
+        for (DecodedValue v : frame.values())
         {
-            return;
-        }
-
-        for (Object valueObj : freezeFrameData.values())
-        {
-            if (!(valueObj instanceof EcuDataPv))
-            {
-                continue;
-            }
-
-            EcuDataPv pv = (EcuDataPv) valueObj;
-
             View itemView = inflater.inflate(R.layout.freeze_frame_data_item, dataList, false);
             TextView label = itemView.findViewById(R.id.data_label);
             TextView value = itemView.findViewById(R.id.data_value);
 
-            Object descObj = pv.get(EcuDataPv.FID_DESCRIPT);
-            String labelText = descObj != null ? descObj.toString() : null;
-
-            if (labelText == null || labelText.trim().isEmpty() || labelText.equals("null"))
+            String labelText = v.name();
+            if (labelText == null || labelText.trim().isEmpty())
             {
-                Object key = pv.get(EcuDataPv.FID_PID);
-                if (key instanceof Number)
-                {
-                    labelText = String.format("PID 0x%02X", ((Number) key).intValue());
-                }
-                else if (key != null)
-                {
-                    labelText = "PID " + key;
-                }
-                else
-                {
-                    labelText = "PID";
-                }
+                labelText = String.format(Locale.US, "PID 0x%02X", v.pid());
             }
             label.setText(labelText);
-
-            Object dataValue = pv.get(EcuDataPv.FID_VALUE);
-            Object units = pv.get(EcuDataPv.FID_UNITS);
-
-            String displayValue;
-            if (dataValue == null)
-            {
-                displayValue = "N/A";
-            }
-            else if (dataValue instanceof byte[])
-            {
-                byte[] bytes = (byte[]) dataValue;
-                StringBuilder hex = new StringBuilder("0x");
-                for (byte b : bytes)
-                {
-                    hex.append(String.format("%02X", b & 0xFF));
-                }
-                displayValue = hex.toString();
-            }
-            else
-            {
-                displayValue = dataValue.toString();
-            }
-
-            if (units != null && !units.toString().isEmpty())
-            {
-                displayValue += " " + units;
-            }
-            value.setText(displayValue);
-
+            value.setText(v.isAvailable() ? v.display(Units.UnitSystem.METRIC) : "N/A");
             dataList.addView(itemView);
         }
     }
@@ -589,11 +433,6 @@ final class FaultCodeUiHelper
             log.log(Level.SEVERE, "WebSearch DFC", e);
             SnackbarHelper.showError(context, e.getMessage());
         }
-    }
-
-    private static void searchFaultCodeOnWeb(Context context, EcuCodeItem dfc)
-    {
-        searchFaultCodeOnWeb(context, String.valueOf(dfc.get(EcuCodeItem.FID_CODE)));
     }
 
     private static void copyFaultCodeToClipboard(Context context, String code, String description)
@@ -724,159 +563,7 @@ final class FaultCodeUiHelper
     static void showFreezeFrameDialogForCode(AppCompatActivity activity,
                                               FaultCodeService.FaultCodeInfo faultCode)
     {
-        // Find the DTC index from the fault code
-        // For now, we'll use 0 as the index since we don't have the exact position
-        // This can be improved later if needed
-        int dtcIndex = 0;
-
-        try
-        {
-            LayoutInflater inflater = activity.getLayoutInflater();
-            View dialogView = inflater.inflate(R.layout.dialog_freeze_frame_data, null);
-
-            TextView codeText = dialogView.findViewById(R.id.freeze_frame_code);
-            String codeInfo = faultCode.code + " - " + faultCode.description;
-            codeText.setText(codeInfo);
-
-            View loadingContainer = dialogView.findViewById(R.id.loading_container);
-            View dataContainer = dialogView.findViewById(R.id.data_container);
-            View noDataContainer = dialogView.findViewById(R.id.no_data_container);
-            LinearLayout dataList = dialogView.findViewById(R.id.freeze_frame_data_list);
-            Button closeButton = dialogView.findViewById(R.id.btn_close);
-            Button refreshButton = dialogView.findViewById(R.id.btn_refresh);
-
-            AlertDialog freezeDialog = new AlertDialog.Builder(activity)
-                    .setView(dialogView)
-                    .create();
-
-            // Set transparent background to prevent white corners
-            if (freezeDialog.getWindow() != null)
-            {
-                freezeDialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-            }
-
-            closeButton.setOnClickListener(v -> freezeDialog.dismiss());
-
-            Consumer<Boolean> loadFreezeFrameData = forceRefreshObj ->
-            {
-                boolean forceRefresh = Boolean.TRUE.equals(forceRefreshObj);
-                int frameIndex = Math.max(dtcIndex, 0);
-
-                activity.runOnUiThread(() ->
-                {
-                    loadingContainer.setVisibility(View.VISIBLE);
-                    dataContainer.setVisibility(View.GONE);
-                    noDataContainer.setVisibility(View.GONE);
-                    dataList.removeAllViews();
-                    refreshButton.setVisibility(View.GONE);
-                });
-
-                try
-                {
-                    if (!forceRefresh)
-                    {
-                        PvList cachedFrame = CommService.elm.getCachedFreezeFrame(frameIndex);
-                        if (cachedFrame == null || cachedFrame.isEmpty())
-                        {
-                            FreezeFrameManager manager = CommService.elm.getFreezeFrameManager();
-                            if (manager != null)
-                            {
-                                FreezeFrameManager.FreezeFrameData cachedData =
-                                    manager.getFreezeFrame(frameIndex);
-                                if (cachedData != null && cachedData.data != null && !cachedData.data.isEmpty())
-                                {
-                                    cachedFrame = cachedData.data;
-                                }
-                            }
-                        }
-
-                        if (cachedFrame != null && !cachedFrame.isEmpty())
-                        {
-                            final PvList displayData = cachedFrame;
-                            activity.runOnUiThread(() ->
-                            {
-                                populateFreezeFrameList(activity, dataList, displayData);
-                                loadingContainer.setVisibility(View.GONE);
-                                dataContainer.setVisibility(View.VISIBLE);
-                                noDataContainer.setVisibility(View.GONE);
-                                refreshButton.setVisibility(View.VISIBLE);
-                            });
-                            return;
-                        }
-                    }
-
-                    CommService.elm.requestFreezeFrameSnapshot(frameIndex);
-
-                    PvList freezeFrameData = null;
-                    long start = System.currentTimeMillis();
-                    while (System.currentTimeMillis() - start < 3000)
-                    {
-                        freezeFrameData = CommService.elm.getCachedFreezeFrame(frameIndex);
-                        if (freezeFrameData != null && !freezeFrameData.isEmpty())
-                        {
-                            break;
-                        }
-                        try
-                        {
-                            Thread.sleep(200);
-                        }
-                        catch (InterruptedException ie)
-                        {
-                            Thread.currentThread().interrupt();
-                            break;
-                        }
-                    }
-
-                    if (freezeFrameData == null || freezeFrameData.isEmpty())
-                    {
-                        freezeFrameData = ObdProt.getDataService().getFreezeFrameData(frameIndex);
-                    }
-
-                    final PvList displayData = freezeFrameData;
-                    activity.runOnUiThread(() ->
-                    {
-                        if (displayData != null && !displayData.isEmpty())
-                        {
-                            populateFreezeFrameList(activity, dataList, displayData);
-                            loadingContainer.setVisibility(View.GONE);
-                            dataContainer.setVisibility(View.VISIBLE);
-                            noDataContainer.setVisibility(View.GONE);
-                            refreshButton.setVisibility(View.VISIBLE);
-                        }
-                        else
-                        {
-                            log.warning("Freeze Frame: No data available after request");
-                            loadingContainer.setVisibility(View.GONE);
-                            noDataContainer.setVisibility(View.VISIBLE);
-                            refreshButton.setVisibility(View.VISIBLE);
-                        }
-                    });
-                }
-                catch (Exception e)
-                {
-                    log.log(Level.SEVERE, "Show freeze frame modal", e);
-                    activity.runOnUiThread(() ->
-                            SnackbarHelper.showError(activity,
-                                    "Error showing freeze frame data: " + e.getMessage()));
-                }
-            };
-
-            refreshButton.setOnClickListener(v -> new Thread(() -> loadFreezeFrameData.accept(Boolean.TRUE)).start());
-            new Thread(() -> loadFreezeFrameData.accept(Boolean.FALSE)).start();
-
-            freezeDialog.show();
-            if (freezeDialog.getWindow() != null)
-            {
-                freezeDialog.getWindow().setLayout(
-                        (int) (activity.getResources().getDisplayMetrics().widthPixels * 0.9),
-                        (int) (activity.getResources().getDisplayMetrics().heightPixels * 0.7));
-            }
-        }
-        catch (Exception e)
-        {
-            log.log(Level.SEVERE, "Show freeze frame modal", e);
-            SnackbarHelper.showError(activity, "Error showing freeze frame data: " + e.getMessage());
-        }
+        showFreezeFrameDialog(activity, faultCode.code, faultCode.description);
     }
 
     /**

@@ -1,16 +1,21 @@
 package com.obddroid.scan.stages;
 
-import com.obddroid.ecu.EcuDataPv;
-import com.obddroid.obd.ObdProt;
+import com.obddroid.connection.LinkRequests;
+import com.obddroid.connection.ObdLink;
+import com.obddroid.link.ObdResult;
+import com.obddroid.link.decode.DecodedValue;
+import com.obddroid.link.decode.SupportedPids;
+import com.obddroid.link.value.ValueStore;
 import com.obddroid.scan.ScanContext;
 import com.obddroid.scan.ScanStage;
 import com.obddroid.scan.StageResult;
-import com.obddroid.services.CommService;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.util.Map;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import java.util.logging.Logger;
 import org.json.JSONException;
 
@@ -20,6 +25,8 @@ import org.json.JSONException;
 public final class LiveDataStage implements ScanStage {
 
     private static final Logger log = Logger.getLogger(LiveDataStage.class.getName());
+
+    private static final int SERVICE_01 = 0x01;
 
     @Override
     public String getId() {
@@ -41,47 +48,12 @@ public final class LiveDataStage implements ScanStage {
         context.checkCancelled();
 
         try {
-            // ACTIVELY REQUEST live data from vehicle (Service 01)
-            if (CommService.elm != null) {
-                log.info("SCAN: Activating live data service (Mode 01)");
-
-                // Remember current service so we can reliably restore it afterwards
-                int previousService = CommService.elm.getService();
-                boolean serviceChanged = previousService != ObdProt.OBD_SVC_DATA;
-
-                try {
-                    // Activate Service 01 (live data) - this will trigger OBD to start querying PIDs
-                    if (serviceChanged) {
-                        CommService.elm.setService(ObdProt.OBD_SVC_DATA, false);
-                    }
-
-                    // Wait for data to populate (give OBD protocol time to query supported PIDs)
-                    log.info("SCAN: Waiting for live data to populate...");
-                    int maxWaitSeconds = 8;
-                    int initialSize = ObdProt.PidPvs.size();
-
-                    for (int i = 0; i < maxWaitSeconds * 2; i++) {
-                        Thread.sleep(500);
-                        context.checkCancelled();
-
-                        int currentSize = ObdProt.PidPvs.size();
-                        log.fine("SCAN: PidPvs size: " + currentSize);
-
-                        // If we've received data and it's been stable for 1 second, we're done
-                        if (currentSize > 1 && i > 2) {
-                            break;
-                        }
-                    }
-
-                    log.info("SCAN: Live data populated, PidPvs size: " + ObdProt.PidPvs.size());
-                } finally {
-                    if (serviceChanged) {
-                        log.info("SCAN: Restoring previous service " + ObdProt.getServiceName(previousService));
-                        CommService.elm.setService(previousService, false);
-                    }
-                }
-            } else {
-                log.warning("SCAN: CommService.elm is null, cannot actively request live data");
+            ObdLink link = context.getLink();
+            List<DecodedValue> values = readSupportedPids(link, context);
+            if (values == null) {
+                // No fresh read: fall back to what polling already put in the value store
+                values = link.values().values(SERVICE_01, ValueStore.ANY);
+                log.info("SCAN: Using " + values.size() + " polled value(s) from the value store");
             }
 
             JSONObject data = new JSONObject();
@@ -89,46 +61,18 @@ public final class LiveDataStage implements ScanStage {
 
             int capturedCount = 0;
 
-            // Snapshot current PidPvs (Mode 01 data)
-            if (ObdProt.PidPvs != null && !ObdProt.PidPvs.isEmpty()) {
-                // Get a copy of the entries to avoid concurrent modification
-                @SuppressWarnings("unchecked")
-                java.util.Set<Map.Entry<String, EcuDataPv>> entries =
-                    new java.util.HashSet<>(ObdProt.PidPvs.entrySet());
-
-                for (Map.Entry<String, EcuDataPv> entry : entries) {
-                    context.checkCancelled();
-
-                    try {
-                        String key = entry.getKey();
-                        EcuDataPv pv = entry.getValue();
-
-                        if (pv == null) {
-                            log.warning("SCAN: Skipping null PID entry for key: " + key);
-                            continue;
-                        }
-
-                        JSONObject pidObj = new JSONObject();
-                        pidObj.put("key", key);
-
-                        // Safely get values with null checks
-                        Object description = pv.get(EcuDataPv.FID_DESCRIPT);
-                        Object value = pv.get(EcuDataPv.FID_VALUE);
-                        Object units = pv.get(EcuDataPv.FID_UNITS);
-                        Object pid = pv.get(EcuDataPv.FID_PID);
-
-                        pidObj.put("description", description != null ? description.toString() : "");
-                        pidObj.put("value", value != null ? value.toString() : "");
-                        pidObj.put("units", units != null ? units.toString() : "");
-                        pidObj.put("pid", pid != null ? pid.toString() : "");
-
-                        pidsArray.put(pidObj);
-                        capturedCount++;
-                    } catch (JSONException e) {
-                        // Log the actual error so we can debug
-                        log.warning("SCAN: Error serializing PID " + entry.getKey() + ": " + e.getMessage());
-                        continue;
-                    }
+            for (DecodedValue value : values) {
+                context.checkCancelled();
+                if (value.supportedPids() != null) {
+                    continue;
+                }
+                try {
+                    JSONObject pidObj = StageValues.toJson(value);
+                    pidObj.put("key", String.format(Locale.US, "%02X.%s", value.pid(), value.field()));
+                    pidsArray.put(pidObj);
+                    capturedCount++;
+                } catch (JSONException e) {
+                    log.warning("SCAN: Error serializing PID " + value.pid() + ": " + e.getMessage());
                 }
             }
 
@@ -144,6 +88,8 @@ public final class LiveDataStage implements ScanStage {
 
             return StageResult.success(message, data);
 
+        } catch (InterruptedException e) {
+            throw e;
         } catch (Exception e) {
             log.severe("SCAN: Live data stage failed: " + e.getMessage());
             return StageResult.failed("Failed to capture live data: " + e.getMessage(), e);
@@ -153,5 +99,42 @@ public final class LiveDataStage implements ScanStage {
     @Override
     public boolean shouldSkip(ScanContext context) {
         return !context.getConfiguration().isIncludeLiveData();
+    }
+
+    /**
+     * Reads every supported Service 01 PID once. Null when the supported list or the read
+     * failed, so the caller can fall back to polled values.
+     */
+    private static List<DecodedValue> readSupportedPids(ObdLink link, ScanContext context)
+            throws InterruptedException {
+        ObdResult<SupportedPids> supported =
+            LinkRequests.awaitResult(cb -> link.discoverSupported(SERVICE_01, cb));
+        if (!supported.isOk() || supported.value() == null || supported.value().isEmpty()) {
+            log.info("SCAN: No supported Service 01 PIDs: "
+                + (supported.isOk() ? "empty" : StageValues.errorText(supported)));
+            return null;
+        }
+        List<Integer> wanted = new ArrayList<>();
+        for (int pid : supported.value().all()) {
+            // Skip the "supported PIDs" bitmaps (00, 20, 40, ...): discovery has them already
+            if (pid % 0x20 != 0) {
+                wanted.add(pid);
+            }
+        }
+        if (wanted.isEmpty()) {
+            return null;
+        }
+        int[] pids = new int[wanted.size()];
+        for (int i = 0; i < pids.length; i++) {
+            pids[i] = wanted.get(i);
+        }
+        context.checkCancelled();
+        log.info("SCAN: Reading " + pids.length + " supported Service 01 PID(s)");
+        ObdResult<List<DecodedValue>> read = LinkRequests.awaitResult(cb -> link.readCurrent(pids, cb));
+        if (!read.isOk() || read.value() == null) {
+            log.warning("SCAN: Service 01 read failed: " + StageValues.errorText(read));
+            return null;
+        }
+        return read.value();
     }
 }

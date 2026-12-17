@@ -1,6 +1,5 @@
 package com.obddroid.ui.components;
 
-import com.obddroid.utils.VinMask;
 import android.content.Context;
 import android.graphics.Color;
 import android.util.AttributeSet;
@@ -13,14 +12,8 @@ import androidx.activity.ComponentActivity;
 import androidx.activity.OnBackPressedCallback;
 
 import com.obddroid.utils.VehicleData;
-import com.obddroid.obd.ElmProt;
+import com.obddroid.connection.VehicleStatus;
 import com.obddroid.services.VehicleManager;
-import com.obddroid.ecu.EcuDataPv;
-import com.obddroid.obd.ObdProt;
-import com.obddroid.common.ProcessVariables.PvChangeListener;
-import com.obddroid.common.ProcessVariables.PvChangeEvent;
-import com.obddroid.common.ProcessVariables.ProcessVar;
-import com.obddroid.common.ProcessVariables.TypedPvList;
 import com.obddroid.utils.DebugLog;
 
 /**
@@ -29,9 +22,9 @@ import com.obddroid.utils.DebugLog;
  * Collapsed it is one row ({@link VehicleInfoHeader}): manufacturer logo or letter, vehicle name and a
  * status line. Tapping it slides open {@link VehicleDetailsPanel} with the decoded vehicle and the Mode 9
  * counters ({@link FooterExpandAnimator}). This class keeps the connection state, follows
- * {@link VehicleManager} and the Mode 9 store, and decides what the header shows.
+ * {@link VehicleManager} (which also holds the Mode 9 answers), and decides what the header shows.
  */
-public class VehicleInfoFooter extends LinearLayout implements PvChangeListener
+public class VehicleInfoFooter extends LinearLayout
 {
     private static final String TAG = "VehicleInfoFooter";
 
@@ -44,7 +37,6 @@ public class VehicleInfoFooter extends LinearLayout implements PvChangeListener
     private boolean isExpanded = false;
     private VehicleData currentVehicleData;
     private View overlayView;
-    private TypedPvList<Object, ProcessVar> vehicleInfoStore;
     private VehicleInfoReadyListener vehicleInfoReadyListener;
 
     /**
@@ -180,7 +172,7 @@ public class VehicleInfoFooter extends LinearLayout implements PvChangeListener
             }
 
             @Override
-            public void onECUConnectionChanged(ElmProt.STAT state) {
+            public void onECUConnectionChanged(VehicleStatus state) {
                 DebugLog.d(TAG, "ECU connection state changed: " + state);
                 post(() -> onEcuStateChanged(state));
             }
@@ -216,12 +208,6 @@ public class VehicleInfoFooter extends LinearLayout implements PvChangeListener
 
         VehicleManager.getInstance().addListener(vehicleListener);
 
-        // Mode 9 data: a backup path for the VIN, and the counters in the expanded panel
-        vehicleInfoStore = ObdProt.getDataService().getTypedStoreForService(ObdProt.OBD_SVC_VEH_INFO);
-        if (vehicleInfoStore != null) {
-            vehicleInfoStore.addPvChangeListener(this);
-        }
-
         // Start disconnected; updated when the ECU connects
         isEcuConnected = false;
     }
@@ -236,9 +222,9 @@ public class VehicleInfoFooter extends LinearLayout implements PvChangeListener
      * Follows the ECU link. NODATA is transient: with a cached VIN and vehicle the footer stays as it is
      * instead of flickering grey. On (re)connection with cached data the vehicle is shown again.
      */
-    private void onEcuStateChanged(ElmProt.STAT state) {
+    private void onEcuStateChanged(VehicleStatus state) {
         VehicleManager vm = VehicleManager.getInstance();
-        if (state == ElmProt.STAT.NODATA) {
+        if (state == VehicleStatus.NO_DATA) {
             if (vm.getCurrentVIN() != null && vm.getCurrentVehicleData() != null) {
                 DebugLog.d(TAG, "NODATA received but keeping ECU connected (cached data present)");
                 isEcuConnected = true;
@@ -246,9 +232,7 @@ public class VehicleInfoFooter extends LinearLayout implements PvChangeListener
             }
             isEcuConnected = false;
         } else {
-            isEcuConnected = (state == ElmProt.STAT.ECU_DETECTED ||
-                              state == ElmProt.STAT.ECU_SELECTED ||
-                              state == ElmProt.STAT.CONNECTED);
+            isEcuConnected = state.isVehicleConnected();
         }
 
         if (isEcuConnected) {
@@ -291,35 +275,6 @@ public class VehicleInfoFooter extends LinearLayout implements PvChangeListener
     }
 
     /**
-     * Mode 9 update. Backup VIN detection: a 17-character VIN here is passed to {@link VehicleManager}
-     * in case MainActivity's listener missed it. Mode 9 data is static, so the panel is not redrawn.
-     */
-    @Override
-    public void pvChanged(PvChangeEvent event) {
-        DebugLog.d(TAG, "Mode 9 data update received: " + event.getKey());
-
-        try {
-            Object eventValue = event.getValue();
-            if (eventValue instanceof EcuDataPv) {
-                EcuDataPv dataPv = (EcuDataPv) eventValue;
-                String vin = VehicleInfoFormat.vinFromMode9(
-                    String.valueOf(dataPv.get(EcuDataPv.FID_DESCRIPT)), dataPv.get(EcuDataPv.FID_VALUE));
-                if (vin != null) {
-                    VehicleManager vm = VehicleManager.getInstance();
-                    String currentVin = vm.getCurrentVIN();
-                    // Only set VIN if not already set (prevents duplicate calls)
-                    if (currentVin == null || !currentVin.equals(vin)) {
-                        Log.i(TAG, "VIN DETECTED in VehicleInfoFooter (backup path): " + VinMask.mask(vin));
-                        vm.setVIN(vin);
-                    }
-                }
-            }
-        } catch (Exception e) {
-            Log.e(TAG, "Error checking for VIN in pvChanged", e);
-        }
-    }
-
-    /**
      * Set the overlay view that should be shown/hidden when footer expands/collapses
      * @param overlay The overlay view from the parent layout
      */
@@ -350,10 +305,6 @@ public class VehicleInfoFooter extends LinearLayout implements PvChangeListener
         if (vehicleListener != null) {
             VehicleManager.getInstance().addListener(vehicleListener);
         }
-        if (vehicleInfoStore != null) {
-            vehicleInfoStore.addPvChangeListener(this);
-        }
-
         // Get current state (will update if actually connected)
         updateVehicleInfo();
     }
@@ -365,10 +316,6 @@ public class VehicleInfoFooter extends LinearLayout implements PvChangeListener
         if (vehicleListener != null) {
             VehicleManager.getInstance().removeListener(vehicleListener);
         }
-        if (vehicleInfoStore != null) {
-            vehicleInfoStore.removePvChangeListener(this);
-        }
-
         vehicleInfoReadyListener = null;
     }
 
@@ -413,7 +360,7 @@ public class VehicleInfoFooter extends LinearLayout implements PvChangeListener
         header.animateArrow(isExpanded);
 
         if (isExpanded) {
-            detailsPanel.render(currentVehicleData, vehicleInfoStore);
+            detailsPanel.render(currentVehicleData, VehicleManager.getInstance().getVehicleInfo());
             FooterExpandAnimator.expand(expandedContainer, overlayView, getWidth());
         } else {
             FooterExpandAnimator.collapse(expandedContainer, overlayView);
@@ -460,7 +407,7 @@ public class VehicleInfoFooter extends LinearLayout implements PvChangeListener
             header.showVehicle(vin, vehicleData);
 
             if (isExpanded) {
-                detailsPanel.render(currentVehicleData, vehicleInfoStore);
+                detailsPanel.render(currentVehicleData, VehicleManager.getInstance().getVehicleInfo());
             }
 
             notifyVehicleInfoReady();

@@ -7,7 +7,7 @@ import android.util.Log;
 
 import androidx.annotation.Nullable;
 
-import com.obddroid.obd.ElmProt;
+import com.obddroid.connection.VehicleStatus;
 import com.obddroid.connection.LinkService;
 import com.obddroid.connection.ObdLink;
 import com.obddroid.ecu.EcuInfo;
@@ -588,7 +588,7 @@ public final class DiscoveryManager implements EcuManager.EcuManagerListener,
     }
 
     @Override
-    public void onECUConnectionChanged(ElmProt.STAT state) {
+    public void onECUConnectionChanged(VehicleStatus state) {
         // handled via property listener already
     }
 

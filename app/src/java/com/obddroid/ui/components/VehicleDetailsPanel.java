@@ -9,14 +9,11 @@ import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import com.obddroid.common.ProcessVariables.ProcessVar;
-import com.obddroid.common.ProcessVariables.TypedPvList;
-import com.obddroid.ecu.EcuDataPv;
+import com.obddroid.link.decode.VehicleInfo;
 import com.obddroid.utils.VehicleData;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 /**
  * The expanded part of {@link VehicleInfoFooter}: the decoded vehicle (identification, body, engine,
@@ -37,9 +34,9 @@ final class VehicleDetailsPanel {
     /**
      * Redraws the panel.
      * @param vehicle the decoded vehicle, or null before decoding
-     * @param mode9 the Mode 9 (vehicle information) store, or null when the data service has none
+     * @param mode9 the Service 09 (vehicle information) answers read so far, or null
      */
-    void render(VehicleData vehicle, TypedPvList<Object, ProcessVar> mode9) {
+    void render(VehicleData vehicle, List<VehicleInfo> mode9) {
         content.removeAllViews();
 
         if (vehicle != null) {
@@ -51,41 +48,20 @@ final class VehicleDetailsPanel {
         }
     }
 
-    private void addVehicle(VehicleData vehicle, TypedPvList<Object, ProcessVar> mode9) {
+    private void addVehicle(VehicleData vehicle, List<VehicleInfo> mode9) {
         addSectionHeader("Vehicle Identification");
 
         // The NHTSA VIN, or the Mode 9 VIN when NHTSA returned none
         String vin = vehicle.vin;
         if ((vin == null || vin.isEmpty()) && mode9 != null) {
-            for (Object key : mode9.keySet()) {
-                Object pvObj = mode9.get(key);
-                if (pvObj instanceof EcuDataPv) {
-                    EcuDataPv pv = (EcuDataPv) pvObj;
-                    String description = String.valueOf(pv.get(EcuDataPv.FID_DESCRIPT));
-                    Object dataValue = pv.get(EcuDataPv.FID_VALUE);
-                    if (description != null && dataValue != null && VehicleInfoFormat.isMode9Vin(description)) {
-                        vin = String.valueOf(dataValue);
-                        break;
-                    }
+            for (VehicleInfo info : mode9) {
+                if (info.infoType() == VehicleInfo.VIN && info.text() != null) {
+                    vin = info.text().trim();
+                    break;
                 }
             }
         }
         addRow("VIN", vin);
-
-        // Other VIN-related Mode 9 data, without the VIN itself and its counts
-        if (mode9 != null && !mode9.isEmpty()) {
-            for (Object key : mode9.keySet()) {
-                Object pvObj = mode9.get(key);
-                if (pvObj instanceof EcuDataPv) {
-                    EcuDataPv pv = (EcuDataPv) pvObj;
-                    String description = String.valueOf(pv.get(EcuDataPv.FID_DESCRIPT));
-                    Object dataValue = pv.get(EcuDataPv.FID_VALUE);
-                    if (description != null && dataValue != null && VehicleInfoFormat.isExtraVinField(description)) {
-                        addRow(description, String.valueOf(dataValue));
-                    }
-                }
-            }
-        }
 
         addRow("Manufacturer", VehicleInfoFormat.manufacturerName(vehicle.manufacturer));
         if (vehicle.series != null && !vehicle.series.equals("Not Applicable")) {
@@ -162,31 +138,38 @@ final class VehicleDetailsPanel {
     }
 
     /** Ignition and monitoring counters from Mode 9; nothing when there are none. */
-    private void addSystemCounters(TypedPvList<Object, ProcessVar> mode9) {
-        if (mode9 == null || mode9.isEmpty()) {
-            return;
-        }
-
-        List<String[]> counters = new ArrayList<>();
-        for (Map.Entry<Object, ProcessVar> entry : new ArrayList<>(mode9.entrySetTyped())) {
-            ProcessVar storeItem = entry.getValue();
-            if (!(storeItem instanceof EcuDataPv)) {
-                continue;
-            }
-            EcuDataPv pv = (EcuDataPv) storeItem;
-            String description = String.valueOf(pv.get(EcuDataPv.FID_DESCRIPT));
-            Object dataValue = pv.get(EcuDataPv.FID_VALUE);
-            if (description != null && dataValue != null && VehicleInfoFormat.isSystemCounter(description)) {
-                counters.add(new String[]{description, String.valueOf(dataValue)});
-            }
-        }
-
+    private void addSystemCounters(List<VehicleInfo> mode9) {
+        List<String[]> counters = systemCounters(mode9);
         if (!counters.isEmpty()) {
             addSectionHeader("System Counters");
             for (String[] counter : counters) {
                 addRow(counter[0], counter[1]);
             }
         }
+    }
+
+    /**
+     * Label and value of the general in-use performance counters (INFOTYPE 08 or 0B): the first two
+     * numbers of each answer, OBD monitoring conditions and ignition cycles (SAE J1979).
+     */
+    static List<String[]> systemCounters(List<VehicleInfo> mode9) {
+        List<String[]> counters = new ArrayList<>();
+        if (mode9 == null) {
+            return counters;
+        }
+        for (VehicleInfo info : mode9) {
+            if (info.infoType() != VehicleInfo.IPT_SPARK && info.infoType() != VehicleInfo.IPT_COMPRESSION) {
+                continue;
+            }
+            int[] numbers = info.numbers();
+            if (numbers.length >= 1) {
+                counters.add(new String[]{"OBD Monitoring Conditions Encountered", String.valueOf(numbers[0])});
+            }
+            if (numbers.length >= 2) {
+                counters.add(new String[]{"Ignition Counter", String.valueOf(numbers[1])});
+            }
+        }
+        return counters;
     }
 
     private static boolean notEmpty(String value) {

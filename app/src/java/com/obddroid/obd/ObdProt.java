@@ -29,7 +29,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.Vector;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -430,14 +429,8 @@ public class ObdProt extends ProtoHeader
     private final ConcurrentHashMap<Integer, EcuCodeItem> cachedFaultCodes = new ConcurrentHashMap<>();
     /** Track if PIDs have been discovered */
     private final AtomicBoolean pidsDiscoveryComplete = new AtomicBoolean(false);
-    /** Track if comprehensive init has run */
-    private final AtomicBoolean comprehensiveInitComplete = new AtomicBoolean(false);
-    /** Progress listener for init phases */
-    private InitProgressListener initProgressListener;
 
     // ======== ENHANCED MANAGERS ========
-    /** Freeze frame manager for proper DTC correlation */
-    private final FreezeFrameManager freezeFrameManager = new FreezeFrameManager();
     /** Error handler for robust error recovery */
     private final ErrorHandler errorHandler = new ErrorHandler();
 
@@ -1582,9 +1575,6 @@ public class ObdProt extends ProtoHeader
                     frameData.putAll(PidPvs);
                     cachedFreezeFrames.put(freezeFrame_Id, frameData);
 
-                    // Also process with FreezeFrameManager for DTC correlation
-                    freezeFrameManager.processFreezeFrame(freezeFrame_Id, frameData, cachedFaultCodes);
-
                     log.info("ENHANCED: Cached freeze frame " + freezeFrame_Id);
                 }
                 break;
@@ -1697,60 +1687,6 @@ public class ObdProt extends ProtoHeader
         }
     }
 
-    // ================== ENHANCED INITIALIZATION SYSTEM ==================
-
-    private InitializationManager initManager;
-
-    /**
-     * Get or create the initialization manager
-     */
-    private synchronized InitializationManager getInitManager() {
-        if (initManager == null) {
-            initManager = new InitializationManager(this);
-        }
-        return initManager;
-    }
-
-    /**
-     * Run comprehensive initialization with progress tracking
-     * @param listener Optional progress listener
-     * @return CompletableFuture that completes when init is done
-     */
-    public CompletableFuture<Boolean> runComprehensiveInit(InitProgressListener listener) {
-        if (comprehensiveInitComplete.get()) {
-            log.info("ENHANCED: Comprehensive init already complete");
-            return CompletableFuture.completedFuture(true);
-        }
-
-        InitializationManager manager = getInitManager();
-        if (listener != null) {
-            manager.setProgressListener(listener);
-        }
-
-        return manager.initialize().thenApply(success -> {
-            if (success) {
-                comprehensiveInitComplete.set(true);
-            }
-            return success;
-        });
-    }
-
-    /**
-     * Convenience method for initialization without listener
-     */
-    public CompletableFuture<Boolean> runComprehensiveInit() {
-        return runComprehensiveInit(null);
-    }
-
-    /**
-     * Cancel ongoing initialization
-     */
-    public void cancelInit() {
-        if (initManager != null) {
-            initManager.cancel();
-        }
-    }
-
     // ================== ENHANCED GETTERS ==================
 
     /**
@@ -1805,13 +1741,6 @@ public class ObdProt extends ProtoHeader
     }
 
     /**
-     * Check if comprehensive init is complete
-     */
-    public boolean isComprehensiveInitComplete() {
-        return comprehensiveInitComplete.get();
-    }
-
-    /**
      * Clear all cached data (for testing or reset)
      */
     public synchronized void clearAllCaches() {
@@ -1820,17 +1749,9 @@ public class ObdProt extends ProtoHeader
         cachedVehicleInfo.clear();
         cachedFreezeFrames.clear();
         cachedFaultCodes.clear();
-        freezeFrameManager.clear();
         errorHandler.clearHistory();
         // Note: We DON'T clear permanentlySupportedPIDs as they should remain
         log.info("ENHANCED: All caches cleared (except permanent PIDs)");
-    }
-
-    /**
-     * Get the freeze frame manager
-     */
-    public FreezeFrameManager getFreezeFrameManager() {
-        return freezeFrameManager;
     }
 
     /**
@@ -1853,10 +1774,8 @@ public class ObdProt extends ProtoHeader
     public String getSystemStatus() {
         StringBuilder status = new StringBuilder();
         status.append("=== OBD SYSTEM STATUS ===\n");
-        status.append("Init Complete: ").append(comprehensiveInitComplete.get()).append("\n");
         status.append("PIDs Discovered: ").append(permanentlySupportedPIDs.size()).append("\n");
         status.append("Fault Codes: ").append(cachedFaultCodes.size()).append("\n");
-        status.append("Freeze Frames: ").append(freezeFrameManager.size()).append("\n");
         status.append("Error Statistics: ").append(errorHandler.getStatistics()).append("\n");
         status.append("System Health: ").append(isSystemHealthy() ? "HEALTHY" : "DEGRADED").append("\n");
         return status.toString();

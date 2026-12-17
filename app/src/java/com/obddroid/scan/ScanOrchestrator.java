@@ -19,7 +19,8 @@ import androidx.core.app.NotificationCompat;
 import androidx.core.app.ServiceCompat;
 
 import com.obddroid.R;
-import com.obddroid.obd.ElmProt;
+import com.obddroid.connection.LinkService;
+import com.obddroid.connection.ObdLink;
 import com.obddroid.scan.stages.ComponentTestStage;
 import com.obddroid.scan.stages.FreshEcuDiscoveryStage;
 import com.obddroid.scan.stages.FaultCodeStage;
@@ -29,7 +30,6 @@ import com.obddroid.scan.stages.MonitorTestStage;
 import com.obddroid.scan.stages.PendingDtcStage;
 import com.obddroid.scan.stages.PermanentDtcStage;
 import com.obddroid.scan.stages.VehicleInfoStage;
-import com.obddroid.services.CommService;
 import com.obddroid.ui.activities.MainActivity;
 
 import org.json.JSONArray;
@@ -105,17 +105,18 @@ public class ScanOrchestrator extends Service {
             throw new IllegalStateException("Scan already in progress");
         }
 
-        ElmProt elm = CommService.elm;
-        if (elm == null) {
-            notifyFailed(new IllegalStateException("No ELM327 connection available"));
+        LinkService links = LinkService.get();
+        if (!links.isVehicleReachable()) {
+            notifyFailed(new IllegalStateException("No vehicle connection available"));
             return;
         }
+        ObdLink link = links.link();
 
         isScanning = true;
 
         executor.execute(() -> {
             try {
-                executeScan(elm, configuration);
+                executeScan(link, configuration);
             } catch (Exception e) {
                 Log.e(TAG, "Scan failed", e);
                 notifyFailed(e);
@@ -133,9 +134,9 @@ public class ScanOrchestrator extends Service {
         });
     }
 
-    private void executeScan(ElmProt elm, ScanConfiguration configuration) {
+    private void executeScan(ObdLink link, ScanConfiguration configuration) {
         String scanId = generateScanId();
-        scanContext = new ScanContext(this, scanId, elm, configuration);
+        scanContext = new ScanContext(this, scanId, link, configuration);
 
         // Define scan stages
         List<ScanStage> stages = buildStageList();
@@ -201,14 +202,7 @@ public class ScanOrchestrator extends Service {
             Log.e(TAG, "Failed to generate report artifacts for scan " + scanId, e);
         }
 
-        // CRITICAL: Clean up service state to prevent excessive cycling
-        // Stages may have left the service in an active polling mode (OBD_SVC_DATA, OBD_SVC_VEH_INFO, etc).
-        // When returning to MainActivity, rapid service switching can trigger the adapter's excessive
-        // cycling protection, causing disconnection. Set service to NONE to ensure clean handoff.
-        if (CommService.elm != null) {
-            Log.i(TAG, "Scan complete - setting service to NONE to prevent excessive cycling");
-            CommService.elm.setService(com.obddroid.obd.ObdProt.OBD_SVC_NONE);
-        }
+        // The stages send one-shot link requests and leave no polling behind, so nothing to reset.
 
         notifyProgress(listener -> listener.onScanCompleted(report));
     }

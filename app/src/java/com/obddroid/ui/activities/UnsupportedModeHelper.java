@@ -2,9 +2,8 @@ package com.obddroid.ui.activities;
 
 import androidx.appcompat.app.AlertDialog;
 
-import com.obddroid.obd.ElmProt;
-import com.obddroid.obd.ObdProt;
-import com.obddroid.services.CommService;
+import com.obddroid.connection.LinkService;
+import com.obddroid.connection.VehicleStatus;
 
 import java.util.logging.Logger;
 
@@ -15,13 +14,18 @@ final class UnsupportedModeHelper {
     private static final int MAX_CYCLES_BEFORE_ALERT = 3;
     private static final long CYCLE_RESET_TIMEOUT_MS = 5000; // milliseconds
 
+    /** OBD services, as MainActivity numbers them. */
+    static final int SERVICE_NONE = 0x00;
+    static final int SERVICE_MONITOR_RESULTS = 0x06;
+    static final int SERVICE_TEST_CONTROL = 0x08;
+
     private final MainActivity activity;
     private final Logger log;
 
-    private ElmProt.STAT lastConnectionState = ElmProt.STAT.UNDEFINED;
-    private ElmProt.STAT savedEcuState = ElmProt.STAT.UNDEFINED;
+    private VehicleStatus lastConnectionState = VehicleStatus.NONE;
+    private VehicleStatus savedEcuState = VehicleStatus.NONE;
     private int connectionCycleCount = 0;
-    private int serviceWhenCycleStarted = ObdProt.OBD_SVC_NONE;
+    private int serviceWhenCycleStarted = SERVICE_NONE;
     private long lastCycleTimestamp = 0;
     private AlertDialog unsupportedModeDialog;
 
@@ -30,37 +34,34 @@ final class UnsupportedModeHelper {
         this.log = log;
     }
 
-    void recordPreUnsupportedState(ElmProt.STAT state) {
+    void recordPreUnsupportedState(VehicleStatus state) {
         savedEcuState = state;
         log.info("Saved ECU state before entering potential unsupported mode: " + savedEcuState);
     }
 
-    ElmProt.STAT getSavedEcuState() {
+    VehicleStatus getSavedEcuState() {
         return savedEcuState;
     }
 
     void clearSavedEcuState() {
-        savedEcuState = ElmProt.STAT.UNDEFINED;
+        savedEcuState = VehicleStatus.NONE;
     }
 
-    void onStateChanged(ElmProt.STAT newState, ElmProt.STAT ecuConnectionState) {
-        if (CommService.elm == null) {
-            log.info("detectConnectionCycles: CommService.elm is null");
-            lastConnectionState = newState;
-            return;
-        }
-
-        int currentService = CommService.elm.getService();
+    /**
+     * Follows the vehicle status while a service view is open.
+     * @param currentService the OBD service MainActivity shows (0 for none)
+     */
+    void onStateChanged(VehicleStatus newState, VehicleStatus ecuConnectionState, int currentService) {
         log.info(String.format(
             "detectConnectionCycles: service=%s (%d), newState=%s, lastState=%s",
-            ObdProt.getServiceName(currentService),
+            serviceName(currentService),
             currentService,
             newState,
             lastConnectionState
         ));
 
-        if (currentService != ObdProt.OBD_SVC_CTRL_MODE &&
-            currentService != ObdProt.OBD_SVC_MON_RESULT) {
+        if (currentService != SERVICE_TEST_CONTROL &&
+            currentService != SERVICE_MONITOR_RESULTS) {
             log.info("detectConnectionCycles: Not Mode 8 or 6, resetting");
             reset();
             lastConnectionState = newState;
@@ -76,23 +77,23 @@ final class UnsupportedModeHelper {
         }
 
         boolean isCycle =
-            (lastConnectionState == ElmProt.STAT.CONNECTING && newState == ElmProt.STAT.NODATA) ||
-            (lastConnectionState == ElmProt.STAT.NODATA && newState == ElmProt.STAT.CONNECTING);
+            (lastConnectionState == VehicleStatus.SEARCHING && newState == VehicleStatus.NO_DATA) ||
+            (lastConnectionState == VehicleStatus.NO_DATA && newState == VehicleStatus.SEARCHING);
 
         if (isCycle) {
             log.info("detectConnectionCycles: *** CYCLE DETECTED ***");
 
-            if (serviceWhenCycleStarted == ObdProt.OBD_SVC_NONE) {
+            if (serviceWhenCycleStarted == SERVICE_NONE) {
                 serviceWhenCycleStarted = currentService;
-                if (savedEcuState == ElmProt.STAT.UNDEFINED) {
-                    if (lastConnectionState == ElmProt.STAT.CONNECTED ||
-                        lastConnectionState == ElmProt.STAT.ECU_DETECTED ||
-                        lastConnectionState == ElmProt.STAT.ECU_SELECTED) {
+                if (savedEcuState == VehicleStatus.NONE) {
+                    if (lastConnectionState == VehicleStatus.CONNECTED ||
+                        lastConnectionState == VehicleStatus.ECUS_DETECTED ||
+                        lastConnectionState == VehicleStatus.ECU_SELECTED) {
                         savedEcuState = lastConnectionState;
                         log.info("Backup: Saved ECU state from lastConnectionState: " + savedEcuState);
-                    } else if (ecuConnectionState == ElmProt.STAT.CONNECTED ||
-                               ecuConnectionState == ElmProt.STAT.ECU_DETECTED ||
-                               ecuConnectionState == ElmProt.STAT.ECU_SELECTED) {
+                    } else if (ecuConnectionState == VehicleStatus.CONNECTED ||
+                               ecuConnectionState == VehicleStatus.ECUS_DETECTED ||
+                               ecuConnectionState == VehicleStatus.ECU_SELECTED) {
                         savedEcuState = ecuConnectionState;
                         log.info("Backup: Saved ECU state from ecuConnectionState: " + savedEcuState);
                     } else {
@@ -108,7 +109,7 @@ final class UnsupportedModeHelper {
                 lastCycleTimestamp = currentTime;
                 log.info(String.format(
                     "Connection cycle detected for service %s: count=%d",
-                    ObdProt.getServiceName(currentService),
+                    serviceName(currentService),
                     connectionCycleCount
                 ));
 
@@ -125,10 +126,10 @@ final class UnsupportedModeHelper {
 
     void reset() {
         connectionCycleCount = 0;
-        serviceWhenCycleStarted = ObdProt.OBD_SVC_NONE;
+        serviceWhenCycleStarted = SERVICE_NONE;
         lastCycleTimestamp = 0;
-        lastConnectionState = ElmProt.STAT.UNDEFINED;
-        savedEcuState = ElmProt.STAT.UNDEFINED;
+        lastConnectionState = VehicleStatus.NONE;
+        savedEcuState = VehicleStatus.NONE;
     }
 
     void onDestroy() {
@@ -138,22 +139,35 @@ final class UnsupportedModeHelper {
         }
     }
 
+    private static String serviceName(int service) {
+        switch (service) {
+            case SERVICE_NONE:
+                return "None";
+            case SERVICE_MONITOR_RESULTS:
+                return "Monitor Test Results (Mode 6)";
+            case SERVICE_TEST_CONTROL:
+                return "Test Control (Mode 8)";
+            default:
+                return String.format("OBD service %02X", service);
+        }
+    }
+
     private void showUnsupportedModeDialog(int obdService) {
         if (unsupportedModeDialog != null && unsupportedModeDialog.isShowing()) {
             return;
         }
 
-        String serviceName = ObdProt.getServiceName(obdService);
+        String serviceName = serviceName(obdService);
         String message;
 
         switch (obdService) {
-            case ObdProt.OBD_SVC_CTRL_MODE:
+            case SERVICE_TEST_CONTROL:
                 message = "Test Control (Mode 8) is not supported by this vehicle.\n\n" +
                           "This mode is used for specialized diagnostic tests like evaporative system leak tests " +
                           "and is rarely supported by consumer vehicles or OBD emulators.\n\n" +
                           "This is completely normal.";
                 break;
-            case ObdProt.OBD_SVC_MON_RESULT:
+            case SERVICE_MONITOR_RESULTS:
                 message = "Monitor Test Results (Mode 6) is not supported by this vehicle.\n\n" +
                           "This mode provides detailed emissions monitoring test results and is not supported " +
                           "by all vehicles.\n\n" +
@@ -183,14 +197,10 @@ final class UnsupportedModeHelper {
                    dialog.dismiss();
                    unsupportedModeDialog = null;
 
-                   if (CommService.elm != null) {
-                       log.info("Triggering ECU reconnection after unsupported mode");
-                       CommService.elm.reset();
-                   } else {
-                       log.warning("Cannot reset - CommService.elm is null");
-                   }
+                   log.info("Restarting the adapter session after unsupported mode");
+                   LinkService.get().link().initialize();
 
-                   activity.setObdService(ObdProt.OBD_SVC_NONE, null);
+                   activity.setObdService(SERVICE_NONE, null);
                });
 
         unsupportedModeDialog = builder.create();

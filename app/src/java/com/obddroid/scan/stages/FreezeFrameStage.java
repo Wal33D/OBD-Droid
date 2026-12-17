@@ -1,23 +1,22 @@
 package com.obddroid.scan.stages;
 
-import com.obddroid.ecu.EcuDataPv;
-import com.obddroid.obd.FreezeFrameManager;
-import com.obddroid.common.ProcessVariables.ProcessVar;
+import com.obddroid.connection.LinkRequests;
+import com.obddroid.connection.ObdLink;
+import com.obddroid.link.FreezeFrame;
+import com.obddroid.link.ObdResult;
+import com.obddroid.link.decode.DecodedValue;
+import com.obddroid.link.decode.Dtc;
 import com.obddroid.scan.ScanContext;
 import com.obddroid.scan.ScanStage;
 import com.obddroid.scan.StageResult;
-import com.obddroid.services.CommService;
 
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 
 /**
  * Stage: Capture freeze frame snapshots (Mode 02) for associated DTCs.
@@ -25,8 +24,6 @@ import java.util.Map;
 public final class FreezeFrameStage implements ScanStage {
 
     private static final int MAX_FRAMES_TO_REQUEST = 4;
-    private static final long POLL_INTERVAL_MS = 250L;
-    private static final long FRAME_TIMEOUT_MS = 2000L;
 
     @Override
     public String getId() {
@@ -54,16 +51,7 @@ public final class FreezeFrameStage implements ScanStage {
             return StageResult.skipped("No DTCs detected – skipping Mode 02 freeze frame capture");
         }
 
-        if (CommService.elm == null) {
-            return StageResult.failed("ELM327 connection unavailable for freeze frame capture",
-                new IllegalStateException("CommService.elm == null"));
-        }
-
-        FreezeFrameManager manager = CommService.elm.getFreezeFrameManager();
-        if (manager == null) {
-            return StageResult.failed("Freeze frame manager unavailable",
-                new IllegalStateException("FreezeFrameManager not initialized"));
-        }
+        ObdLink link = context.getLink();
 
         // Request a bounded number of frames (frame 0 always queried)
         int dtcCount = context.getSharedData("dtcCount", Integer.class) != null
@@ -71,14 +59,22 @@ public final class FreezeFrameStage implements ScanStage {
             : 0;
         int framesToQuery = Math.max(1, Math.min(MAX_FRAMES_TO_REQUEST, Math.max(dtcCount, 1)));
 
+        List<FreezeFrame> frames = new ArrayList<>();
+        // Wall-clock capture times: FreezeFrame.timestampMillis() is a monotonic clock
+        List<Long> capturedAt = new ArrayList<>();
         for (int frameId = 0; frameId < framesToQuery; frameId++) {
             context.checkCancelled();
-            requestFrame(frameId, manager, context);
+            int frame = frameId;
+            ObdResult<FreezeFrame> result = LinkRequests.awaitResult(cb -> link.freezeFrame(frame, cb));
+            if (result.isOk() && result.value() != null && result.value().exists()) {
+                frames.add(result.value());
+                capturedAt.add(System.currentTimeMillis());
+            }
         }
 
         try {
             JSONObject data = new JSONObject();
-            JSONArray framesArray = buildFramesArray(manager);
+            JSONArray framesArray = buildFramesArray(frames, capturedAt);
 
             data.put("frameCount", framesArray.length());
             data.put("frames", framesArray);
@@ -97,86 +93,31 @@ public final class FreezeFrameStage implements ScanStage {
         }
     }
 
-    private void requestFrame(int frameId,
-                              FreezeFrameManager manager,
-                              ScanContext context) throws InterruptedException {
-        // Issue the snapshot request
-        CommService.elm.requestFreezeFrameSnapshot(frameId);
-
-        long deadline = System.currentTimeMillis() + FRAME_TIMEOUT_MS;
-        while (System.currentTimeMillis() < deadline) {
-            context.checkCancelled();
-            FreezeFrameManager.FreezeFrameData frame = manager.getFreezeFrame(frameId);
-            if (frame != null && frame.data != null && !frame.data.isEmpty()) {
-                return;
-            }
-            Thread.sleep(POLL_INTERVAL_MS);
-        }
-    }
-
-    private JSONArray buildFramesArray(FreezeFrameManager manager) throws JSONException {
+    private JSONArray buildFramesArray(List<FreezeFrame> frames, List<Long> capturedAt) throws JSONException {
         JSONArray framesArray = new JSONArray();
-        Map<Integer, FreezeFrameManager.FreezeFrameData> frames = manager.getAllFreezeFrames();
-
-        if (frames.isEmpty()) {
-            return framesArray;
-        }
-
-        List<FreezeFrameManager.FreezeFrameData> sorted = new ArrayList<>(frames.values());
-        Collections.sort(sorted, Comparator.comparingInt(f -> f.frameId));
-
-        for (FreezeFrameManager.FreezeFrameData frame : sorted) {
+        for (int i = 0; i < frames.size(); i++) {
+            FreezeFrame frame = frames.get(i);
             JSONObject frameObj = new JSONObject();
-            frameObj.put("frameId", frame.frameId);
-            if (frame.dtcCode != null) {
-                frameObj.put("dtcCode", frame.dtcCode);
+            frameObj.put("frameId", frame.frame());
+            Dtc dtc = frame.dtc();
+            if (dtc != null) {
+                frameObj.put("dtcCode", dtc.code());
+                if (dtc.ecu() >= 0) {
+                    frameObj.put("ecu", StageValues.ecuText(dtc.ecu()));
+                }
             }
-            frameObj.put("timestamp", frame.timestamp);
+            frameObj.put("timestamp", (long) capturedAt.get(i));
 
             JSONArray pidArray = new JSONArray();
-            if (frame.data != null) {
-                for (Object entryObj : frame.data.entrySet()) {
-                    Map.Entry<?, ?> entry = (Map.Entry<?, ?>) entryObj;
-                    Object value = entry.getValue();
-                    if (value instanceof EcuDataPv) {
-                        pidArray.put(convertEcuDataPv((EcuDataPv) value));
-                    } else if (value instanceof ProcessVar) {
-                        pidArray.put(convertProcessVar((ProcessVar) value));
-                    }
-                }
+            for (DecodedValue value : frame.values()) {
+                pidArray.put(StageValues.toJson(value));
             }
             frameObj.put("pids", pidArray);
             frameObj.put("pidCount", pidArray.length());
 
             framesArray.put(frameObj);
         }
-
         return framesArray;
-    }
-
-    private JSONObject convertEcuDataPv(EcuDataPv pv) throws JSONException {
-        JSONObject obj = new JSONObject();
-        obj.put("pid", pv.get(EcuDataPv.FID_PID));
-        obj.put("description", pv.get(EcuDataPv.FID_DESCRIPT));
-        obj.put("value", pv.get(EcuDataPv.FID_VALUE));
-        obj.put("units", pv.get(EcuDataPv.FID_UNITS));
-        return obj;
-    }
-
-    private JSONObject convertProcessVar(ProcessVar pv) throws JSONException {
-        JSONObject obj = new JSONObject();
-        obj.put("key", pv.getKeyValue());
-        JSONObject values = new JSONObject();
-        for (Object keyObj : pv.keySet()) {
-            Object value = pv.get(keyObj);
-            if (value instanceof EcuDataPv) {
-                values.put(String.valueOf(keyObj), convertEcuDataPv((EcuDataPv) value));
-            } else {
-                values.put(String.valueOf(keyObj), value);
-            }
-        }
-        obj.put("values", values);
-        return obj;
     }
 
     @Override

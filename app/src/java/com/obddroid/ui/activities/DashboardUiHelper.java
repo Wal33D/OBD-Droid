@@ -14,6 +14,7 @@ import com.obddroid.obd.ObdProt;
 import com.obddroid.utils.SnackbarHelper;
 
 import java.util.logging.Logger;
+import com.obddroid.connection.VehicleStatus;
 
 /**
  * Helper utilities for configuring the dashboard cards shown on the main screen.
@@ -69,7 +70,7 @@ final class DashboardUiHelper {
         if (DashboardCards.testControlAllowed(ecuState)) {
             UnsupportedModeHelper helper = activity.getUnsupportedModeHelper();
             if (helper != null) {
-                helper.recordPreUnsupportedState(ecuState);
+                helper.recordPreUnsupportedState(VehicleStatus.of(ecuState.name()));
             }
             activity.setObdService(ObdProt.OBD_SVC_CTRL_MODE, DashboardCards.TEST_CONTROL_TITLE);
         } else {

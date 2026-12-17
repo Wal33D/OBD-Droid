@@ -49,6 +49,7 @@ public final class LinkService {
     private AbstractObdLink active;
     private volatile ConnectionMedium medium = ConnectionMedium.BLUETOOTH;
     private List<ObdLink.CustomValue> customValues = Collections.emptyList();
+    private volatile VehicleStatus vehicleStatus = VehicleStatus.NONE;
 
     /**
      * The app's one value store, shared by every link the process creates, so observers keep
@@ -60,6 +61,9 @@ public final class LinkService {
     private final ObdLink.Listener forwarder = new ObdLink.Listener() {
         @Override
         public void onConnectionState(ConnectionState state) {
+            if (state == ConnectionState.OFFLINE) {
+                vehicleStatus = VehicleStatus.DISCONNECTED;
+            }
             for (ObdLink.Listener l : listeners) {
                 l.onConnectionState(state);
             }
@@ -81,6 +85,7 @@ public final class LinkService {
 
         @Override
         public void onStatus(String status) {
+            vehicleStatus = VehicleStatus.of(status);
             for (ObdLink.Listener l : listeners) {
                 l.onStatus(status);
             }
@@ -199,6 +204,17 @@ public final class LinkService {
             out.add(v.definition());
         }
         return out;
+    }
+
+    /** The vehicle side of the active link, from the engine's last reported status. */
+    public VehicleStatus vehicleStatus() {
+        return vehicleStatus;
+    }
+
+    /** True when requests can reach a vehicle: it answers, or the demo runs. */
+    public boolean isVehicleReachable() {
+        ObdLink l = current();
+        return (l != null && l.isDemoRunning()) || vehicleStatus.isVehicleConnected();
     }
 
     /** The current link state, NONE before any link exists. */

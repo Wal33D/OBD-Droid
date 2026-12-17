@@ -1,72 +1,82 @@
 package com.obddroid.features.emissions.data;
 
-import com.obddroid.ecu.EcuDataPv;
-import com.obddroid.obd.ObdProt;
+import com.obddroid.link.decode.MonitorStatus;
+import com.obddroid.link.decode.VehicleInfo;
 
-import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.logging.Logger;
 
 /**
- * Parser for OBD-II emissions monitor data
+ * Turns the link's decoded emissions data into the screen's monitor entries.
  *
- * Handles parsing of:
- * - Mode 1 PID 0x01: Monitor readiness status (bit flags)
- * - Mode 9 PID 0x08: IUMPR (In-Use Monitor Performance Ratio) data
+ * <ul>
+ *   <li>Readiness: {@link MonitorStatus} from Service 01 PID 01, one per ECU.</li>
+ *   <li>In-use performance (IUMPR): the counters of Service 09 INFOTYPE 08 (spark) or 0B
+ *       (compression), as {@link VehicleInfo#numbers()} lists them.</li>
+ * </ul>
  *
- * This class has no Android dependencies and can be unit tested independently.
+ * No Android dependencies, so it can be unit tested on its own.
  */
 public class EmissionsDataParser {
 
     private static final Logger log = Logger.getLogger(EmissionsDataParser.class.getName());
 
     /**
-     * Parse monitor key from OBD description string
-     *
-     * Maps various description formats to standardized monitor keys:
-     * MISFIRE, FUEL, CCM, CATALYST, EVAP, O2SENSOR, O2HEATER, EGR, AIR
-     *
-     * @param description OBD description string
-     * @return Monitor key or null if not recognized
+     * Counter positions in INFOTYPE 08 (SAE J1979): OBDCOND, IGNCNTR, then completion/conditions
+     * pairs for catalyst bank 1 and 2, O2 sensor bank 1 and 2, EGR, secondary air, EVAP.
      */
-    public static String parseMonitorKeyFromDescription(String description) {
-        if (description == null) return null;
+    private static final int SPARK_CAT1 = 2;
+    private static final int SPARK_CAT2 = 4;
+    private static final int SPARK_O2S1 = 6;
+    private static final int SPARK_O2S2 = 8;
+    private static final int SPARK_EGR = 10;
+    private static final int SPARK_AIR = 12;
+    private static final int SPARK_EVAP = 14;
 
-        String lowerDescription = description.toLowerCase(Locale.US);
+    /**
+     * Counter positions in INFOTYPE 0B: OBDCOND, IGNCNTR, then pairs for NMHC catalyst, NOx
+     * catalyst, NOx adsorber, PM filter, exhaust gas sensor, EGR/VVT.
+     */
+    private static final int COMPRESSION_NMHC = 2;
+    private static final int COMPRESSION_EGS = 10;
+    private static final int COMPRESSION_EGR = 12;
 
-        // CRITICAL: Only parse READINESS STATUS PIDs from Mode 1 PID 0x01!
-        // Reject regular sensor PIDs like "Oxygen sensors present", "EVAP purge", etc.
-        // Readiness PIDs have "test" in description, except "Misfire status"
-        boolean isReadinessPid = lowerDescription.contains("test")
-                              || lowerDescription.equals("misfire status");
-
-        if (!isReadinessPid) {
-            return null;  // Skip non-readiness PIDs
+    /**
+     * The screen's monitor key for a monitor name from {@link MonitorStatus}, or null when the
+     * screen has no entry for it.
+     */
+    public static String monitorKeyFor(String linkMonitorName) {
+        if (linkMonitorName == null) {
+            return null;
         }
-
-        if (lowerDescription.contains("misfire")) {
-            return "MISFIRE";
-        } else if (lowerDescription.contains("fuel system")) {
-            return "FUEL";
-        } else if (lowerDescription.contains("component")) {
-            return "CCM";
-        } else if (lowerDescription.contains("catalyst")) {
-            return "CATALYST";
-        } else if (lowerDescription.contains("evap")) {
-            return "EVAP";
-        } else if (lowerDescription.contains("oxygen sensor heater")) {
-            return "O2HEATER";
-        } else if (lowerDescription.contains("oxygen sensor")) {
-            return "O2SENSOR";
-        } else if (lowerDescription.contains("egr")) {
-            return "EGR";
-        } else if (lowerDescription.contains("secondary air") || lowerDescription.contains("air system")) {
-            return "AIR";
+        switch (linkMonitorName) {
+            case "misfire":
+                return "MISFIRE";
+            case "fuel system":
+                return "FUEL";
+            case "components":
+                return "CCM";
+            case "catalyst":
+            case "NMHC catalyst":
+                return "CATALYST";
+            case "EVAP system":
+                return "EVAP";
+            case "O2 sensor":
+            case "exhaust gas sensor":
+                return "O2SENSOR";
+            case "O2 sensor heater":
+                return "O2HEATER";
+            case "EGR/VVT system":
+                return "EGR";
+            case "secondary air system":
+                return "AIR";
+            default:
+                return null;
         }
-
-        return null;
     }
 
     /**
@@ -85,244 +95,125 @@ public class EmissionsDataParser {
     }
 
     /**
-     * Parse monitor status from Mode 1 PID 0x01 value
+     * Sets each monitor's supported and ready flags from the PID 01 status of every ECU that
+     * answered. A monitor is available if any ECU supports it, and ready only if every ECU that
+     * supports it reports it complete.
      *
-     * Handles both numeric bit flags and text status strings. Supported/complete come from
-     * PID 01 alone; IUMPR counts are not used here.
-     *
-     * @param monitorKey Monitor key
-     * @param monitor MonitorData object to update
-     * @param valueObj Raw value from OBD (Number or String)
-     * @param description OBD description for logging
+     * @return the number of monitor entries found in the statuses
      */
-    public static void parseMonitorStatus(String monitorKey, MonitorData monitor,
-                                          Object valueObj, String description) {
-        boolean isAvailable = false;
-        boolean isComplete = false;
-
-        if (valueObj instanceof Number) {
-            int raw = ((Number) valueObj).intValue();
-            boolean isContinuous = isContinuousMonitor(monitorKey);
-
-            if (isContinuous) {
-                // Continuous monitors use different bit positions
-                isAvailable = (raw & 0x01) != 0;
-                boolean incompleteBitSet = (raw & 0x10) != 0;
-                isComplete = isAvailable && !incompleteBitSet;
-            } else {
-                // Non-continuous monitors (SAE J1979 Mode 01 PID 01, pids.csv TEST_STATUS_8):
-                // the decoded value is ((C << 8 | D) >> n) & 0x101, so
-                //   0x100 = byte C bit n = monitor supported
-                //   0x001 = byte D bit n = monitor not complete
-                // PID 01 is authoritative; IUMPR (Mode 09) counts are informational only.
-                isAvailable = (raw & 0x100) != 0;
-                boolean incompleteBitSet = (raw & 0x001) != 0;
-                isComplete = isAvailable && !incompleteBitSet;
-            }
-
-            log.info(String.format(Locale.US,
-                "  Monitor bits [%s] raw=0x%03X -> available=%s, complete=%s (desc=%s)",
-                monitorKey,
-                raw & 0x1FF,
-                isAvailable,
-                isComplete,
-                description));
-        } else {
-            // Text-based status parsing
-            String statusStr = String.valueOf(valueObj);
-            isAvailable = statusStr.contains("(*) Available") || statusStr.contains("(*) Complete");
-            isComplete = statusStr.contains("(*) Complete");
-            log.info(String.format(Locale.US,
-                "  Monitor text [%s] \"%s\" -> available=%s, complete=%s",
-                monitorKey,
-                statusStr.replace("\n", " | "),
-                isAvailable,
-                isComplete));
+    public static int applyReadiness(List<MonitorStatus> statuses, Map<String, MonitorData> monitorDataMap) {
+        for (MonitorData monitor : monitorDataMap.values()) {
+            monitor.isAvailable = false;
+            monitor.isReady = false;
         }
-
-        monitor.isAvailable = isAvailable;
-        monitor.isReady = isComplete && isAvailable;
+        Set<String> incomplete = new HashSet<>();
+        int found = 0;
+        for (MonitorStatus status : statuses) {
+            if (status == null) {
+                continue;
+            }
+            for (MonitorStatus.Monitor m : status.monitors()) {
+                String key = monitorKeyFor(m.name);
+                MonitorData monitor = key != null ? monitorDataMap.get(key) : null;
+                if (monitor == null || !m.supported) {
+                    continue;
+                }
+                found++;
+                monitor.isAvailable = true;
+                if (!m.complete) {
+                    incomplete.add(key);
+                }
+            }
+        }
+        for (Map.Entry<String, MonitorData> entry : monitorDataMap.entrySet()) {
+            MonitorData monitor = entry.getValue();
+            monitor.isReady = monitor.isAvailable && !incomplete.contains(entry.getKey());
+            if (monitor.isAvailable) {
+                log.info(String.format(Locale.US, "  Monitor [%s] available, %s",
+                    entry.getKey(), monitor.isReady ? "complete" : "incomplete"));
+            }
+        }
+        return found;
     }
 
     /**
-     * Extract integer value from OBD PV data
-     *
-     * Handles both Number objects and String values.
-     * Correctly parses floating point strings (e.g., "5136.0" → 5136, not 51360)
-     *
-     * @param pv EcuDataPv object
-     * @return Integer value or 0 if parsing fails
+     * Picks the IUMPR answer to use when several ECUs answer: the one with the most OBD
+     * monitoring conditions (normally the engine ECU). Null if none carries counters.
      */
-    public static int getIntValue(EcuDataPv pv) {
-        try {
-            Object dataValue = pv.get(EcuDataPv.FID_VALUE);
-            if (dataValue != null) {
-                // Handle numeric types directly to avoid decimal point removal bug
-                if (dataValue instanceof Number) {
-                    return ((Number) dataValue).intValue();
-                }
-                // Handle string values (parse as float first to handle decimals correctly)
-                String valStr = dataValue.toString().trim();
-                if (!valStr.isEmpty()) {
-                    // Parse as float first, then convert to int (avoids "5136.0" → "51360" bug)
-                    return (int) Float.parseFloat(valStr);
-                }
-            }
-        } catch (Exception e) {
-            // Ignore parse errors
+    public static VehicleInfo pickIumprAnswer(List<VehicleInfo> answers) {
+        VehicleInfo best = null;
+        int bestConditions = -1;
+        if (answers == null) {
+            return null;
         }
-        return 0;
+        for (VehicleInfo info : answers) {
+            int[] counters = info.numbers();
+            if (counters.length < 2) {
+                continue;
+            }
+            if (counters[0] > bestConditions) {
+                best = info;
+                bestConditions = counters[0];
+            }
+        }
+        return best;
     }
 
     /**
-     * Parse IUMPR data from Mode 9 PID 0x08
+     * Updates completions and conditions of each monitor from the IUMPR counters.
      *
-     * Updates monitor performance data (completions/conditions) for all monitors.
-     * Handles dual-bank engines by aggregating Bank 1 + Bank 2 data.
-     *
-     * @param monitorDataMap Map of monitor keys to MonitorData objects
+     * @param infoType {@link VehicleInfo#IPT_SPARK} or {@link VehicleInfo#IPT_COMPRESSION}
+     * @param counters the counters in INFOTYPE order
+     * @param readinessKnown true when PID 01 readiness was read; otherwise a monitor counts as
+     *        ready once it has completed at least once
+     * @return true if any counter was used
      */
-    public static void parseIUMPRData(Map<String, MonitorData> monitorDataMap) {
-        if (ObdProt.VidPvs == null || ObdProt.VidPvs.isEmpty()) {
-            log.info("parseIUMPRData: VidPvs is " + (ObdProt.VidPvs == null ? "null" : "empty"));
-            return;
+    public static boolean applyIumpr(int infoType, int[] counters, Map<String, MonitorData> monitorDataMap,
+                                     boolean readinessKnown) {
+        if (counters == null || counters.length < 2) {
+            return false;
         }
+        int obdConditions = counters[0];
+        log.info(String.format(Locale.US, "applyIumpr: INFOTYPE %02X, %d counters, OBDCOND=%d, IGNCNTR=%d",
+            infoType, counters.length, obdConditions, counters[1]));
 
-        log.info("parseIUMPRData: Parsing " + ObdProt.VidPvs.size() + " VID entries...");
-
-        // IUMPR global counters
-        int obdConditions = 0;
-        int ignitionCounter = 0;
-        int foundIUMPRCount = 0;
-
-        // Per-monitor data
-        int catComp1 = 0, catCond1 = 0, catComp2 = 0, catCond2 = 0;
-        int o2sComp1 = 0, o2sCond1 = 0, o2sComp2 = 0, o2sCond2 = 0;
-        int evapComp = 0, evapCond = 0;
-        int egrComp = 0, egrCond = 0;
-        int airComp = 0, airCond = 0;
-        int hccatComp = 0, hccatCond = 0;
-
-        // Iterate through all VidPvs entries using a snapshot to avoid concurrent modification
-        List<Map.Entry<Integer, EcuDataPv>> vidEntries =
-            new ArrayList<>(ObdProt.VidPvs.entrySetTyped());
-        for (Map.Entry<Integer, EcuDataPv> entry : vidEntries) {
-            EcuDataPv pv = entry.getValue();
-            if (pv != null) {
-                String description = String.valueOf(pv.get(EcuDataPv.FID_DESCRIPT));
-                int intValue = getIntValue(pv);
-
-                if (description == null) continue;
-
-                // Match descriptions to data fields
-                // IMPORTANT: Match OBD Conditions and Ignition Counter EXACTLY to avoid false matches
-                // IMPORTANT: Vehicle may return duplicate entries with 0 values - only use non-zero values
-
-                if (description.equals("OBD Monitoring Conditions Encountered Counts") ||
-                    description.equals("OBD Monitoring Conditions")) {
-                    // Only update if new value is non-zero, or if we don't have a value yet
-                    if (intValue > 0 || obdConditions == 0) {
-                        if (intValue > obdConditions) {
-                            obdConditions = intValue;
-                            foundIUMPRCount++;
-                            log.info("  Found: OBD Conditions = " + intValue);
-                        } else if (intValue == 0 && obdConditions > 0) {
-                            log.info("  Ignoring duplicate OBD Conditions with value 0 (keeping " + obdConditions + ")");
-                        }
-                    }
-                } else if (description.equals("Ignition Counter") ||
-                          description.equals("Ignition Cycles")) {
-                    // Only update if new value is non-zero, or if we don't have a value yet
-                    if (intValue > 0 || ignitionCounter == 0) {
-                        if (intValue > ignitionCounter) {
-                            ignitionCounter = intValue;
-                            foundIUMPRCount++;
-                            log.info("  Found: Ignition Counter = " + intValue);
-                        } else if (intValue == 0 && ignitionCounter > 0) {
-                            log.info("  Ignoring duplicate Ignition Counter with value 0 (keeping " + ignitionCounter + ")");
-                        }
-                    }
-                }
-                // Catalyst Monitor
-                else if (description.contains("Catalyst Monitor Completion") && description.contains("Bank 1")) {
-                    catComp1 = intValue;
-                } else if (description.contains("Catalyst Monitor Conditions") && description.contains("Bank 1")) {
-                    catCond1 = intValue;
-                } else if (description.contains("Catalyst Monitor Completion") && description.contains("Bank 2")) {
-                    catComp2 = intValue;
-                } else if (description.contains("Catalyst Monitor Conditions") && description.contains("Bank 2")) {
-                    catCond2 = intValue;
-                }
-                // O2 Sensor Monitor
-                else if (description.contains("O2 Sensor Monitor Completion") && description.contains("Bank 1")) {
-                    o2sComp1 = intValue;
-                } else if (description.contains("O2 Sensor Monitor Conditions") && description.contains("Bank 1")) {
-                    o2sCond1 = intValue;
-                } else if (description.contains("O2 Sensor Monitor Completion") && description.contains("Bank 2")) {
-                    o2sComp2 = intValue;
-                } else if (description.contains("O2 Sensor Monitor Conditions") && description.contains("Bank 2")) {
-                    o2sCond2 = intValue;
-                }
-                // EVAP
-                else if (description.contains("EVAP") && description.contains("Completion")) {
-                    evapComp = intValue;
-                } else if (description.contains("EVAP") && description.contains("Conditions")) {
-                    evapCond = intValue;
-                }
-                // EGR
-                else if (description.contains("EGR") && description.contains("Completion")) {
-                    egrComp = intValue;
-                } else if (description.contains("EGR") && description.contains("Conditions")) {
-                    egrCond = intValue;
-                }
-                // Secondary Air
-                else if (description.contains("Secondary Air") && description.contains("Completion")) {
-                    airComp = intValue;
-                } else if (description.contains("Secondary Air") && description.contains("Conditions")) {
-                    airCond = intValue;
-                }
-                // O2 Heater / Heated Catalyst
-                else if ((description.contains("Heated Catalyst") || description.contains("O2 Sensor Heater"))
-                         && description.contains("Completion")) {
-                    hccatComp = intValue;
-                } else if ((description.contains("Heated Catalyst") || description.contains("O2 Sensor Heater"))
-                           && description.contains("Conditions")) {
-                    hccatCond = intValue;
-                }
-            }
-        }
-
-        log.info("parseIUMPRData: Found " + foundIUMPRCount + " IUMPR entries");
-
-        // Update continuous monitors with global OBD conditions
-        // Continuous monitors are always running, so completions = conditions
+        // Continuous monitors run whenever the engine runs: completions = conditions.
         if (obdConditions > 0) {
             updateContinuousMonitor(monitorDataMap, "MISFIRE", obdConditions);
             updateContinuousMonitor(monitorDataMap, "FUEL", obdConditions);
             updateContinuousMonitor(monitorDataMap, "CCM", obdConditions);
         }
 
-        // Update non-continuous monitors
-        // Aggregate Bank 1 + Bank 2 data for dual-bank engines
-        if (catCond1 > 0 || catCond2 > 0) {
-            updateMonitorPerformance(monitorDataMap, "CATALYST",
-                catComp1 + catComp2, catCond1 + catCond2);
+        if (infoType == VehicleInfo.IPT_COMPRESSION) {
+            applyPair(monitorDataMap, "CATALYST", counters, COMPRESSION_NMHC, -1, readinessKnown);
+            applyPair(monitorDataMap, "O2SENSOR", counters, COMPRESSION_EGS, -1, readinessKnown);
+            applyPair(monitorDataMap, "EGR", counters, COMPRESSION_EGR, -1, readinessKnown);
+        } else {
+            // Dual-bank engines: bank 1 and bank 2 are added together.
+            applyPair(monitorDataMap, "CATALYST", counters, SPARK_CAT1, SPARK_CAT2, readinessKnown);
+            applyPair(monitorDataMap, "O2SENSOR", counters, SPARK_O2S1, SPARK_O2S2, readinessKnown);
+            applyPair(monitorDataMap, "EGR", counters, SPARK_EGR, -1, readinessKnown);
+            applyPair(monitorDataMap, "AIR", counters, SPARK_AIR, -1, readinessKnown);
+            applyPair(monitorDataMap, "EVAP", counters, SPARK_EVAP, -1, readinessKnown);
         }
-        if (o2sCond1 > 0 || o2sCond2 > 0) {
-            updateMonitorPerformance(monitorDataMap, "O2SENSOR",
-                o2sComp1 + o2sComp2, o2sCond1 + o2sCond2);
+        return true;
+    }
+
+    /** Applies one completion/conditions pair (and an optional second bank) if present. */
+    private static void applyPair(Map<String, MonitorData> monitorDataMap, String monitorKey, int[] counters,
+                                  int first, int second, boolean readinessKnown) {
+        int completions = 0;
+        int conditions = 0;
+        if (first + 1 < counters.length) {
+            completions += counters[first];
+            conditions += counters[first + 1];
         }
-        if (evapCond > 0) {
-            updateMonitorPerformance(monitorDataMap, "EVAP", evapComp, evapCond);
+        if (second >= 0 && second + 1 < counters.length) {
+            completions += counters[second];
+            conditions += counters[second + 1];
         }
-        if (egrCond > 0) {
-            updateMonitorPerformance(monitorDataMap, "EGR", egrComp, egrCond);
-        }
-        if (airCond > 0) {
-            updateMonitorPerformance(monitorDataMap, "AIR", airComp, airCond);
-        }
-        if (hccatCond > 0) {
-            updateMonitorPerformance(monitorDataMap, "O2HEATER", hccatComp, hccatCond);
+        if (conditions > 0) {
+            updateMonitorPerformance(monitorDataMap, monitorKey, completions, conditions, readinessKnown);
         }
     }
 
@@ -330,18 +221,12 @@ public class EmissionsDataParser {
      * Update continuous monitor with conditions count
      *
      * Continuous monitors are always running, so completions = conditions (100%)
-     *
-     * @param monitorDataMap Map of monitors
-     * @param monitorKey Monitor key
-     * @param conditions Number of conditions encountered
      */
     private static void updateContinuousMonitor(Map<String, MonitorData> monitorDataMap,
                                                  String monitorKey, int conditions) {
         MonitorData monitor = monitorDataMap.get(monitorKey);
         if (monitor == null) return;
 
-        // Continuous monitors are always running when engine is on
-        // So we set completions = conditions (100% completion rate)
         monitor.conditions = conditions;
         monitor.completions = conditions;
 
@@ -350,46 +235,32 @@ public class EmissionsDataParser {
             monitor.isAvailable = true;
         }
 
-        log.info(String.format("  Updated continuous monitor [%s]: conditions=%d, completions=%d",
+        log.info(String.format(Locale.US, "  Updated continuous monitor [%s]: conditions=%d, completions=%d",
             monitorKey, conditions, conditions));
     }
 
-    /**
-     * Update monitor performance data from IUMPR
-     *
-     * @param monitorDataMap Map of monitors
-     * @param monitorKey Monitor key
-     * @param completions Number of times monitor completed
-     * @param conditions Number of times conditions were met
-     */
-    private static void updateMonitorPerformance(Map<String, MonitorData> monitorDataMap,
-                                                  String monitorKey, int completions, int conditions) {
+    /** Update monitor performance data from IUMPR. */
+    private static void updateMonitorPerformance(Map<String, MonitorData> monitorDataMap, String monitorKey,
+                                                  int completions, int conditions, boolean readinessKnown) {
         MonitorData monitor = monitorDataMap.get(monitorKey);
         if (monitor == null) return;
 
-        // Update IUMPR data (Mode 09) - for display/informational purposes
+        // Informational: PID 01 decides readiness when it was read.
         monitor.completions = completions;
         monitor.conditions = conditions;
 
-        // Monitor is available if it has IUMPR condition data
-        // This indicates the monitor is equipped and operating
+        // Condition counts mean the monitor is fitted and operating.
         if (conditions > 0) {
             monitor.isAvailable = true;
 
-            // FALLBACK: If Mode 01 readiness data is not available (empty PidPvs),
-            // use IUMPR completion count. A monitor is "Ready" if it has completed
-            // at least once (completions > 0), regardless of the IUMPR ratio.
-            // The ratio (e.g., 0.002%) is for regulatory compliance tracking,
-            // NOT for emissions test readiness. Mode 01 PID 01 is AUTHORITATIVE
-            // when available, but this fallback prevents all monitors showing
-            // "Not Ready" when Mode 01 is unavailable.
-            if (ObdProt.PidPvs == null || ObdProt.PidPvs.isEmpty()) {
+            // Without PID 01, a monitor counts as ready once it has completed at least once.
+            // The ratio itself is for regulatory tracking, not test readiness.
+            if (!readinessKnown) {
                 monitor.isReady = (completions > 0);
             }
-            // else: Mode 01 status (set in parseMonitorStatus) takes precedence
         }
 
-        log.info(String.format("  Updated monitor [%s]: completions=%d, conditions=%d, ratio=%.1f%%",
+        log.info(String.format(Locale.US, "  Updated monitor [%s]: completions=%d, conditions=%d, ratio=%.1f%%",
             monitorKey, completions, conditions, monitor.getRatio() * 100));
     }
 }

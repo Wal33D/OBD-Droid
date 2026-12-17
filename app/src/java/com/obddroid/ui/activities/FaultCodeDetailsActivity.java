@@ -21,8 +21,7 @@ import androidx.core.content.ContextCompat;
 
 import com.obddroid.R;
 import com.obddroid.features.copilot.CoPilotFeature;
-import com.obddroid.obd.ElmProt;
-import com.obddroid.services.CommService;
+import com.obddroid.connection.LinkService;
 import com.obddroid.services.VehicleManager;
 import com.obddroid.ui.components.VehicleInfoFooter;
 import com.obddroid.utils.SnackbarHelper;
@@ -45,7 +44,7 @@ public class FaultCodeDetailsActivity extends AppCompatActivity {
     public static final String EXTRA_FAULT_DESCRIPTION = "fault_description";
     public static final String EXTRA_IS_PENDING = "is_pending";
     public static final String EXTRA_HAS_FREEZE = "has_freeze";
-    public static final String EXTRA_DTC_VALUE = "dtc_value";
+    public static final String EXTRA_ECU = "ecu";
 
     // UI components
     private ImageView statusIcon;
@@ -67,7 +66,7 @@ public class FaultCodeDetailsActivity extends AppCompatActivity {
     private String faultDescription;
     private boolean isPending;
     private boolean hasFreeze;
-    private int dtcValue;
+    private int ecu;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -89,7 +88,7 @@ public class FaultCodeDetailsActivity extends AppCompatActivity {
         faultDescription = intent.getStringExtra(EXTRA_FAULT_DESCRIPTION);
         isPending = intent.getBooleanExtra(EXTRA_IS_PENDING, false);
         hasFreeze = intent.getBooleanExtra(EXTRA_HAS_FREEZE, false);
-        dtcValue = intent.getIntExtra(EXTRA_DTC_VALUE, 0);
+        ecu = intent.getIntExtra(EXTRA_ECU, -1);
 
         if (faultCode == null || faultDescription == null) {
             log.severe("FaultCodeDetailsActivity started without required extras");
@@ -136,9 +135,7 @@ public class FaultCodeDetailsActivity extends AppCompatActivity {
 
     private void setupClickListeners() {
         // Check connection state
-        boolean isConnected = CommService.elm != null &&
-                (CommService.elm.getStatus() == ElmProt.STAT.CONNECTED ||
-                 CommService.elm.getStatus() == ElmProt.STAT.ECU_DETECTED);
+        boolean isConnected = LinkService.get().isVehicleReachable();
 
         // Freeze Frame Option
         if (!isConnected || !hasFreeze) {
@@ -191,7 +188,7 @@ public class FaultCodeDetailsActivity extends AppCompatActivity {
         // Create a FaultCodeInfo object to pass to the helper
         com.obddroid.services.FaultCodeService.FaultCodeInfo faultCodeInfo =
                 new com.obddroid.services.FaultCodeService.FaultCodeInfo(
-                        faultCode, faultDescription, isPending, hasFreeze, dtcValue);
+                        faultCode, faultDescription, isPending, hasFreeze, ecu);
 
         FaultCodeUiHelper.showFreezeFrameDialogForCode(this, faultCodeInfo);
     }

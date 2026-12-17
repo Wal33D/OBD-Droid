@@ -20,9 +20,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.snackbar.Snackbar;
 import com.obddroid.R;
-import com.obddroid.obd.ElmProt;
-import com.obddroid.obd.ObdProt;
-import com.obddroid.services.CommService;
+import com.obddroid.connection.LinkService;
 import com.obddroid.services.EcuDiscoveryService;
 import com.obddroid.ui.adapters.EcuAdapter;
 import com.obddroid.ui.components.VehicleInfoFooter;
@@ -355,15 +353,8 @@ public class EcuListActivity extends AppCompatActivity implements EcuManager.Ecu
     private void scanForEcus() {
         log.info("Scan for ECUs requested (using isolated discovery service)");
 
-        // Check if connected to vehicle
-        if (CommService.elm == null) {
-            showSnackbar("Not connected to vehicle", Snackbar.LENGTH_SHORT);
-            return;
-        }
-
-        // Check if we're actually connected (not just initialized)
-        ElmProt.STAT status = CommService.elm.getStatus();
-        if (status != ElmProt.STAT.CONNECTED && status != ElmProt.STAT.ECU_DETECTED) {
+        // A vehicle must answer (or the demo run), not just an initialised adapter
+        if (!LinkService.get().isVehicleReachable()) {
             showSnackbar("Please connect to vehicle first", Snackbar.LENGTH_SHORT);
             return;
         }
@@ -388,7 +379,7 @@ public class EcuListActivity extends AppCompatActivity implements EcuManager.Ecu
         // Run discovery on background thread
         new Thread(() -> {
             try {
-                // Create discovery service (no params needed - uses CommService.elm)
+                // Create discovery service (it uses the active link)
                 EcuDiscoveryService discoveryService = new EcuDiscoveryService();
 
                 // Start discovery (returns CompletableFuture)

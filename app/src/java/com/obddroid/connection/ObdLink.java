@@ -3,9 +3,15 @@ package com.obddroid.connection;
 import android.bluetooth.BluetoothDevice;
 
 import com.hoho.android.usbserial.driver.UsbSerialPort;
+import com.obddroid.link.ClearConfirmation;
+import com.obddroid.link.ClearResult;
 import com.obddroid.link.FreezeFrame;
 import com.obddroid.link.ObdResult;
+import com.obddroid.link.decode.ControlTestId;
+import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.decode.Dtc;
+import com.obddroid.link.decode.MonitorTest;
+import com.obddroid.link.decode.SupportedPids;
 import com.obddroid.link.decode.VehicleInfo;
 import com.obddroid.link.value.ValueDefinition;
 import com.obddroid.link.value.ValueStore;
@@ -147,11 +153,32 @@ public interface ObdLink {
      */
     void setCustomValues(List<CustomValue> customValues);
 
+    /** Stored, pending or permanent DTCs, each with the ECU that reported it where known. */
     void readDtcs(Dtc.Kind kind, Callback<ObdResult<List<Dtc>>> callback);
+
+    /**
+     * Clears DTCs (Service 04) after the user confirmed it, then reads the DTCs and the monitor
+     * status again. A refusal is an ok result with {@link ClearResult.Outcome#REFUSED}, never
+     * retried; a failure means the request did not run (no connection, link lost, cancelled).
+     */
+    void clearDtcs(ClearConfirmation confirmation, Callback<ObdResult<ClearResult>> callback);
 
     void freezeFrame(int frame, Callback<ObdResult<FreezeFrame>> callback);
 
+    /** One Service 09 INFOTYPE, per ECU. */
     void vehicleInfo(int infoType, Callback<ObdResult<List<VehicleInfo>>> callback);
+
+    /** Reads Service 01 PIDs once; the values also go to {@link #values()}. */
+    void readCurrent(int[] pids, Callback<ObdResult<List<DecodedValue>>> callback);
+
+    /** The supported PIDs, MIDs, TIDs or INFOTYPEs of a service (01, 06, 08 or 09), per ECU. */
+    void discoverSupported(int service, Callback<ObdResult<SupportedPids>> callback);
+
+    /** Every supported Service 06 monitor test and its result, per ECU. */
+    void allMonitorTests(Callback<ObdResult<List<MonitorTest>>> callback);
+
+    /** The Service 08 test IDs each ECU supports. Listing only: no test is started. */
+    void supportedControlTests(Callback<ObdResult<List<ControlTestId>>> callback);
 
     /** Addresses one ECU; a negative {@code ecu} addresses all of them again. */
     void selectEcu(int ecu, Callback<ObdResult<Integer>> callback);

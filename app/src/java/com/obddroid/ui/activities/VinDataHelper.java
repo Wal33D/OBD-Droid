@@ -3,28 +3,45 @@ package com.obddroid.ui.activities;
 import android.os.Handler;
 import android.os.Looper;
 
-import com.obddroid.ecu.EcuDataPv;
-import com.obddroid.obd.ObdProt;
-import com.obddroid.common.ProcessVariables.PvChange;
-import com.obddroid.common.ProcessVariables.ProcessVar;
-import com.obddroid.common.ProcessVariables.TypedPvList;
-import com.obddroid.services.CommService;
+import com.obddroid.connection.LinkService;
+import com.obddroid.connection.ObdLink;
+import com.obddroid.link.ObdResult;
+import com.obddroid.link.decode.SupportedPids;
+import com.obddroid.link.decode.VehicleInfo;
+import com.obddroid.link.decode.Vin;
 import com.obddroid.services.VehicleManager;
+import com.obddroid.utils.VinMask;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * Helper that encapsulates VIN related detection/retrieval logic.
+ * Reads the VIN and the other vehicle information (Service 09) after an ECU is selected, without
+ * opening the Vehicle Info page. Answers go to {@link VehicleManager}.
  */
 final class VinDataHelper
 {
     private static final Logger log = Logger.getLogger(VinDataHelper.class.getName());
 
-    // Timeout for VIN retrieval (15 seconds)
+    /** Time allowed for the VIN after the request is sent. */
     private static final long VIN_RETRIEVAL_TIMEOUT_MS = 15000;
 
-    // Handler and runnable for timeout management
+    /** Time the ECU gets after selection before the first request. */
+    private static final long REQUEST_DELAY_MS = 3000;
+
+    private static final int SERVICE_VEHICLE_INFO = 0x09;
+
+    /** INFOTYPEs read after the VIN, when the vehicle supports them. */
+    private static final int[] OTHER_INFO_TYPES = {
+        VehicleInfo.CALIBRATION_ID,
+        VehicleInfo.CVN,
+        VehicleInfo.ECU_NAME,
+        VehicleInfo.IPT_SPARK,
+        VehicleInfo.IPT_COMPRESSION,
+    };
+
     private static final Handler timeoutHandler = new Handler(Looper.getMainLooper());
     private static Runnable vinTimeoutRunnable = null;
 
@@ -33,9 +50,6 @@ final class VinDataHelper
         // Utility class
     }
 
-    /**
-     * Cancel any pending VIN timeout
-     */
     private static void cancelVinTimeout()
     {
         if (vinTimeoutRunnable != null)
@@ -47,185 +61,165 @@ final class VinDataHelper
     }
 
     /**
-     * Check if a PvChange contains VIN data and notify VehicleManager.
-     * This allows VIN detection without switching to the Vehicle Info page.
-     */
-    static void checkForVinAndNotify(PvChange change)
-    {
-        try
-        {
-            Object eventValue = change.getValue();
-            Object eventSource = change.getSource();
-            Object eventKey = change.getKey();
-
-            log.info("checkForVinAndNotify called - eventValue type: " +
-                    (eventValue != null ? eventValue.getClass().getName() : "null") +
-                    ", eventSource type: " +
-                    (eventSource != null ? eventSource.getClass().getName() : "null") +
-                    ", eventKey: " + eventKey);
-
-            EcuDataPv dataPv = null;
-
-            if (eventValue instanceof EcuDataPv)
-            {
-                dataPv = (EcuDataPv) eventValue;
-                log.info("VidPvs PV_ADDED - checking for VIN");
-            }
-            else if (eventValue instanceof Object[])
-            {
-                Object[] arr = (Object[]) eventValue;
-                log.info("VidPvs PV_ADDED - array contains " + arr.length + " items");
-                for (Object item : arr)
-                {
-                    if (item instanceof EcuDataPv)
-                    {
-                        EcuDataPv pv = (EcuDataPv) item;
-                        String desc = String.valueOf(pv.get(EcuDataPv.FID_DESCRIPT));
-                        Object val = pv.get(EcuDataPv.FID_VALUE);
-                        log.info("  Checking item: " + desc + ", value: " + val +
-                                ", len: " + (val != null ? val.toString().length() : 0));
-
-                        if (desc != null && desc.toLowerCase().contains("vehicle identification") &&
-                                val != null && val.toString().trim().length() == 17)
-                        {
-                            dataPv = pv;
-                            log.info("  Found VIN in array!");
-                            break;
-                        }
-                    }
-                }
-            }
-            else if (eventSource instanceof EcuDataPv)
-            {
-                dataPv = (EcuDataPv) eventSource;
-                log.info("VidPvs PV_MODIFIED - checking for VIN");
-            }
-            else if (eventKey != null)
-            {
-                log.info("Trying to get EcuDataPv from VidPvs using key: " + eventKey);
-                EcuDataPv item = null;
-                if (eventKey instanceof Integer)
-                {
-                    item = ObdProt.VidPvs.getTyped((Integer) eventKey);
-                }
-                else
-                {
-                    try
-                    {
-                        int numericKey = Integer.parseInt(String.valueOf(eventKey));
-                        item = ObdProt.VidPvs.getTyped(numericKey);
-                    }
-                    catch (NumberFormatException ignored)
-                    {
-                        // Ignore non-numeric keys
-                    }
-                }
-                if (item != null)
-                {
-                    dataPv = item;
-                    log.info("Successfully retrieved EcuDataPv from VidPvs");
-                }
-            }
-
-            if (dataPv != null)
-            {
-                String description = String.valueOf(dataPv.get(EcuDataPv.FID_DESCRIPT));
-                Object vinValue = dataPv.get(EcuDataPv.FID_VALUE);
-
-                log.info("VidPvs item - desc: " + description + ", value: " + vinValue +
-                        ", valueLen: " + (vinValue != null ? vinValue.toString().length() : 0));
-
-                if (description != null && description.toLowerCase().contains("vehicle identification") &&
-                        vinValue != null && vinValue.toString().trim().length() == 17)
-                {
-                    String vin = vinValue.toString().trim();
-                    VehicleManager vm = VehicleManager.getInstance();
-                    String currentVin = vm.getCurrentVIN();
-
-                    if (currentVin == null || !currentVin.equals(vin))
-                    {
-                        log.info("VIN DETECTED from Mode 9: " + vin);
-                        // Cancel timeout since VIN was successfully retrieved
-                        cancelVinTimeout();
-                        // Set VIN and trigger async decode (non-blocking)
-                        // Mode 9 scan continues in background to populate footer with all data
-                        vm.setVIN(vin);
-                        log.info("Mode 9 scan continues - footer will receive all data");
-                    }
-                }
-            }
-        }
-        catch (Exception e)
-        {
-            log.log(Level.WARNING, "Error checking for VIN in PvChange", e);
-        }
-    }
-
-    /**
-     * Trigger VIN retrieval after ECU is selected - requests Mode 9 data in background
-     * without switching the UI to Vehicle Info page.
+     * Requests the VIN and the other Service 09 data in the background, unless the VIN and the
+     * Service 09 data are both already known. Call on the main thread.
      */
     static void triggerVinRetrieval()
     {
         VehicleManager vm = VehicleManager.getInstance();
         String currentVin = vm.getCurrentVIN();
+        boolean hasMode9Data = vm.hasVehicleInfo();
 
-        // Check if Mode 9 data is present (even if VIN is cached)
-        // This handles reconnection scenarios where VIN is cached but Mode 9 data is stale
-        TypedPvList<Object, ProcessVar> vehicleInfoStore =
-            ObdProt.getDataService().getTypedStoreForService(ObdProt.OBD_SVC_VEH_INFO);
-        boolean hasMode9Data = vehicleInfoStore != null && !vehicleInfoStore.isEmpty();
-
-        // Query if: no VIN, OR VIN exists but Mode 9 data is missing/stale
-        if ((currentVin == null || currentVin.isEmpty()) || !hasMode9Data)
+        // Ask again when the VIN is missing, or when it is cached but the Service 09 data is not
+        if (currentVin != null && !currentVin.isEmpty() && hasMode9Data)
         {
-            log.info("ECU Selected, requesting Mode 9 data (VIN cached: " +
-                    (currentVin != null && !currentVin.isEmpty()) +
-                    ", Mode 9 data present: " + hasMode9Data + ")");
+            return;
+        }
+        log.info("ECU selected, requesting Mode 9 data (VIN cached: " +
+                (currentVin != null && !currentVin.isEmpty()) +
+                ", Mode 9 data present: " + hasMode9Data + ")");
 
-            // Cancel any existing timeout
-            cancelVinTimeout();
+        cancelVinTimeout();
 
-            // Schedule timeout for VIN retrieval
-            vinTimeoutRunnable = new Runnable()
+        final Runnable timeout = new Runnable()
+        {
+            @Override
+            public void run()
             {
-                @Override
-                public void run()
+                log.warning("VIN retrieval timed out after " + VIN_RETRIEVAL_TIMEOUT_MS + "ms");
+                if (vinTimeoutRunnable == this)
                 {
-                    log.warning("VIN retrieval timed out after " + VIN_RETRIEVAL_TIMEOUT_MS + "ms");
-                    VehicleManager vm = VehicleManager.getInstance();
-                    // Check if VIN was retrieved during timeout period
-                    if (vm.getCurrentVIN() == null || vm.getCurrentVIN().isEmpty())
-                    {
-                        log.info("Calling handleVINTimeout - Mode 9 may not be supported by this vehicle");
-                        vm.handleVINTimeout();
-                    }
-                    else
-                    {
-                        log.info("VIN was retrieved during timeout period, ignoring timeout");
-                    }
                     vinTimeoutRunnable = null;
                 }
-            };
-
-            new Handler(Looper.getMainLooper()).postDelayed(() ->
-            {
-                log.info("Clearing stale vehicle info cache before Mode 9 request");
-                if (vehicleInfoStore != null) {
-                    vehicleInfoStore.clear();
+                VehicleManager manager = VehicleManager.getInstance();
+                if (manager.getCurrentVIN() == null || manager.getCurrentVIN().isEmpty())
+                {
+                    manager.handleVINTimeout();
                 }
-                CommService.elm.getCachedVehicleInfo().clear();
+            }
+        };
+        vinTimeoutRunnable = timeout;
 
-                log.info("Requesting Mode 9 data (full scan - VIN + all vehicle info)");
-                // Mode 9 will scan all supported PIDs and naturally complete when pidsWrapped=true
-                // VIN decode happens async when VIN is detected
-                // Footer receives all Mode 9 data as it arrives
-                CommService.elm.setService(ObdProt.OBD_SVC_VEH_INFO, false);
+        timeoutHandler.postDelayed(() ->
+        {
+            // A newer request, or a VIN found meanwhile, replaced this one
+            if (vinTimeoutRunnable != timeout)
+            {
+                return;
+            }
+            VehicleManager.getInstance().clearVehicleInfo();
 
-                // Start timeout AFTER Mode 9 request is sent (3 second delay + 15 second timeout = 18 seconds total)
-                log.info("Starting VIN retrieval timeout (" + VIN_RETRIEVAL_TIMEOUT_MS + "ms)");
-                timeoutHandler.postDelayed(vinTimeoutRunnable, VIN_RETRIEVAL_TIMEOUT_MS);
-            }, 3000); // Increased from 1000ms to 3000ms to allow ECU proper initialization time
+            ObdLink link = LinkService.get().link();
+            log.info("Requesting VIN (Service 09 INFOTYPE 02)");
+            link.vehicleInfo(VehicleInfo.VIN, result -> onVinResult(link, result));
+
+            timeoutHandler.postDelayed(timeout, VIN_RETRIEVAL_TIMEOUT_MS);
+        }, REQUEST_DELAY_MS);
+    }
+
+    private static void onVinResult(ObdLink link, ObdResult<List<VehicleInfo>> result)
+    {
+        VehicleManager vm = VehicleManager.getInstance();
+        try
+        {
+            String vin = null;
+            if (result.isOk())
+            {
+                vm.addVehicleInfo(result.value());
+                vin = firstVin(result.value());
+            }
+            else
+            {
+                log.info("VIN request failed: " + result.error());
+            }
+
+            cancelVinTimeout();
+            if (vin != null)
+            {
+                Vin.Check check = Vin.check(vin);
+                if (check.shouldFlag())
+                {
+                    log.warning("VIN " + VinMask.mask(vin) + " fails its check (well formed: " + check.wellFormed + ")");
+                }
+                if (!vin.equals(vm.getCurrentVIN()))
+                {
+                    log.info("VIN DETECTED from Mode 9: " + VinMask.mask(vin));
+                    vm.setVIN(vin);
+                }
+            }
+            else if (vm.getCurrentVIN() == null || vm.getCurrentVIN().isEmpty())
+            {
+                log.info("No VIN from the vehicle - Mode 9 may not be supported");
+                vm.handleVINTimeout();
+            }
         }
+        catch (RuntimeException e)
+        {
+            log.log(Level.WARNING, "Error handling the VIN answer", e);
+        }
+
+        readOtherInfo(link);
+    }
+
+    /** The first 17-character VIN among the answers, trimmed, or null. */
+    static String firstVin(List<VehicleInfo> answers)
+    {
+        if (answers == null)
+        {
+            return null;
+        }
+        for (VehicleInfo info : answers)
+        {
+            String text = info.infoType() == VehicleInfo.VIN ? info.text() : null;
+            if (text != null && text.trim().length() == 17)
+            {
+                return text.trim();
+            }
+        }
+        return null;
+    }
+
+    /** Reads the other supported INFOTYPEs one after the other. */
+    private static void readOtherInfo(ObdLink link)
+    {
+        link.discoverSupported(SERVICE_VEHICLE_INFO, result ->
+        {
+            if (!result.isOk())
+            {
+                log.info("Mode 9 support list unavailable: " + result.error());
+                return;
+            }
+            SupportedPids supported = result.value();
+            List<Integer> types = new ArrayList<>();
+            for (int type : OTHER_INFO_TYPES)
+            {
+                if (supported.isSupported(type))
+                {
+                    types.add(type);
+                }
+            }
+            readInfoTypes(link, types, 0);
+        });
+    }
+
+    private static void readInfoTypes(ObdLink link, List<Integer> types, int index)
+    {
+        if (index >= types.size())
+        {
+            return;
+        }
+        int type = types.get(index);
+        link.vehicleInfo(type, result ->
+        {
+            if (result.isOk())
+            {
+                VehicleManager.getInstance().addVehicleInfo(result.value());
+            }
+            else
+            {
+                log.info(String.format("Mode 9 INFOTYPE %02X failed: %s", type, result.error()));
+            }
+            readInfoTypes(link, types, index + 1);
+        });
     }
 }

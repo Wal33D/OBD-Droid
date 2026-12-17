@@ -23,20 +23,24 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import com.obddroid.R;
-import com.obddroid.ecu.EcuDataPv;
-import com.obddroid.obd.ObdProt;
-import com.obddroid.common.ProcessVariables.PvChangeEvent;
-import com.obddroid.common.ProcessVariables.PvChangeListener;
+import com.obddroid.connection.LinkService;
+import com.obddroid.connection.ObdLink;
+import com.obddroid.features.emissions.data.EmissionsDataParser;
 import com.obddroid.features.emissions.data.EmissionsCalculator;
 import com.obddroid.features.emissions.data.EmissionsDataManager;
 import com.obddroid.features.emissions.data.EmissionsReportGenerator;
 import com.obddroid.features.emissions.data.MonitorData;
-import com.obddroid.services.CommService;
 import com.obddroid.ui.components.VehicleInfoFooter;
+import com.obddroid.link.ObdResult;
+import com.obddroid.link.decode.DecodedValue;
+import com.obddroid.link.decode.MonitorStatus;
+import com.obddroid.link.decode.VehicleInfo;
 import com.obddroid.utils.ReportFileWriter;
 
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.logging.Logger;
@@ -54,7 +58,7 @@ import java.io.IOException;
  * This combines data from multiple OBD services to provide mechanics
  * and vehicle owners with complete emissions system health information.
  */
-public class EmissionsActivity extends AppCompatActivity implements PvChangeListener {
+public class EmissionsActivity extends AppCompatActivity {
 
     private static final Logger log = Logger.getLogger(EmissionsActivity.class.getName());
 
@@ -79,13 +83,16 @@ public class EmissionsActivity extends AppCompatActivity implements PvChangeList
 
     // Update handler
     private Handler updateHandler = new Handler(Looper.getMainLooper());
-    private static final long UPDATE_INTERVAL = 2000; // Update every 2 seconds
+    private static final long UPDATE_INTERVAL = 10000; // Re-read readiness every 10 seconds
 
-    // Periodic update runnable (field-based for precise cleanup)
+    /** Service 01 PID 01: monitor status since DTCs were cleared. */
+    private static final int PID_MONITOR_STATUS = 0x01;
+
+    // Periodic readiness refresh (field-based for precise cleanup)
     private final Runnable updateRunnable = new Runnable() {
         @Override
         public void run() {
-            updateDisplay();
+            refreshReadiness();
             updateHandler.postDelayed(this, UPDATE_INTERVAL);
         }
     };
@@ -173,11 +180,10 @@ public class EmissionsActivity extends AppCompatActivity implements PvChangeList
         // 2. Mark as scanned
         hasScanned = true;
 
-        // 3. Start periodic updates
-        startPeriodicUpdates();
-
-        // 4. Trigger immediate display update
+        // 3. Read readiness and IUMPR, then keep readiness fresh
         updateDisplay();
+        startEmissionsDataRequest();
+        startPeriodicUpdates();
 
         log.info("Emissions scan complete - content visible!");
     }
@@ -200,29 +206,11 @@ public class EmissionsActivity extends AppCompatActivity implements PvChangeList
         super.onResume();
         log.info("=== EmissionsActivity onResume() ===");
 
-        // Register PV change listeners (only for ADD and MODIFY events to reduce overhead)
-        if (ObdProt.PidPvs != null) {
-            ObdProt.PidPvs.addPvChangeListener(this,
-                PvChangeEvent.PV_ADDED | PvChangeEvent.PV_MODIFIED);
-        }
-        if (ObdProt.VidPvs != null) {
-            ObdProt.VidPvs.addPvChangeListener(this,
-                PvChangeEvent.PV_ADDED | PvChangeEvent.PV_MODIFIED);
-        }
-
-        // Request live sensor data from vehicle (Mode 1)
-        // This is critical for emissions diagnostics - we need real-time O2 sensors, fuel trim, etc.
-        if (CommService.elm != null) {
-            log.info("Setting OBD service to OBD_SVC_DATA (Mode 1) for live sensor data");
-            CommService.elm.setService(ObdProt.OBD_SVC_DATA);
-        }
-
-        // Only request data and update display if we've already scanned
-        // Otherwise, wait for scan button click
+        // Only request data if we've already scanned; otherwise wait for the scan button
         if (hasScanned) {
             log.info("Already scanned - requesting emissions data and updating display");
             requestEmissionsData();
-            updateDisplay();
+            startPeriodicUpdates();
         } else {
             log.info("Not scanned yet - showing empty state, waiting for scan button");
         }
@@ -232,27 +220,8 @@ public class EmissionsActivity extends AppCompatActivity implements PvChangeList
     protected void onPause() {
         super.onPause();
 
-        // Unregister listeners
-        if (ObdProt.PidPvs != null) {
-            ObdProt.PidPvs.removePvChangeListener(this);
-        }
-        if (ObdProt.VidPvs != null) {
-            ObdProt.VidPvs.removePvChangeListener(this);
-        }
-
         // Stop updates - precise callback removal matches LiveDataActivity pattern
         updateHandler.removeCallbacks(updateRunnable);
-
-        // Only stop OBD polling if activity is finishing, otherwise keep it active
-        // This matches LiveDataActivity and FuelEconomyActivity pattern
-        if (isFinishing()) {
-            if (CommService.elm != null) {
-                log.info("Activity finishing - stopping OBD service");
-                CommService.elm.setService(ObdProt.OBD_SVC_NONE);
-            }
-        } else {
-            log.info("Activity pausing but not finishing - keeping OBD service active");
-        }
 
         dataQueryInProgress = false;
     }
@@ -260,16 +229,7 @@ public class EmissionsActivity extends AppCompatActivity implements PvChangeList
     @Override
     protected void onDestroy() {
         super.onDestroy();
-
-        // Backup cleanup of listeners in case onPause() didn't run
-        // This matches FuelEconomyActivity pattern for safety
-        if (ObdProt.PidPvs != null) {
-            ObdProt.PidPvs.removePvChangeListener(this);
-        }
-        if (ObdProt.VidPvs != null) {
-            ObdProt.VidPvs.removePvChangeListener(this);
-        }
-
+        updateHandler.removeCallbacks(updateRunnable);
         log.info("=== EmissionsActivity destroyed ===");
     }
 
@@ -291,10 +251,8 @@ public class EmissionsActivity extends AppCompatActivity implements PvChangeList
         } else if (item.getItemId() == R.id.action_rescan) {
             log.info("Rescan requested from overflow menu");
             showSnackbar("Rescanning emissions data...");
-            // Clear existing data and request fresh data from vehicle
-            if (CommService.elm != null) {
-                log.info("Clearing cached emissions data for fresh scan");
-                // Request fresh data from vehicle
+            // Request fresh data from vehicle
+            if (LinkService.get().isVehicleReachable()) {
                 startEmissionsDataRequest();
             } else {
                 showSnackbar("Not connected to vehicle");
@@ -308,52 +266,24 @@ public class EmissionsActivity extends AppCompatActivity implements PvChangeList
         return super.onOptionsItemSelected(item);
     }
 
-    @Override
-    public void pvChanged(PvChangeEvent event) {
-        // Debounce updates to prevent memory exhaustion from rapid OBD data changes
-        // With 80+ PIDs updating, this was being called 100+ times/second causing OOM
-        updateHandler.removeCallbacksAndMessages(null);
-        updateHandler.postDelayed(this::updateDisplay, UPDATE_INTERVAL);
-    }
-
     /**
-     * Request emissions data from the vehicle
-     * This is called when the activity loads to display existing cached data
-     * For fresh data requests, use startEmissionsDataRequest()
+     * Shows what we have and, when a vehicle answers, reads fresh data.
      */
     private void requestEmissionsData() {
-        log.info("=== Checking for emissions data ===");
-
-        // Check if data already exists
-        boolean hasPidData = ObdProt.PidPvs != null && !ObdProt.PidPvs.isEmpty();
-        boolean hasVidData = ObdProt.VidPvs != null && !ObdProt.VidPvs.isEmpty();
-        log.info("PidPvs: " + (hasPidData ? ObdProt.PidPvs.size() + " items" : "empty/null"));
-        log.info("VidPvs: " + (hasVidData ? ObdProt.VidPvs.size() + " items" : "empty/null"));
-
-        if (CommService.elm == null) {
-            log.warning("Not connected to vehicle - will display cached data if available");
-            updateDisplay();
+        updateDisplay();
+        if (!LinkService.get().isVehicleReachable()) {
+            log.warning("Not connected to vehicle - displaying the last data read");
             return;
         }
-
-        log.info("Connected - current OBD service: " + CommService.elm.getService());
-
-        // If we don't have data and we're connected, start requesting it
-        if (!hasPidData || !hasVidData) {
-            log.info("Missing emissions data - starting data request from vehicle");
-            startEmissionsDataRequest();
-        } else {
-            log.info("Cached emissions data available - displaying");
-            updateDisplay();
-        }
+        startEmissionsDataRequest();
     }
 
     /**
-     * Start a fresh emissions data request from the vehicle
-     * This requests Mode 1 live data (already set in onResume)
+     * Reads readiness (PID 01) and then the in-use performance counters (Service 09
+     * INFOTYPE 08, or 0B for compression ignition).
      */
     private void startEmissionsDataRequest() {
-        if (CommService.elm == null) {
+        if (!LinkService.get().isVehicleReachable()) {
             log.warning("Cannot request emissions data - not connected to vehicle");
             showSnackbar("Not connected to vehicle");
             return;
@@ -367,15 +297,68 @@ public class EmissionsActivity extends AppCompatActivity implements PvChangeList
         log.info("Requesting fresh emissions data from vehicle");
         dataQueryInProgress = true;
 
-        // Service is already set to OBD_SVC_DATA in onResume()
-        // Data will flow automatically through PvChangeListener callbacks
+        final ObdLink link = LinkService.get().link();
+        link.readCurrent(new int[]{PID_MONITOR_STATUS}, result -> {
+            if (isDestroyed()) {
+                dataQueryInProgress = false;
+                return;
+            }
+            applyReadinessResult(result);
+            updateDisplay();
 
-        // Update display to show current data
-        updateDisplay();
-        dataQueryInProgress = false;
+            int infoType = dataManager.isCompressionIgnition()
+                ? VehicleInfo.IPT_COMPRESSION : VehicleInfo.IPT_SPARK;
+            link.vehicleInfo(infoType, info -> {
+                dataQueryInProgress = false;
+                if (isDestroyed()) {
+                    return;
+                }
+                if (info.isOk()) {
+                    dataManager.setIumpr(EmissionsDataParser.pickIumprAnswer(info.value()));
+                } else {
+                    log.info("IUMPR not read: " + info.error());
+                }
+                updateDisplay();
+            });
+        });
+    }
+
+    /** Re-reads PID 01 only; IUMPR counters change too slowly to poll. */
+    private void refreshReadiness() {
+        if (dataQueryInProgress || !LinkService.get().isVehicleReachable()) {
+            return;
+        }
+        dataQueryInProgress = true;
+        LinkService.get().link().readCurrent(new int[]{PID_MONITOR_STATUS}, result -> {
+            dataQueryInProgress = false;
+            if (isDestroyed()) {
+                return;
+            }
+            applyReadinessResult(result);
+            updateDisplay();
+        });
+    }
+
+    /** Stores the PID 01 status of each ECU that answered; a failed read keeps the last one. */
+    private void applyReadinessResult(ObdResult<List<DecodedValue>> result) {
+        if (!result.isOk()) {
+            log.info("Readiness not read: " + result.error());
+            return;
+        }
+        List<MonitorStatus> statuses = new ArrayList<>();
+        for (DecodedValue value : result.value()) {
+            MonitorStatus status = value.monitorStatus();
+            if (value.pid() == PID_MONITOR_STATUS && status != null) {
+                statuses.add(status);
+            }
+        }
+        dataManager.setReadiness(statuses);
+        log.info("Readiness from " + statuses.size() + " ECU(s); MIL "
+            + (dataManager.isMilOn() ? "on" : "off") + ", " + dataManager.getDtcCount() + " emission DTC(s)");
     }
 
     private void startPeriodicUpdates() {
+        updateHandler.removeCallbacks(updateRunnable);
         updateHandler.postDelayed(updateRunnable, UPDATE_INTERVAL);
     }
 
@@ -686,6 +669,10 @@ public class EmissionsActivity extends AppCompatActivity implements PvChangeList
             summary.put("not_ready_monitors", notReadyCount);
             summary.put("is_ready_for_test", (readyCount == availableCount && availableCount > 0));
             summary.put("passes_epa_standards", (readyCount == availableCount && availableCount > 0));
+            if (dataManager.hasReadiness()) {
+                summary.put("mil_on", dataManager.isMilOn());
+                summary.put("emission_dtc_count", dataManager.getDtcCount());
+            }
             root.put("summary", summary);
 
             JSONArray monitorsArray = new JSONArray();
@@ -729,16 +716,7 @@ public class EmissionsActivity extends AppCompatActivity implements PvChangeList
 
     private void updateDisplay() {
         log.info(">>> updateDisplay() called");
-        log.info("  PidPvs: " + (ObdProt.PidPvs != null ? ObdProt.PidPvs.size() + " items" : "null"));
-        log.info("  VidPvs: " + (ObdProt.VidPvs != null ? ObdProt.VidPvs.size() + " items" : "null"));
-
-        // Log current sensor values for debugging
-        if (ObdProt.PidPvs != null && !ObdProt.PidPvs.isEmpty()) {
-            logSensorValues();
-        }
-
-        // Update all monitor data using data manager
-        dataManager.updateAllData();
+        log.info("  readiness: " + dataManager.hasReadiness() + ", IUMPR: " + dataManager.hasIumpr());
 
         // Count how many monitors have data
         int monitorsWithData = 0;
@@ -877,10 +855,18 @@ public class EmissionsActivity extends AppCompatActivity implements PvChangeList
             statusText.setText("Not Equipped");
             performanceText.setVisibility(View.GONE);
             performanceBar.setVisibility(View.GONE);
+        } else if (!dataManager.hasIumpr()) {
+            // Readiness only: the vehicle reported no in-use performance counters
+            statusIndicator.setBackgroundColor(monitor.isReady ? COLOR_READY : COLOR_NOT_READY);
+            statusText.setText(monitor.isReady ? "✓ Ready" : "⚠ Not Ready");
+            if (monitor.isReady) {
+                performanceText.setVisibility(View.GONE);
+            } else {
+                performanceText.setText("Drive cycle needed");
+            }
+            performanceBar.setVisibility(View.GONE);
         } else if (monitor.conditions == 0) {
-            // Monitor marked as "available" but has no condition data = not really available
-            // Force it to not available so it doesn't count against EPA readiness
-            monitor.isAvailable = false;
+            // Supported, but no in-use performance counts for this monitor
             statusIndicator.setBackgroundColor(COLOR_UNKNOWN);
             statusText.setText("No Data");
             performanceText.setText("Drive cycle needed");
@@ -961,227 +947,5 @@ public class EmissionsActivity extends AppCompatActivity implements PvChangeList
         }
 
         monitorsContainer.addView(cardView);
-    }
-
-    //===================================================================================
-    // SENSOR DATA RETRIEVAL - Critical emissions-related sensors from Mode 1
-    //===================================================================================
-
-    /**
-     * Get oxygen sensor 1 bank 1 voltage (PID 0x14)
-     * @return Voltage in volts, or null if not available
-     */
-    private Float getO2Sensor1Bank1() {
-        EcuDataPv pv = ObdProt.PidPvs.getTyped("14.0.0");  // PID 0x14, sensor 0, bank 0
-        if (pv != null) {
-            Object value = pv.get(EcuDataPv.FID_VALUE);
-            if (value != null) {
-                try {
-                    return Float.parseFloat(value.toString());
-                } catch (NumberFormatException e) {
-                    return null;
-                }
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Get oxygen sensor 2 bank 1 voltage (PID 0x15)
-     * @return Voltage in volts, or null if not available
-     */
-    private Float getO2Sensor2Bank1() {
-        EcuDataPv pv = ObdProt.PidPvs.getTyped("15.0.0");  // PID 0x15
-        if (pv != null) {
-            Object value = pv.get(EcuDataPv.FID_VALUE);
-            if (value != null) {
-                try {
-                    return Float.parseFloat(value.toString());
-                } catch (NumberFormatException e) {
-                    return null;
-                }
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Get short term fuel trim bank 1 (PID 0x06)
-     * @return Percentage (-100 to +100), or null if not available
-     */
-    private Float getShortTermFuelTrim() {
-        EcuDataPv pv = ObdProt.PidPvs.getTyped("06.0.0");  // PID 0x06
-        if (pv != null) {
-            Object value = pv.get(EcuDataPv.FID_VALUE);
-            if (value != null) {
-                try {
-                    return Float.parseFloat(value.toString());
-                } catch (NumberFormatException e) {
-                    return null;
-                }
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Get long term fuel trim bank 1 (PID 0x07)
-     * @return Percentage (-100 to +100), or null if not available
-     */
-    private Float getLongTermFuelTrim() {
-        EcuDataPv pv = ObdProt.PidPvs.getTyped("07.0.0");  // PID 0x07
-        if (pv != null) {
-            Object value = pv.get(EcuDataPv.FID_VALUE);
-            if (value != null) {
-                try {
-                    return Float.parseFloat(value.toString());
-                } catch (NumberFormatException e) {
-                    return null;
-                }
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Get engine coolant temperature (PID 0x05)
-     * @return Temperature in Celsius, or null if not available
-     */
-    private Float getCoolantTemp() {
-        EcuDataPv pv = ObdProt.PidPvs.getTyped("05.0.0");  // PID 0x05
-        if (pv != null) {
-            Object value = pv.get(EcuDataPv.FID_VALUE);
-            if (value != null) {
-                try {
-                    return Float.parseFloat(value.toString());
-                } catch (NumberFormatException e) {
-                    return null;
-                }
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Get intake air temperature (PID 0x0F)
-     * @return Temperature in Celsius, or null if not available
-     */
-    private Float getIntakeAirTemp() {
-        EcuDataPv pv = ObdProt.PidPvs.getTyped("0F.0.0");  // PID 0x0F
-        if (pv != null) {
-            Object value = pv.get(EcuDataPv.FID_VALUE);
-            if (value != null) {
-                try {
-                    return Float.parseFloat(value.toString());
-                } catch (NumberFormatException e) {
-                    return null;
-                }
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Get engine load (PID 0x04)
-     * @return Load percentage (0-100), or null if not available
-     */
-    private Float getEngineLoad() {
-        EcuDataPv pv = ObdProt.PidPvs.getTyped("04.0.0");  // PID 0x04
-        if (pv != null) {
-            Object value = pv.get(EcuDataPv.FID_VALUE);
-            if (value != null) {
-                try {
-                    return Float.parseFloat(value.toString());
-                } catch (NumberFormatException e) {
-                    return null;
-                }
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Get engine RPM (PID 0x0C)
-     * @return RPM, or null if not available
-     */
-    private Float getEngineRPM() {
-        EcuDataPv pv = ObdProt.PidPvs.getTyped("0C.0.0");  // PID 0x0C
-        if (pv != null) {
-            Object value = pv.get(EcuDataPv.FID_VALUE);
-            if (value != null) {
-                try {
-                    return Float.parseFloat(value.toString());
-                } catch (NumberFormatException e) {
-                    return null;
-                }
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Get mass air flow (PID 0x10)
-     * @return MAF in grams/second, or null if not available
-     */
-    private Float getMassAirFlow() {
-        EcuDataPv pv = ObdProt.PidPvs.getTyped("10.0.0");  // PID 0x10
-        if (pv != null) {
-            Object value = pv.get(EcuDataPv.FID_VALUE);
-            if (value != null) {
-                try {
-                    return Float.parseFloat(value.toString());
-                } catch (NumberFormatException e) {
-                    return null;
-                }
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Get throttle position (PID 0x11)
-     * @return Throttle percentage (0-100), or null if not available
-     */
-    private Float getThrottlePosition() {
-        EcuDataPv pv = ObdProt.PidPvs.getTyped("11.0.0");  // PID 0x11
-        if (pv != null) {
-            Object value = pv.get(EcuDataPv.FID_VALUE);
-            if (value != null) {
-                try {
-                    return Float.parseFloat(value.toString());
-                } catch (NumberFormatException e) {
-                    return null;
-                }
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Log current emissions sensor values for debugging
-     */
-    private void logSensorValues() {
-        log.info("=== Current Emissions Sensor Values ===");
-        log.info("  O2 Sensor 1 Bank 1: " + formatSensorValue(getO2Sensor1Bank1(), "V"));
-        log.info("  O2 Sensor 2 Bank 1: " + formatSensorValue(getO2Sensor2Bank1(), "V"));
-        log.info("  Short Term Fuel Trim: " + formatSensorValue(getShortTermFuelTrim(), "%"));
-        log.info("  Long Term Fuel Trim: " + formatSensorValue(getLongTermFuelTrim(), "%"));
-        log.info("  Coolant Temperature: " + formatSensorValue(getCoolantTemp(), "°C"));
-        log.info("  Intake Air Temperature: " + formatSensorValue(getIntakeAirTemp(), "°C"));
-        log.info("  Engine Load: " + formatSensorValue(getEngineLoad(), "%"));
-        log.info("  Engine RPM: " + formatSensorValue(getEngineRPM(), ""));
-        log.info("  Mass Air Flow: " + formatSensorValue(getMassAirFlow(), "g/s"));
-        log.info("  Throttle Position: " + formatSensorValue(getThrottlePosition(), "%"));
-        log.info("======================================");
-    }
-
-    /**
-     * Format sensor value for display
-     */
-    private String formatSensorValue(Float value, String unit) {
-        if (value == null) {
-            return "N/A";
-        }
-        return String.format(Locale.US, "%.2f %s", value, unit);
     }
 }

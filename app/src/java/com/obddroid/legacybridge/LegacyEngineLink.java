@@ -11,10 +11,18 @@ import com.obddroid.connection.AbstractObdLink;
 import com.obddroid.connection.ConnectionMedium;
 import com.obddroid.connection.ConnectionState;
 import com.obddroid.connection.ProtocolEngine;
+import com.obddroid.link.ClearConfirmation;
+import com.obddroid.link.ClearResult;
 import com.obddroid.link.FreezeFrame;
+import com.obddroid.link.LinkOptions;
+import com.obddroid.link.ObdClient;
 import com.obddroid.link.ObdError;
 import com.obddroid.link.ObdResult;
+import com.obddroid.link.decode.ControlTestId;
+import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.decode.Dtc;
+import com.obddroid.link.decode.MonitorTest;
+import com.obddroid.link.decode.SupportedPids;
 import com.obddroid.link.decode.VehicleInfo;
 import com.obddroid.link.value.ValueStore;
 import com.obddroid.obd.ElmProt;
@@ -27,12 +35,14 @@ import com.obddroid.ui.activities.MainActivity;
 
 import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
-import java.lang.reflect.Field;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.Function;
 import java.util.logging.Logger;
 
 /**
@@ -48,6 +58,31 @@ public final class LegacyEngineLink extends AbstractObdLink {
     private final Handler handler;
     private final ValueStore values;
     private CommService comm;
+
+    /** One request at a time, off the main thread: each pauses the old engine's polling. */
+    private final ExecutorService requests = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "legacy-link-requests");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    /**
+     * The new engine's requests, sent over the adapter the old engine set up: no initialisation,
+     * no re-initialisation and no timing changes, which stay the old engine's.
+     */
+    private static final LinkOptions REQUEST_OPTIONS = LinkOptions.builder()
+            .adaptiveTiming(LinkOptions.AdaptiveTiming.OFF)
+            .resetOnErrorCount(0)
+            .build();
+
+    /** Time for the old engine to finish the poll in flight after its service is switched off. */
+    private static final long PAUSE_MILLIS = 100L;
+
+    /**
+     * The old engine's own set of learned ECU addresses, as its ECU address event hands it over;
+     * null before the first event.
+     */
+    private volatile Set<Integer> elmAddresses;
 
     /** Old-engine status and ECU address changes, forwarded as link events. */
     private final PropertyChangeListener elmListener = this::onElmProperty;
@@ -169,6 +204,7 @@ public final class LegacyEngineLink extends AbstractObdLink {
         } else if (ElmProt.PROP_ECU_ADDRESS.equals(name) && event.getNewValue() instanceof Set) {
             @SuppressWarnings("unchecked")
             Set<Integer> addresses = (Set<Integer>) event.getNewValue();
+            elmAddresses = addresses;
             fireEcuAddresses(addresses);
         }
     }
@@ -189,29 +225,22 @@ public final class LegacyEngineLink extends AbstractObdLink {
 
     @Override
     public void clearEcuSelection() {
-        TreeSet<Integer> addresses = elmEcuAddresses();
+        Set<Integer> addresses = elmAddresses;
         if (addresses != null) {
-            addresses.clear();
+            synchronized (CommService.elm) {
+                addresses.clear();
+            }
         }
     }
 
     @Override
     public Set<Integer> ecuAddresses() {
-        TreeSet<Integer> addresses = elmEcuAddresses();
-        return addresses != null ? new TreeSet<>(addresses) : Collections.emptySet();
-    }
-
-    /** ElmProt keeps the learned addresses in a private field; read it as StateManager did. */
-    @SuppressWarnings("unchecked")
-    private static TreeSet<Integer> elmEcuAddresses() {
-        try {
-            Field field = ElmProt.class.getDeclaredField("ecuAddresses");
-            field.setAccessible(true);
-            Object value = field.get(CommService.elm);
-            return value instanceof TreeSet ? (TreeSet<Integer>) value : null;
-        } catch (ReflectiveOperationException | SecurityException e) {
-            log.warning("cannot reach the old engine's ECU addresses: " + e);
-            return null;
+        Set<Integer> addresses = elmAddresses;
+        if (addresses == null) {
+            return Collections.emptySet();
+        }
+        synchronized (CommService.elm) {
+            return new TreeSet<>(addresses);
         }
     }
 
@@ -232,22 +261,95 @@ public final class LegacyEngineLink extends AbstractObdLink {
         log.info("old engine: " + added + " of " + customValues.size() + " custom values in the live data list");
     }
 
-    // The old engine answers these through its service modes and lists (ObdProt.tCodes, VidPvs);
-    // their callers move in obd-7ba.6, which forwards the results here.
+    // The requests below run com.obddroid.link's ObdClient over the old engine's adapter channel
+    // (LegacyTransport), with the old engine's polling paused: the requests and their decoding
+    // are the new engine's, the adapter session stays the old engine's.
 
     @Override
     public void readDtcs(Dtc.Kind kind, Callback<ObdResult<List<Dtc>>> callback) {
-        deliver(callback, ObdResult.failure(ObdError.NOT_SUPPORTED));
+        request("read DTCs", c -> c.readDtcs(kind, true), callback);
+    }
+
+    @Override
+    public void clearDtcs(ClearConfirmation confirmation, Callback<ObdResult<ClearResult>> callback) {
+        request("clear DTCs", c -> ObdResult.ok(c.clearDtcs(confirmation)), callback);
     }
 
     @Override
     public void freezeFrame(int frame, Callback<ObdResult<FreezeFrame>> callback) {
-        deliver(callback, ObdResult.failure(ObdError.NOT_SUPPORTED));
+        request("freeze frame", c -> c.snapshotFreezeFrame(frame), callback);
     }
 
     @Override
     public void vehicleInfo(int infoType, Callback<ObdResult<List<VehicleInfo>>> callback) {
-        deliver(callback, ObdResult.failure(ObdError.NOT_SUPPORTED));
+        request("vehicle info", c -> c.readVehicleInfo(infoType, true), callback);
+    }
+
+    @Override
+    public void readCurrent(int[] pids, Callback<ObdResult<List<DecodedValue>>> callback) {
+        int[] copy = pids.clone();
+        request("read current", c -> c.readCurrent(copy), callback);
+    }
+
+    @Override
+    public void discoverSupported(int service, Callback<ObdResult<SupportedPids>> callback) {
+        request("discover", c -> c.discoverSupported(service), callback);
+    }
+
+    @Override
+    public void allMonitorTests(Callback<ObdResult<List<MonitorTest>>> callback) {
+        request("monitor tests", c -> c.readAllMonitorTests(true), callback);
+    }
+
+    @Override
+    public void supportedControlTests(Callback<ObdResult<List<ControlTestId>>> callback) {
+        request("control test listing", ObdClient::readSupportedControlTests, callback);
+    }
+
+    /** True when the old engine has a vehicle (or the demo) to send requests to. */
+    private static boolean vehicleReachable() {
+        if (ElmProt.runDemo) {
+            return true;
+        }
+        ElmProt.STAT status = CommService.elm.getStatus();
+        return status == ElmProt.STAT.CONNECTED || status == ElmProt.STAT.ECU_DETECTED
+                || status == ElmProt.STAT.ECU_SELECTED;
+    }
+
+    private <T> void request(String name, Function<ObdClient, ObdResult<T>> task, Callback<ObdResult<T>> callback) {
+        requests.execute(() -> deliver(callback, run(name, task)));
+    }
+
+    private static <T> ObdResult<T> run(String name, Function<ObdClient, ObdResult<T>> task) {
+        if (!vehicleReachable()) {
+            log.info(name + ": the old engine has no vehicle connection (" + CommService.elm.getStatus() + ")");
+            return ObdResult.failure(ObdError.NOT_SUPPORTED);
+        }
+        ElmProt elm = CommService.elm;
+        int previousService = elm.getService();
+        boolean paused = previousService != ObdProt.OBD_SVC_NONE;
+        LegacyTransport transport = null;
+        try {
+            if (paused) {
+                elm.setService(ObdProt.OBD_SVC_NONE, false);
+                Thread.sleep(PAUSE_MILLIS);
+            }
+            transport = new LegacyTransport(elm);
+            return task.apply(new ObdClient(transport, REQUEST_OPTIONS));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return ObdResult.failure(ObdError.CANCELLED);
+        } catch (RuntimeException e) {
+            log.warning(name + " failed on the old engine: " + e);
+            return ObdResult.failure(ObdError.LINK_LOST);
+        } finally {
+            if (transport != null) {
+                transport.close();
+            }
+            if (paused) {
+                elm.setService(previousService, false);
+            }
+        }
     }
 
     @Override
@@ -259,6 +361,7 @@ public final class LegacyEngineLink extends AbstractObdLink {
 
     @Override
     public void dispose() {
+        requests.shutdownNow();
         disconnect();
         CommService.elm.removePropertyChangeListener(elmListener);
     }

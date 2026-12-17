@@ -1,28 +1,28 @@
 package com.obddroid.scan.stages;
 
-import com.obddroid.ecu.EcuDataPv;
-import com.obddroid.obd.ObdProt;
+import com.obddroid.connection.LinkRequests;
+import com.obddroid.connection.ObdLink;
+import com.obddroid.link.ObdResult;
+import com.obddroid.link.decode.ControlTestId;
 import com.obddroid.scan.ScanContext;
 import com.obddroid.scan.ScanStage;
 import com.obddroid.scan.StageResult;
-import com.obddroid.services.CommService;
 
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 
 /**
- * Stage: Capture Mode 08 component test data (Test IDs / control tests).
+ * Stage: List the Mode 08 component tests (control test IDs) each ECU supports. Listing only:
+ * no test is started.
  */
 public final class ComponentTestStage implements ScanStage {
 
-    private static final long QUERY_TIMEOUT_MS = 2000L;
-    private static final long POLL_INTERVAL_MS = 200L;
+    private static final String SERVICE_NAME = "Control Test (Mode 8)";
 
     @Override
     public String getId() {
@@ -45,25 +45,21 @@ public final class ComponentTestStage implements ScanStage {
             return StageResult.skipped("Component tests disabled in configuration");
         }
 
-        if (CommService.elm == null) {
-            return StageResult.failed("ELM327 connection unavailable for component tests",
-                new IllegalStateException("CommService.elm == null"));
+        context.checkCancelled();
+        ObdLink link = context.getLink();
+        ObdResult<List<ControlTestId>> result = LinkRequests.awaitResult(link::supportedControlTests);
+        if (!result.isOk() && !StageValues.vehicleDeclined(result)) {
+            return StageResult.failed("Failed to capture component tests: " + StageValues.errorText(result),
+                new IllegalStateException(StageValues.errorText(result)));
         }
 
-        int previousService = CommService.elm.getService();
-        boolean serviceSwitched = false;
-
         try {
-            if (previousService != ObdProt.OBD_SVC_CTRL_MODE) {
-                CommService.elm.setService(ObdProt.OBD_SVC_CTRL_MODE, true);
-                serviceSwitched = true;
-            }
+            List<ControlTestId> tests = result.isOk() && result.value() != null
+                ? result.value()
+                : Collections.<ControlTestId>emptyList();
+            JSONObject data = buildComponentTestPayload(tests);
 
-            waitForTidPopulation(context);
-
-            JSONObject data = buildComponentTestPayload();
-
-            int supportedCount = data.optInt("supportedCount", 0);
+            int supportedCount = tests.size();
             String message;
             if (supportedCount == 0) {
                 message = "No Mode 08 component tests reported by vehicle";
@@ -74,15 +70,8 @@ public final class ComponentTestStage implements ScanStage {
             }
 
             return StageResult.success(message, data);
-
-        } catch (InterruptedException e) {
-            throw e;
-        } catch (Exception e) {
+        } catch (JSONException e) {
             return StageResult.failed("Failed to capture component tests: " + e.getMessage(), e);
-        } finally {
-            if (serviceSwitched) {
-                CommService.elm.setService(previousService, false);
-            }
         }
     }
 
@@ -91,64 +80,23 @@ public final class ComponentTestStage implements ScanStage {
         return false;
     }
 
-    private void waitForTidPopulation(ScanContext context) throws InterruptedException {
-        long deadline = System.currentTimeMillis() + QUERY_TIMEOUT_MS;
-        while (System.currentTimeMillis() < deadline) {
-            context.checkCancelled();
-            if (!ObdProt.TidPvs.isEmpty()) {
-                return;
+    private static JSONObject buildComponentTestPayload(List<ControlTestId> tests) throws JSONException {
+        JSONObject root = new JSONObject();
+        JSONArray testsArray = new JSONArray();
+        for (ControlTestId test : tests) {
+            JSONObject testObj = new JSONObject();
+            testObj.put("tid", String.format(Locale.US, "0x%02X", test.tid()));
+            if (test.name() != null) {
+                testObj.put("description", test.name());
             }
-            Thread.sleep(POLL_INTERVAL_MS);
-        }
-    }
-
-    private JSONObject buildComponentTestPayload() {
-        try {
-            JSONObject root = new JSONObject();
-            JSONArray testsArray = new JSONArray();
-
-            @SuppressWarnings("unchecked")
-            List<Map.Entry<Object, Object>> entries = new ArrayList<>(ObdProt.TidPvs.entrySet());
-
-            int supported = 0;
-            for (Map.Entry<Object, Object> entry : entries) {
-                Object value = entry.getValue();
-                if (!(value instanceof EcuDataPv)) {
-                    continue;
-                }
-                EcuDataPv pv = (EcuDataPv) value;
-
-                JSONObject testObj = new JSONObject();
-                Object pid = pv.get(EcuDataPv.FID_PID);
-                if (pid instanceof Number) {
-                    testObj.put("tid", String.format(Locale.US, "0x%02X", ((Number) pid).intValue()));
-                } else if (pid != null) {
-                    testObj.put("tid", pid.toString());
-                }
-                Object description = pv.get(EcuDataPv.FID_DESCRIPT);
-                if (description != null) {
-                    testObj.put("description", description);
-                }
-                Object units = pv.get(EcuDataPv.FID_UNITS);
-                if (units != null) {
-                    testObj.put("units", units);
-                }
-                Object valueObj = pv.get(EcuDataPv.FID_VALUE);
-                if (valueObj != null) {
-                    testObj.put("value", valueObj);
-                }
-
-                testsArray.put(testObj);
-                supported++;
+            if (test.ecu() >= 0) {
+                testObj.put("ecu", StageValues.ecuText(test.ecu()));
             }
-
-            root.put("supportedCount", supported);
-            root.put("tests", testsArray);
-            root.put("service", ObdProt.getServiceName(ObdProt.OBD_SVC_CTRL_MODE));
-
-            return root;
-        } catch (JSONException e) {
-            throw new IllegalStateException("Failed to build component test payload", e);
+            testsArray.put(testObj);
         }
+        root.put("supportedCount", tests.size());
+        root.put("tests", testsArray);
+        root.put("service", SERVICE_NAME);
+        return root;
     }
 }

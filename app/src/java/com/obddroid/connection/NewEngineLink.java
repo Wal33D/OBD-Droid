@@ -8,6 +8,8 @@ import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbManager;
 
 import com.hoho.android.usbserial.driver.UsbSerialPort;
+import com.obddroid.link.ClearConfirmation;
+import com.obddroid.link.ClearResult;
 import com.obddroid.link.Clock;
 import com.obddroid.link.FreezeFrame;
 import com.obddroid.link.LinkCall;
@@ -21,7 +23,10 @@ import com.obddroid.link.VehicleLink;
 import com.obddroid.link.android.BluetoothSppTransport;
 import com.obddroid.link.android.TcpTransport;
 import com.obddroid.link.android.UsbSerialTransport;
+import com.obddroid.link.decode.ControlTestId;
+import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.decode.Dtc;
+import com.obddroid.link.decode.MonitorTest;
 import com.obddroid.link.decode.PidTable;
 import com.obddroid.link.decode.SupportedPids;
 import com.obddroid.link.decode.VehicleInfo;
@@ -32,6 +37,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Executor;
+import java.util.function.Function;
 import java.util.logging.Logger;
 
 /**
@@ -303,8 +309,33 @@ public final class NewEngineLink extends AbstractObdLink {
     }
 
     @Override
+    public void clearDtcs(ClearConfirmation confirmation, Callback<ObdResult<ClearResult>> callback) {
+        forward(link.clearDtcs(confirmation), ObdResult::ok, callback);
+    }
+
+    @Override
     public void freezeFrame(int frame, Callback<ObdResult<FreezeFrame>> callback) {
         forward(link.freezeFrame(frame), callback);
+    }
+
+    @Override
+    public void readCurrent(int[] pids, Callback<ObdResult<List<DecodedValue>>> callback) {
+        forward(link.readCurrent(pids), callback);
+    }
+
+    @Override
+    public void discoverSupported(int service, Callback<ObdResult<SupportedPids>> callback) {
+        forward(link.discoverSupported(service), callback);
+    }
+
+    @Override
+    public void allMonitorTests(Callback<ObdResult<List<MonitorTest>>> callback) {
+        forward(link.allMonitorTests(true), callback);
+    }
+
+    @Override
+    public void supportedControlTests(Callback<ObdResult<List<ControlTestId>>> callback) {
+        forward(link.supportedControlTests(), callback);
     }
 
     @Override
@@ -319,10 +350,15 @@ public final class NewEngineLink extends AbstractObdLink {
 
     /** Hands a call's outcome to the callback on the dispatch thread; a throw or cancel becomes an error. */
     private <T> void forward(LinkCall<ObdResult<T>> call, Callback<ObdResult<T>> callback) {
-        call.whenDone(new LinkCall.Callback<ObdResult<T>>() {
+        forward(call, r -> r, callback);
+    }
+
+    private <V, T> void forward(LinkCall<V> call, Function<V, ObdResult<T>> convert,
+            Callback<ObdResult<T>> callback) {
+        call.whenDone(new LinkCall.Callback<V>() {
             @Override
-            public void onResult(ObdResult<T> value) {
-                deliver(callback, value);
+            public void onResult(V value) {
+                deliver(callback, convert.apply(value));
             }
 
             @Override

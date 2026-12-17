@@ -53,6 +53,7 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
+import com.obddroid.connection.VehicleStatus;
 import com.obddroid.services.CsvLoggingService.CsvLoggingController;
 import com.obddroid.ui.coordinators.CsvLoggingUiCoordinator;
 import com.obddroid.telemetry.GpsTelemetryManager;
@@ -60,14 +61,13 @@ import com.obddroid.ui.coordinators.RemoteTelemetryUiCoordinator;
 import com.obddroid.telemetry.SensorTelemetryManager;
 import com.obddroid.utils.DatabaseUpdateManager;
 
-import com.obddroid.ecu.DtcCatalog;
-import com.obddroid.ecu.DtcCatalogProvider;
+import com.obddroid.ecu.DTCDatabaseCodeList;
+import com.obddroid.ecu.DtcDescriptions;
 import com.obddroid.ecu.EcuCodeItem;
-import com.obddroid.ecu.EcuConversions;
 import com.obddroid.ecu.EcuDataItem;
 import com.obddroid.ecu.EcuDataItems;
 import com.obddroid.ecu.EcuDataPv;
-import com.obddroid.ecu.ObdCodeList;
+import com.obddroid.legacybridge.LegacyCodeList;
 import com.obddroid.obd.ElmProt;
 import com.obddroid.obd.ObdProt;
 import com.obddroid.common.ProcessVariables.ProcessVar;
@@ -85,6 +85,7 @@ import com.obddroid.connection.ConnectionState;
 import com.obddroid.connection.LinkService;
 import com.obddroid.connection.ObdLink;
 import com.obddroid.services.CommService;
+import com.obddroid.services.FaultCodeService;
 import com.obddroid.services.StateManager;
 import com.obddroid.ui.components.AutoHider;
 import com.obddroid.utils.ExportTask;
@@ -548,12 +549,6 @@ public class MainActivity extends AppCompatActivity
                                         // Don't restore view mode after connection - stay on main page
                                         // checkToRestoreLastViewMode();
                                     }
-                                    else if (source == ObdProt.VidPvs)
-                                    {
-                                        log.info("VidPvs match - calling checkForVinAndNotify");
-                                        // Check if this is a VIN and notify VehicleManager
-                                        VinDataHelper.checkForVinAndNotify(change);
-                                    }
                                     else if (source == ObdProt.TidPvs)
                                     {
                                         log.info("TidPvs match - Test Control data received");
@@ -572,12 +567,7 @@ public class MainActivity extends AppCompatActivity
                                         ", match: " + (source == ObdProt.VidPvs));
 
                                 // Also check for VIN updates (when existing VIN PV gets updated with actual value)
-                                if (source == ObdProt.VidPvs)
-                                {
-                                    log.info("VidPvs match - calling checkForVinAndNotify");
-                                    VinDataHelper.checkForVinAndNotify(change);
-                                }
-                                else if (source == ObdProt.TidPvs)
+                                if (source == ObdProt.TidPvs)
                                 {
                                     log.info("TidPvs modified - Test Control data updated");
                                     // Test Control data updated - adapter will update automatically
@@ -609,11 +599,12 @@ public class MainActivity extends AppCompatActivity
                         ElmProt.STAT shownState = connection.onProtocolState(state, currDataAdapter == mDfcAdapter);
 
                         // Update VehicleManager with ECU connection state
-                        VehicleManager.getInstance().setECUConnectionState(state);
+                        VehicleManager.getInstance().setECUConnectionState(VehicleStatus.of(state.name()));
 
                         // === Detect connection cycles for unsupported modes ===
                         if (unsupportedModeHelper != null) {
-                            unsupportedModeHelper.onStateChanged(state, connection.getEcuConnectionState());
+                            unsupportedModeHelper.onStateChanged(VehicleStatus.of(state.name()),
+                                    VehicleStatus.of(connection.getEcuConnectionState().name()), obdService);
                         }
 
                         if (shownState != null)
@@ -782,15 +773,10 @@ public class MainActivity extends AppCompatActivity
         // Check for VIN database updates (background, WiFi-only, monthly)
         checkForDatabaseUpdates();
 
-        // Initialize DTC catalogue (resource or database-backed depending on feature toggle)
-        DtcCatalogProvider catalogProvider = new DtcCatalogProvider(
-            () -> true // TODO: wire to remote config/experiments when available
-        );
-        DtcCatalog catalog = catalogProvider.provide(this);
-        if (catalog instanceof ObdCodeList) {
-            ObdCodeList.setDatabaseInstance((ObdCodeList) catalog);
-            EcuConversions.codeList = (ObdCodeList) catalog;
-        }
+        // DTC descriptions from the dtc-database, for the app and the old engine's code list
+        DtcDescriptions dtcDescriptions = new DTCDatabaseCodeList(this);
+        DtcDescriptions.install(dtcDescriptions);
+        LegacyCodeList.install(dtcDescriptions);
 
         // Set status bar and navigation bar colors to match our theme right away
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
@@ -1245,11 +1231,12 @@ public class MainActivity extends AppCompatActivity
 
                             // If we saved ECU state before entering a potentially bad mode, restore it now
                             if (unsupportedModeHelper != null) {
-                                ElmProt.STAT savedState = unsupportedModeHelper.getSavedEcuState();
-                                if (savedState != ElmProt.STAT.UNDEFINED &&
+                                VehicleStatus savedState = unsupportedModeHelper.getSavedEcuState();
+                                ElmProt.STAT savedEngineState = engineStateOf(savedState);
+                                if (savedEngineState != null &&
                                     connection.getEcuConnectionState() == ElmProt.STAT.NODATA) {
                                     log.info("Restoring saved ECU state after backing out: " + savedState);
-                                    connection.setEcuConnectionState(savedState);
+                                    connection.setEcuConnectionState(savedEngineState);
                                     VehicleManager.getInstance().setECUConnectionState(savedState);
                                 }
 
@@ -2024,7 +2011,7 @@ public class MainActivity extends AppCompatActivity
             case ObdProt.OBD_SVC_PERMACODES:
             case ObdProt.OBD_SVC_PENDINGCODES:
                 // Show the same modal as regular tap for consistency
-                FaultCodeUiHelper.showFaultCodeOptionsModal(this, currDataAdapter, position, connection.getEcuConnectionState());
+                showFaultCodeOptions(position);
                 break;
 
             case ObdProt.OBD_SVC_CTRL_MODE:
@@ -2036,6 +2023,30 @@ public class MainActivity extends AppCompatActivity
                 break;
         }
         return true;
+    }
+
+    /** The options modal for the fault code at {@code position} of the old engine's DTC list. */
+    private void showFaultCodeOptions(int position)
+    {
+        Object item = currDataAdapter.getItem(position);
+        if (!(item instanceof EcuCodeItem))
+        {
+            SnackbarHelper.showWarning(this, "No fault code data available for this item");
+            return;
+        }
+        EcuCodeItem dfc = (EcuCodeItem) item;
+        Integer svc = (Integer) dfc.get(EcuCodeItem.FID_STATUS);
+        FaultCodeService.CodeType type = FaultCodeService.CodeType.CONFIRMED;
+        if (svc != null && svc == ObdProt.OBD_SVC_PENDINGCODES)
+        {
+            type = FaultCodeService.CodeType.PENDING;
+        }
+        else if (svc != null && svc == ObdProt.OBD_SVC_PERMACODES)
+        {
+            type = FaultCodeService.CodeType.PERMANENT;
+        }
+        FaultCodeUiHelper.showFaultCodeOptionsModal(this, String.valueOf(dfc.get(EcuCodeItem.FID_CODE)),
+                String.valueOf(dfc.get(EcuCodeItem.FID_DESCRIPT)), type);
     }
 
     /**
@@ -2050,7 +2061,7 @@ public class MainActivity extends AppCompatActivity
             case ObdProt.OBD_SVC_READ_CODES:
             case ObdProt.OBD_SVC_PERMACODES:
             case ObdProt.OBD_SVC_PENDINGCODES:
-                FaultCodeUiHelper.showFaultCodeOptionsModal(this, currDataAdapter, position, connection.getEcuConnectionState());
+                showFaultCodeOptions(position);
                 break;
         }
     }
@@ -3489,4 +3500,18 @@ public class MainActivity extends AppCompatActivity
         startActivityForResult(intent, requestCode);
     }
 
+
+    /** The old engine's state for a saved vehicle status; null when there is none to restore. */
+    private static ElmProt.STAT engineStateOf(VehicleStatus status) {
+        switch (status) {
+            case CONNECTED:
+                return ElmProt.STAT.CONNECTED;
+            case ECU_SELECTED:
+                return ElmProt.STAT.ECU_SELECTED;
+            case ECUS_DETECTED:
+                return ElmProt.STAT.ECU_DETECTED;
+            default:
+                return null;
+        }
+    }
 }

@@ -109,7 +109,7 @@ public class FaultCodeReportExporter {
                         code.type == FaultCodeService.CodeType.PERMANENT ? "Permanent" : "Confirmed");
                 item.put("type", code.type.name());
                 item.put("hasFreezeFrame", code.hasFreeze);
-                item.put("dtcNumber", code.dtcNumber);
+                item.put("ecu", code.ecu);
                 codesArray.put(item);
             }
         }

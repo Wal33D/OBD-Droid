@@ -1,7 +1,7 @@
 package com.obddroid.features.emissions.data;
 
-import com.obddroid.ecu.EcuDataPv;
-import com.obddroid.obd.ObdProt;
+import com.obddroid.link.decode.MonitorStatus;
+import com.obddroid.link.decode.VehicleInfo;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -24,6 +24,9 @@ public class EmissionsDataManager {
     private static final Logger log = Logger.getLogger(EmissionsDataManager.class.getName());
 
     private final Map<String, MonitorData> monitorDataMap;
+    private List<MonitorStatus> readiness = new ArrayList<>();
+    private int iumprInfoType;
+    private int[] iumprCounters;
 
     public EmissionsDataManager() {
         this.monitorDataMap = new LinkedHashMap<>();
@@ -74,62 +77,98 @@ public class EmissionsDataManager {
     }
 
     /**
-     * Update monitor readiness data from Mode 1 PID 0x01
-     *
-     * Parses all PID entries and updates monitor status flags.
+     * Stores the PID 01 readiness of every ECU that answered and recomputes the monitors.
+     * An empty list means readiness is unknown.
      */
-    public void updateMonitorReadiness() {
-        if (ObdProt.PidPvs == null || ObdProt.PidPvs.isEmpty()) {
-            log.info("updateMonitorReadiness: PidPvs is " + (ObdProt.PidPvs == null ? "null" : "empty"));
-            return;
-        }
-
-        log.info("updateMonitorReadiness: Parsing " + ObdProt.PidPvs.size() + " PID entries...");
-
-        // Iterate through PidPvs to find monitor status entries
-        int foundCount = 0;
-        List<Map.Entry<String, EcuDataPv>> entries =
-            new ArrayList<>(ObdProt.PidPvs.entrySetTyped());
-        for (Map.Entry<String, EcuDataPv> entry : entries) {
-            EcuDataPv pv = entry.getValue();
-            if (pv != null) {
-                String description = String.valueOf(pv.get(EcuDataPv.FID_DESCRIPT));
-                Object formattedVal = pv.get(EcuDataPv.FID_VALUE);
-
-                if (description == null || formattedVal == null) continue;
-
-                String monitorKey = EmissionsDataParser.parseMonitorKeyFromDescription(description);
-
-                if (monitorKey != null) {
-                    MonitorData monitor = monitorDataMap.get(monitorKey);
-                    if (monitor != null) {
-                        EmissionsDataParser.parseMonitorStatus(monitorKey, monitor, formattedVal, description);
-                        foundCount++;
-                    }
+    public void setReadiness(List<MonitorStatus> statuses) {
+        List<MonitorStatus> copy = new ArrayList<>();
+        if (statuses != null) {
+            for (MonitorStatus status : statuses) {
+                if (status != null) {
+                    copy.add(status);
                 }
             }
         }
-        log.info("updateMonitorReadiness: Found " + foundCount + " monitor status entries");
+        readiness = copy;
+        recompute();
     }
 
     /**
-     * Update IUMPR performance data from Mode 9 PID 0x08
-     *
-     * Parses all VID entries and updates monitor performance ratios.
+     * Stores the IUMPR answer (Service 09 INFOTYPE 08 or 0B) and recomputes the monitors.
+     * Null means none.
      */
-    public void updateIUMPRData() {
-        EmissionsDataParser.parseIUMPRData(monitorDataMap);
+    public void setIumpr(VehicleInfo answer) {
+        if (answer == null) {
+            setIumprCounters(0, null);
+        } else {
+            setIumprCounters(answer.infoType(), answer.numbers());
+        }
+    }
+
+    /** Stores IUMPR counters in INFOTYPE order; null means none. */
+    public void setIumprCounters(int infoType, int[] counters) {
+        iumprInfoType = infoType;
+        iumprCounters = counters == null ? null : counters.clone();
+        recompute();
+    }
+
+    /** True once PID 01 readiness was read. */
+    public boolean hasReadiness() {
+        return !readiness.isEmpty();
+    }
+
+    /** True once IUMPR counters were read. */
+    public boolean hasIumpr() {
+        return iumprCounters != null;
+    }
+
+    /** True if any ECU reports the malfunction indicator lamp on. */
+    public boolean isMilOn() {
+        for (MonitorStatus status : readiness) {
+            if (status.milOn()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** True if an ECU reports a compression-ignition (diesel) engine. */
+    public boolean isCompressionIgnition() {
+        for (MonitorStatus status : readiness) {
+            if (status.compressionIgnition()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Emission-related DTC count, summed over the ECUs that answered PID 01. */
+    public int getDtcCount() {
+        int count = 0;
+        for (MonitorStatus status : readiness) {
+            count += status.dtcCount();
+        }
+        return count;
     }
 
     /**
-     * Update all monitor data (readiness + IUMPR)
-     *
-     * IUMPR is parsed before readiness so that Mode 01 PID 01 (authoritative)
-     * overrides any availability the IUMPR pass inferred from condition counts.
+     * Rebuilds every monitor from the stored data. IUMPR goes first so that PID 01, which is
+     * authoritative, decides availability and readiness when it was read.
      */
-    public void updateAllData() {
-        updateIUMPRData();
-        updateMonitorReadiness();
+    private void recompute() {
+        for (MonitorData monitor : monitorDataMap.values()) {
+            monitor.isAvailable = false;
+            monitor.isReady = false;
+            monitor.conditions = 0;
+            monitor.completions = 0;
+        }
+        if (iumprCounters != null) {
+            EmissionsDataParser.applyIumpr(iumprInfoType, iumprCounters, monitorDataMap, hasReadiness());
+        }
+        if (hasReadiness()) {
+            int found = EmissionsDataParser.applyReadiness(readiness, monitorDataMap);
+            log.info("recompute: " + found + " supported monitor entries from " + readiness.size() + " ECU(s)");
+        }
     }
 
     /**
@@ -137,6 +176,9 @@ public class EmissionsDataManager {
      */
     public void reset() {
         monitorDataMap.clear();
+        readiness = new ArrayList<>();
+        iumprInfoType = 0;
+        iumprCounters = null;
         initializeMonitors();
         log.info("Reset all monitor data");
     }

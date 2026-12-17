@@ -10,7 +10,6 @@ import android.view.Window;
 import android.widget.TextView;
 
 import com.obddroid.R;
-import com.obddroid.obd.ObdProt;
 import com.obddroid.services.StateManager;
 
 import java.util.logging.Logger;
@@ -70,7 +69,7 @@ public class StateCleanupDialog {
 
         // Determine cleanup level for UI messaging
         StateManager.CleanupLevel level = StateManager.determineCleanupLevel(fromService);
-        String serviceName = ObdProt.getServiceName(fromService);
+        String serviceName = String.format(java.util.Locale.ROOT, "service %02X", fromService);
 
         // Set initial title based on cleanup level
         if (level == StateManager.CleanupLevel.FULL) {

@@ -2,7 +2,7 @@ package com.obddroid.scan;
 
 import android.content.Context;
 
-import com.obddroid.obd.ElmProt;
+import com.obddroid.connection.ObdLink;
 import com.obddroid.services.VehicleManager;
 import com.obddroid.services.discovery.DiscoveryManager;
 
@@ -23,7 +23,7 @@ public final class ScanContext {
     private final Context appContext;
     private final String scanId;
     private final File outputDirectory;
-    private final ElmProt elmProt;
+    private final ObdLink link;
     private final VehicleManager vehicleManager;
     private final DiscoveryManager discoveryManager;
     private final AtomicBoolean cancelled;
@@ -32,11 +32,11 @@ public final class ScanContext {
 
     public ScanContext(Context context,
                       String scanId,
-                      ElmProt elmProt,
+                      ObdLink link,
                       ScanConfiguration configuration) {
         this.appContext = context.getApplicationContext();
         this.scanId = scanId;
-        this.elmProt = elmProt;
+        this.link = link;
         this.configuration = configuration != null ? configuration : ScanConfiguration.getDefault();
         this.vehicleManager = VehicleManager.getInstance(appContext);
         this.discoveryManager = DiscoveryManager.getInstance();
@@ -64,8 +64,9 @@ public final class ScanContext {
         return outputDirectory;
     }
 
-    public ElmProt getElmProt() {
-        return elmProt;
+    /** The vehicle link the scan reads through. */
+    public ObdLink getLink() {
+        return link;
     }
 
     public VehicleManager getVehicleManager() {

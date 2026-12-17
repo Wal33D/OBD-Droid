@@ -1,7 +1,11 @@
 package com.obddroid.scan.stages;
 
-import com.obddroid.ecu.EcuDataPv;
-import com.obddroid.obd.ObdProt;
+import com.obddroid.connection.LinkRequests;
+import com.obddroid.connection.ObdLink;
+import com.obddroid.link.ObdResult;
+import com.obddroid.link.decode.DecodedValue;
+import com.obddroid.link.decode.MonitorStatus;
+import com.obddroid.link.decode.MonitorTest;
 import com.obddroid.scan.ScanContext;
 import com.obddroid.scan.ScanStage;
 import com.obddroid.scan.StageResult;
@@ -10,17 +14,29 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.logging.Logger;
 
 /**
- * Stage: Analyze emissions monitor readiness (Mode 01) and IUMPR metrics (Mode 09).
- * Builds a structured snapshot compatible with AI analyzer and human-readable reports.
+ * Stage: Analyze emissions monitor readiness (Mode 01 PID 01) and the Mode 06 on-board
+ * monitor test results. Builds a structured snapshot for the AI analyzer and the reports.
  */
 public final class MonitorTestStage implements ScanStage {
+
+    private static final Logger log = Logger.getLogger(MonitorTestStage.class.getName());
+
+    private static final int PID_MONITOR_STATUS = 0x01;
+
+    /** The monitors that run all the time, by their {@link MonitorStatus} names. */
+    private static final Set<String> CONTINUOUS =
+        new HashSet<>(Arrays.asList("misfire", "fuel system", "components"));
 
     @Override
     public String getId() {
@@ -44,8 +60,26 @@ public final class MonitorTestStage implements ScanStage {
         }
 
         context.checkCancelled();
+        ObdLink link = context.getLink();
 
-        MonitorSnapshot snapshot = buildSnapshot();
+        MonitorSnapshot snapshot = new MonitorSnapshot();
+        ObdResult<List<DecodedValue>> status =
+            LinkRequests.awaitResult(cb -> link.readCurrent(new int[] {PID_MONITOR_STATUS}, cb));
+        if (status.isOk() && status.value() != null) {
+            snapshot.populateReadiness(status.value());
+        } else {
+            log.info("SCAN: PID 01 monitor status unavailable: " + StageValues.errorText(status));
+        }
+
+        context.checkCancelled();
+        ObdResult<List<MonitorTest>> tests = LinkRequests.awaitResult(link::allMonitorTests);
+        if (tests.isOk() && tests.value() != null) {
+            snapshot.tests = tests.value();
+        } else {
+            log.info("SCAN: Mode 06 monitor tests unavailable: " + StageValues.errorText(tests));
+        }
+
+        snapshot.computeOverall();
         try {
             JSONObject data = snapshot.toJson();
 
@@ -59,6 +93,10 @@ public final class MonitorTestStage implements ScanStage {
                     snapshot.availableCount,
                     snapshot.availableCount - snapshot.readyCount
                 );
+            }
+            if (!snapshot.tests.isEmpty()) {
+                message += String.format(Locale.US, " • %d Mode 06 test(s), %d failed",
+                    snapshot.tests.size(), snapshot.failedTestCount);
             }
 
             // Share summary for downstream stages if needed
@@ -77,197 +115,33 @@ public final class MonitorTestStage implements ScanStage {
         return false;
     }
 
-    private MonitorSnapshot buildSnapshot() {
-        MonitorSnapshot snapshot = new MonitorSnapshot();
-        // IUMPR first, then PID 01 readiness, so readiness (authoritative) wins over any
-        // availability the IUMPR pass inferred.
-        snapshot.populateIumprFromVid();
-        snapshot.populateReadinessFromPid();
-        snapshot.computeOverall();
-        return snapshot;
-    }
-
-    /**
-     * Lightweight data model capturing both readiness and IUMPR metrics.
-     */
+    /** Readiness per monitor, merged over the ECUs that answered, and the Mode 06 tests. */
     private static final class MonitorSnapshot {
-        private final Map<String, MonitorStatus> monitors = new LinkedHashMap<>();
+        private final Map<String, MonitorEntry> monitors = new LinkedHashMap<>();
+        private List<MonitorTest> tests = Collections.emptyList();
         private int availableCount;
         private int readyCount;
+        private int failedTestCount;
 
-        private MonitorSnapshot() {
-            initialize();
-        }
-
-        private void initialize() {
-            monitors.put("MISFIRE", MonitorStatus.continuous("Misfire Detection"));
-            monitors.put("FUEL", MonitorStatus.continuous("Fuel System Monitor"));
-            monitors.put("CCM", MonitorStatus.continuous("Comprehensive Component (CCM)"));
-
-            monitors.put("CATALYST", MonitorStatus.nonContinuous("Catalyst Efficiency"));
-            monitors.put("EVAP", MonitorStatus.nonContinuous("EVAP System"));
-            monitors.put("O2SENSOR", MonitorStatus.nonContinuous("O2 Sensor Monitor"));
-            monitors.put("O2HEATER", MonitorStatus.nonContinuous("O2 Sensor Heater"));
-            monitors.put("EGR", MonitorStatus.nonContinuous("EGR System"));
-            monitors.put("AIR", MonitorStatus.nonContinuous("Secondary Air System"));
-        }
-
-        private void populateReadinessFromPid() {
-            if (ObdProt.PidPvs == null || ObdProt.PidPvs.isEmpty()) {
-                return;
-            }
-
-            List<Map.Entry<String, EcuDataPv>> entries =
-                new ArrayList<>(ObdProt.PidPvs.entrySetTyped());
-
-            for (Map.Entry<String, EcuDataPv> entry : entries) {
-                EcuDataPv pv = entry.getValue();
-                if (pv == null) continue;
-
-                String description = String.valueOf(pv.get(EcuDataPv.FID_DESCRIPT));
-                Object valueObj = pv.get(EcuDataPv.FID_VALUE);
-                if (description == null || valueObj == null) continue;
-
-                MonitorStatus monitor = findMonitorByDescription(description.toLowerCase(Locale.US));
-                if (monitor != null) {
-                    monitor.applyReadiness(valueObj);
+        /** A monitor is available if any ECU supports it, ready if no supporting ECU is incomplete. */
+        private void populateReadiness(List<DecodedValue> values) {
+            for (DecodedValue value : values) {
+                MonitorStatus status = value.monitorStatus();
+                if (status == null) {
+                    continue;
                 }
-            }
-        }
-
-        private MonitorStatus findMonitorByDescription(String lowerDescription) {
-            if (lowerDescription.contains("misfire")) {
-                return monitors.get("MISFIRE");
-            } else if (lowerDescription.contains("fuel system")) {
-                return monitors.get("FUEL");
-            } else if (lowerDescription.contains("component")) {
-                return monitors.get("CCM");
-            } else if (lowerDescription.contains("catalyst")) {
-                return monitors.get("CATALYST");
-            } else if (lowerDescription.contains("evap")) {
-                return monitors.get("EVAP");
-            } else if (lowerDescription.contains("oxygen sensor heater")) {
-                return monitors.get("O2HEATER");
-            } else if (lowerDescription.contains("oxygen sensor")) {
-                return monitors.get("O2SENSOR");
-            } else if (lowerDescription.contains("egr")) {
-                return monitors.get("EGR");
-            } else if (lowerDescription.contains("secondary air") || lowerDescription.contains("air system")) {
-                return monitors.get("AIR");
-            }
-            return null;
-        }
-
-        private void populateIumprFromVid() {
-            if (ObdProt.VidPvs == null || ObdProt.VidPvs.isEmpty()) {
-                return;
-            }
-
-            List<Map.Entry<Integer, EcuDataPv>> entries =
-                new ArrayList<>(ObdProt.VidPvs.entrySetTyped());
-
-            int obdConditions = 0;
-            int ignitionCounter = 0;
-
-            int catComp1 = 0, catCond1 = 0, catComp2 = 0, catCond2 = 0;
-            int o2Comp1 = 0, o2Cond1 = 0, o2Comp2 = 0, o2Cond2 = 0;
-            int evapComp = 0, evapCond = 0;
-            int egrComp = 0, egrCond = 0;
-            int airComp = 0, airCond = 0;
-            int heaterComp = 0, heaterCond = 0;
-
-            for (Map.Entry<Integer, EcuDataPv> entry : entries) {
-                EcuDataPv pv = entry.getValue();
-                if (pv == null) continue;
-
-                String description = String.valueOf(pv.get(EcuDataPv.FID_DESCRIPT));
-                if (description == null) continue;
-                description = description.trim();
-
-                int value = getIntValue(pv);
-                if (description.equals("OBD Conditions Count") || description.equals("OBD Monitoring Conditions")) {
-                    if (value > 0 || obdConditions == 0) {
-                        obdConditions = Math.max(obdConditions, value);
+                for (MonitorStatus.Monitor m : status.monitors()) {
+                    MonitorEntry entry = monitors.get(m.name);
+                    if (entry == null) {
+                        entry = new MonitorEntry(m.name, CONTINUOUS.contains(m.name));
+                        monitors.put(m.name, entry);
                     }
-                } else if (description.equals("Ignition Counter") || description.equals("Ignition Cycles")) {
-                    if (value > 0 || ignitionCounter == 0) {
-                        ignitionCounter = Math.max(ignitionCounter, value);
+                    if (m.supported) {
+                        entry.available = true;
+                        if (!m.complete) {
+                            entry.incomplete = true;
+                        }
                     }
-                } else if (containsAll(description, "Catalyst", "Completion", "Bank 1")) {
-                    catComp1 = value;
-                } else if (containsAll(description, "Catalyst", "Conditions", "Bank 1")) {
-                    catCond1 = value;
-                } else if (containsAll(description, "Catalyst", "Completion", "Bank 2")) {
-                    catComp2 = value;
-                } else if (containsAll(description, "Catalyst", "Conditions", "Bank 2")) {
-                    catCond2 = value;
-                } else if (containsAll(description, "O2 Sensor", "Completion", "Bank 1")) {
-                    o2Comp1 = value;
-                } else if (containsAll(description, "O2 Sensor", "Conditions", "Bank 1")) {
-                    o2Cond1 = value;
-                } else if (containsAll(description, "O2 Sensor", "Completion", "Bank 2")) {
-                    o2Comp2 = value;
-                } else if (containsAll(description, "O2 Sensor", "Conditions", "Bank 2")) {
-                    o2Cond2 = value;
-                } else if (containsAll(description, "EVAP", "Completion")) {
-                    evapComp = value;
-                } else if (containsAll(description, "EVAP", "Conditions")) {
-                    evapCond = value;
-                } else if (containsAll(description, "EGR", "Completion")) {
-                    egrComp = value;
-                } else if (containsAll(description, "EGR", "Conditions")) {
-                    egrCond = value;
-                } else if (containsAll(description, "Secondary Air", "Completion") ||
-                           containsAll(description, "AIR", "Completion")) {
-                    airComp = value;
-                } else if (containsAll(description, "Secondary Air", "Conditions") ||
-                           containsAll(description, "AIR", "Conditions")) {
-                    airCond = value;
-                } else if (containsAll(description, "Heated Catalyst", "Completion")) {
-                    heaterComp = value;
-                } else if (containsAll(description, "Heated Catalyst", "Conditions")) {
-                    heaterCond = value;
-                }
-            }
-
-            int conditionsBaseline = obdConditions > 0 ? obdConditions : ignitionCounter;
-            if (conditionsBaseline > 0) {
-                updateContinuousMonitor("MISFIRE", conditionsBaseline);
-                updateContinuousMonitor("FUEL", conditionsBaseline);
-                updateContinuousMonitor("CCM", conditionsBaseline);
-            }
-
-            updateMonitorPerformance("CATALYST", catComp1 + catComp2, catCond1 + catCond2);
-            updateMonitorPerformance("O2SENSOR", o2Comp1 + o2Comp2, o2Cond1 + o2Cond2);
-            updateMonitorPerformance("EVAP", evapComp, evapCond);
-            updateMonitorPerformance("EGR", egrComp, egrCond);
-            updateMonitorPerformance("AIR", airComp, airCond);
-            updateMonitorPerformance("O2HEATER", heaterComp, heaterCond);
-        }
-
-        private void updateContinuousMonitor(String key, int conditions) {
-            MonitorStatus monitor = monitors.get(key);
-            if (monitor == null) return;
-
-            monitor.conditions = conditions;
-            monitor.completions = conditions;
-            if (conditions > 0) {
-                monitor.available = true;
-                monitor.ready = true;
-            }
-        }
-
-        private void updateMonitorPerformance(String key, int completions, int conditions) {
-            MonitorStatus monitor = monitors.get(key);
-            if (monitor == null) return;
-
-            monitor.completions = completions;
-            monitor.conditions = conditions;
-
-            if (conditions > 0) {
-                monitor.available = true;
-                if (!monitor.hasReadinessSample()) {
-                    monitor.ready = completions > 0;
                 }
             }
         }
@@ -275,12 +149,18 @@ public final class MonitorTestStage implements ScanStage {
         private void computeOverall() {
             availableCount = 0;
             readyCount = 0;
-            for (MonitorStatus monitor : monitors.values()) {
+            for (MonitorEntry monitor : monitors.values()) {
                 if (monitor.available) {
                     availableCount++;
-                    if (monitor.ready) {
+                    if (monitor.isReady()) {
                         readyCount++;
                     }
+                }
+            }
+            failedTestCount = 0;
+            for (MonitorTest test : tests) {
+                if (test.outcome() == MonitorTest.Outcome.FAILED) {
+                    failedTestCount++;
                 }
             }
         }
@@ -292,7 +172,7 @@ public final class MonitorTestStage implements ScanStage {
             root.put("notReadyCount", Math.max(0, availableCount - readyCount));
 
             JSONArray monitorsArray = new JSONArray();
-            for (MonitorStatus monitor : monitors.values()) {
+            for (MonitorEntry monitor : monitors.values()) {
                 monitorsArray.put(monitor.toJson());
             }
             root.put("monitors", monitorsArray);
@@ -304,88 +184,60 @@ public final class MonitorTestStage implements ScanStage {
                 root.put("passesEpaStandard", JSONObject.NULL);
             }
 
+            JSONArray testsArray = new JSONArray();
+            for (MonitorTest test : tests) {
+                testsArray.put(testJson(test));
+            }
+            root.put("monitorTests", testsArray);
+            root.put("monitorTestCount", tests.size());
+            root.put("failedTestCount", failedTestCount);
+
             return root;
         }
 
-        private boolean containsAll(String haystack, String... needles) {
-            String lower = haystack.toLowerCase(Locale.US);
-            for (String needle : needles) {
-                if (!lower.contains(needle.toLowerCase(Locale.US))) {
-                    return false;
-                }
+        private static JSONObject testJson(MonitorTest test) throws JSONException {
+            JSONObject obj = new JSONObject();
+            if (test.ecu() >= 0) {
+                obj.put("ecu", StageValues.ecuText(test.ecu()));
             }
-            return true;
-        }
-
-        private int getIntValue(EcuDataPv pv) {
-            try {
-                Object value = pv.get(EcuDataPv.FID_VALUE);
-                if (value instanceof Number) {
-                    return ((Number) value).intValue();
-                }
-                if (value != null) {
-                    String str = value.toString().trim();
-                    if (!str.isEmpty()) {
-                        return (int) Float.parseFloat(str);
-                    }
-                }
-            } catch (NumberFormatException ignored) {
+            if (test.mid() >= 0) {
+                obj.put("mid", String.format(Locale.US, "%02X", test.mid()));
             }
-            return 0;
+            obj.put("tid", String.format(Locale.US, "%02X", test.tid()));
+            if (test.monitorName() != null) {
+                obj.put("monitor", test.monitorName());
+            }
+            if (test.testName() != null) {
+                obj.put("test", test.testName());
+            }
+            String fmt = "%." + Math.max(0, test.decimals()) + "f";
+            obj.put("value", String.format(Locale.US, fmt, test.value()));
+            if (test.min() != null) {
+                obj.put("min", String.format(Locale.US, fmt, test.min()));
+            }
+            if (test.max() != null) {
+                obj.put("max", String.format(Locale.US, fmt, test.max()));
+            }
+            obj.put("units", test.unit() != null ? test.unit() : "");
+            obj.put("outcome", test.outcome().name());
+            return obj;
         }
     }
 
-    /**
-     * Per-monitor tracking container.
-     */
-    private static final class MonitorStatus {
+    /** One readiness monitor. */
+    private static final class MonitorEntry {
         final String name;
         final boolean continuous;
         boolean available;
-        boolean ready;
-        int completions;
-        int conditions;
-        private boolean readinessSampled;
+        boolean incomplete;
 
-        private MonitorStatus(String name, boolean continuous) {
+        private MonitorEntry(String name, boolean continuous) {
             this.name = name;
             this.continuous = continuous;
         }
 
-        static MonitorStatus continuous(String name) {
-            return new MonitorStatus(name, true);
-        }
-
-        static MonitorStatus nonContinuous(String name) {
-            return new MonitorStatus(name, false);
-        }
-
-        void applyReadiness(Object valueObj) {
-            readinessSampled = true;
-            if (valueObj instanceof Number) {
-                int raw = ((Number) valueObj).intValue();
-                if (continuous) {
-                    boolean supported = (raw & 0x01) != 0;
-                    boolean incomplete = (raw & 0x10) != 0;
-                    available = supported;
-                    ready = supported && !incomplete;
-                } else {
-                    // J1979 PID 01 bytes C/D, decoded as ((C << 8 | D) >> n) & 0x101:
-                    // 0x100 = supported (byte C), 0x001 = not complete (byte D)
-                    boolean supported = (raw & 0x100) != 0;
-                    boolean incomplete = (raw & 0x001) != 0;
-                    available = supported;
-                    ready = supported && !incomplete;
-                }
-            } else {
-                String status = String.valueOf(valueObj);
-                available = status.contains("Available") || status.contains("Complete");
-                ready = status.contains("Complete");
-            }
-        }
-
-        boolean hasReadinessSample() {
-            return readinessSampled;
+        boolean isReady() {
+            return available && !incomplete;
         }
 
         JSONObject toJson() throws JSONException {
@@ -393,37 +245,13 @@ public final class MonitorTestStage implements ScanStage {
             obj.put("name", name);
             obj.put("continuous", continuous);
             obj.put("available", available);
-            obj.put("ready", ready);
-            obj.put("completions", completions);
-            obj.put("conditions", conditions);
-            obj.put("completionPercentage", completionPercentage());
-
-            String quality = iumprQuality();
-            if (quality != null) {
-                obj.put("iumprQuality", quality);
-            } else {
-                obj.put("iumprQuality", JSONObject.NULL);
-            }
+            obj.put("ready", isReady());
+            // In-use performance counters (Mode 09 IUMPR) are not read here
+            obj.put("completions", 0);
+            obj.put("conditions", 0);
+            obj.put("completionPercentage", 0);
+            obj.put("iumprQuality", JSONObject.NULL);
             return obj;
-        }
-
-        private int completionPercentage() {
-            if (conditions <= 0) return 0;
-            return Math.min(100, Math.round((completions / (float) conditions) * 100f));
-        }
-
-        private String iumprQuality() {
-            if (completions <= 0 || conditions <= 0) return null;
-            float ratio = completions / (float) conditions;
-
-            if (name.contains("EVAP")) {
-                if (ratio >= 0.52f) return "🟢 Excellent";
-                if (ratio >= 0.10f) return "🟡 Good";
-                return "🟠 Low Frequency";
-            }
-
-            if (ratio >= 0.10f) return "🟢 Excellent";
-            return "🟠 Low Frequency";
         }
     }
 }

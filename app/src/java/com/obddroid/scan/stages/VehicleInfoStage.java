@@ -1,26 +1,32 @@
 package com.obddroid.scan.stages;
 
-import com.obddroid.ecu.EcuDataPv;
-import com.obddroid.obd.ObdProt;
+import com.obddroid.connection.LinkRequests;
+import com.obddroid.connection.ObdLink;
+import com.obddroid.link.ObdResult;
+import com.obddroid.link.decode.VehicleInfo;
 import com.obddroid.scan.ScanContext;
 import com.obddroid.scan.ScanStage;
 import com.obddroid.scan.StageResult;
-import com.obddroid.services.CommService;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.util.Map;
+import java.util.List;
+import java.util.Locale;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.json.JSONException;
 
 /**
- * Stage: Capture vehicle information from Mode 09
+ * Stage: Capture vehicle information from Mode 09 (VIN, calibration IDs, CVNs, ECU names).
  */
 public final class VehicleInfoStage implements ScanStage {
 
     private static final Logger log = Logger.getLogger(VehicleInfoStage.class.getName());
+
+    private static final int[] INFO_TYPES = {
+        VehicleInfo.VIN, VehicleInfo.CALIBRATION_ID, VehicleInfo.CVN, VehicleInfo.ECU_NAME
+    };
 
     @Override
     public String getId() {
@@ -42,97 +48,55 @@ public final class VehicleInfoStage implements ScanStage {
         context.checkCancelled();
 
         try {
-            // ACTIVELY REQUEST vehicle info from vehicle (Service 09)
-            if (CommService.elm != null) {
-                log.info("SCAN: Activating vehicle info service (Mode 09)");
-
-                int previousService = CommService.elm.getService();
-                boolean serviceChanged = previousService != ObdProt.OBD_SVC_VEH_INFO;
-
-                try {
-                    // Activate Service 09 (vehicle info) - this will trigger OBD to start querying VIDs
-                    if (serviceChanged) {
-                        CommService.elm.setService(ObdProt.OBD_SVC_VEH_INFO, false);
-                    }
-
-                    // Wait for data to populate (give OBD protocol time to query supported VIDs)
-                    log.info("SCAN: Waiting for vehicle info to populate...");
-                    int maxWaitSeconds = 6;
-
-                    for (int i = 0; i < maxWaitSeconds * 2; i++) {
-                        Thread.sleep(500);
-                        context.checkCancelled();
-
-                        int currentSize = ObdProt.VidPvs.size();
-                        log.fine("SCAN: VidPvs size: " + currentSize);
-
-                        // If we've received data and it's been stable for 1 second, we're done
-                        if (currentSize > 0 && i > 2) {
-                            break;
-                        }
-                    }
-
-                    log.info("SCAN: Vehicle info populated, VidPvs size: " + ObdProt.VidPvs.size());
-                } finally {
-                    if (serviceChanged) {
-                        log.info("SCAN: Restoring previous service " + ObdProt.getServiceName(previousService));
-                        CommService.elm.setService(previousService, false);
-                    }
-                }
-            } else {
-                log.warning("SCAN: CommService.elm is null, cannot actively request vehicle info");
-            }
-
+            ObdLink link = context.getLink();
             JSONObject data = new JSONObject();
             JSONArray vidsArray = new JSONArray();
 
             int capturedCount = 0;
+            String readVin = null;
 
-            // Snapshot current VidPvs (Mode 09 data)
-            if (ObdProt.VidPvs != null && !ObdProt.VidPvs.isEmpty()) {
-                // Get a copy of the entries to avoid concurrent modification
-                // NOTE: VidPvs keys are actually Strings at runtime (e.g., "04.1.0"), not Integers
-                @SuppressWarnings("unchecked")
-                java.util.Set<Map.Entry<Object, EcuDataPv>> entries =
-                    new java.util.HashSet<>(ObdProt.VidPvs.entrySet());
+            for (int infoType : INFO_TYPES) {
+                context.checkCancelled();
+                ObdResult<List<VehicleInfo>> result =
+                    LinkRequests.awaitResult(cb -> link.vehicleInfo(infoType, cb));
+                if (!result.isOk()) {
+                    log.info(String.format(Locale.US, "SCAN: Service 09 INFOTYPE %02X: %s",
+                        infoType, StageValues.errorText(result)));
+                    continue;
+                }
 
-                for (Map.Entry<Object, EcuDataPv> entry : entries) {
-                    context.checkCancelled();
-
-                    try {
-                        Object key = entry.getKey();
-                        EcuDataPv pv = entry.getValue();
-
-                        if (pv == null) {
-                            log.warning("SCAN: Skipping null VID entry for key: " + key);
-                            continue;
+                for (VehicleInfo info : result.value()) {
+                    List<String> items = info.items();
+                    for (int i = 0; i < items.size(); i++) {
+                        try {
+                            JSONObject vidObj = new JSONObject();
+                            vidObj.put("vid", String.format(Locale.US, "%02X.%s.%d",
+                                infoType, StageValues.ecuText(info.ecu()), i));
+                            vidObj.put("description", describe(infoType));
+                            vidObj.put("value", items.get(i));
+                            vidObj.put("units", "");
+                            if (info.ecu() >= 0) {
+                                vidObj.put("ecu", StageValues.ecuText(info.ecu()));
+                            }
+                            vidsArray.put(vidObj);
+                            capturedCount++;
+                            log.info("SCAN: Captured VID " + vidObj.getString("vid") + ": "
+                                + describe(infoType) + " = " + items.get(i));
+                        } catch (JSONException e) {
+                            log.log(Level.WARNING, "SCAN: Error serializing INFOTYPE " + infoType, e);
                         }
-
-                        JSONObject vidObj = new JSONObject();
-                        vidObj.put("vid", key != null ? key.toString() : "unknown");
-
-                        // Safely get values with null checks
-                        Object description = pv.get(EcuDataPv.FID_DESCRIPT);
-                        Object value = pv.get(EcuDataPv.FID_VALUE);
-                        Object units = pv.get(EcuDataPv.FID_UNITS);
-
-                        vidObj.put("description", description != null ? description.toString() : "");
-                        vidObj.put("value", value != null ? value.toString() : "");
-                        vidObj.put("units", units != null ? units.toString() : "");
-
-                        vidsArray.put(vidObj);
-                        capturedCount++;
-
-                        log.info("SCAN: Captured VID " + key + ": " + description + " = " + value);
-                    } catch (JSONException e) {
-                        log.log(Level.WARNING, "SCAN: Error serializing VID " + entry.getKey(), e);
-                        continue;
+                    }
+                    if (infoType == VehicleInfo.VIN && readVin == null && info.text() != null) {
+                        readVin = info.text();
                     }
                 }
             }
 
-            // Also capture VIN from VehicleManager if available
+            // The VIN the app already knows, else the one just read
             String vin = context.getVehicleManager().getCurrentVIN();
+            if (vin == null || vin.isEmpty()) {
+                vin = readVin;
+            }
             if (vin != null && !vin.isEmpty()) {
                 data.put("vin", vin);
             }
@@ -153,6 +117,8 @@ public final class VehicleInfoStage implements ScanStage {
 
             return StageResult.success(message, data);
 
+        } catch (InterruptedException e) {
+            throw e;
         } catch (Exception e) {
             log.severe("SCAN: Vehicle info stage failed: " + e.getMessage());
             return StageResult.failed("Failed to capture vehicle info: " + e.getMessage(), e);
@@ -162,5 +128,20 @@ public final class VehicleInfoStage implements ScanStage {
     @Override
     public boolean shouldSkip(ScanContext context) {
         return false; // Always try to capture vehicle info
+    }
+
+    private static String describe(int infoType) {
+        switch (infoType) {
+            case VehicleInfo.VIN:
+                return "Vehicle Identification Number";
+            case VehicleInfo.CALIBRATION_ID:
+                return "Calibration ID";
+            case VehicleInfo.CVN:
+                return "Calibration Verification Number";
+            case VehicleInfo.ECU_NAME:
+                return "ECU Name";
+            default:
+                return String.format(Locale.US, "INFOTYPE %02X", infoType);
+        }
     }
 }

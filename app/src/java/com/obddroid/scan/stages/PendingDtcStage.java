@@ -54,7 +54,7 @@ public final class PendingDtcStage implements ScanStage {
                 JSONObject codeObj = new JSONObject();
                 codeObj.put("code", code.code);
                 codeObj.put("description", code.description);
-                codeObj.put("dtcNumber", code.dtcNumber);
+                codeObj.put("ecu", code.ecu);
                 codeObj.put("hasFreeze", code.hasFreeze);
                 codesArray.put(codeObj);
             }

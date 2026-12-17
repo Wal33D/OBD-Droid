@@ -1,0 +1,92 @@
+# Provenance gates
+
+The three gates from [docs/rewrite/PLAN.md](../../docs/rewrite/PLAN.md) section 3.8
+(bead R0b, obd-7ba.2). They check that the clean rewrite takes no text from AndrOBD or
+from the derived files listed in
+[docs/rewrite/derived-paths.txt](../../docs/rewrite/derived-paths.txt).
+
+Python 3.9 or later, standard library only. Each gate exits **0** on pass, **1** on a
+finding, and **2** when it cannot reach a verdict (bad arguments, missing history or base,
+no upstream cache offline). The land-bot treats 1 and 2 alike: FIX-FIRST.
+
+| Gate | Script | Checks |
+|---|---|---|
+| Overlap | `overlap_check.py` | text in the new packages that matches AndrOBD (`02871bfe` and `master`) or a derived file at the merge base |
+| Blame | `blame_check.py` | lines in the new packages that `git blame -w -C -C -M` traces to a derived path, the fork commit `f104466` or the re-import commit `e094e2a` |
+| Path | `path_check.py` | which paths the merge request touches, by the bead's role |
+
+## Files
+
+- `new-packages.txt`: the roots of the new, clean-room packages. The overlap and blame
+  gates check every file under them; the path gate lets clean beads write there. The
+  bead that creates a new package adds its roots (sources, tests, resources,
+  transcripts).
+- `boilerplate-allowlist.txt`: generic Java, JUnit and Android lines the overlap gate
+  does not count. Keep it short; never add a line that is specific to OBD.
+- `provenance_common.py`: shared code (git access, path lists, normalisation).
+- `tests/`: tests on synthetic repositories built in a temporary folder.
+
+## How the land-bot runs them
+
+On every merge request whose bead title carries `(clean)`, `(integrator)` or `(spec)`
+(the rewrite beads, PLAN.md section 4.3), from the root of a checkout of the merge
+request branch with the target branch fetched:
+
+```bash
+git fetch --unshallow 2>/dev/null || true     # blame needs the full history
+git fetch origin main
+export OBDDROID_ANDROBD_CACHE=~/.cache/obddroid-provenance/AndrOBD.git   # outside any worktree
+
+python3 tools/provenance/path_check.py    --base origin/main --title "<bead title>"
+python3 tools/provenance/overlap_check.py --base origin/main --refresh
+python3 tools/provenance/blame_check.py
+```
+
+- The first overlap run mirrors https://github.com/fr3ts0n/AndrOBD into the cache.
+  `--refresh` fetches it again so `master` is current; if the fetch fails, the run warns
+  and uses the cached refs. `--offline` never touches the network and fails if a ref is
+  missing. The script refuses a cache path inside the worktree: upstream text is never
+  stored in the repository, and upstream and derived file contents are read into memory
+  only.
+- **Output.** File names and counts only. A reviewer who has to see the matching lines
+  passes `--show` to `overlap_check.py` or `blame_check.py` (PLAN.md: for reviewers
+  only).
+- **Path gate `REVIEW` lines.** A change to `tools/provenance/` (including
+  `new-packages.txt`) passes the gate but is printed as `REVIEW`. The mayor signs these
+  off, because a branch that adds a root to `new-packages.txt` widens what clean beads
+  may write.
+- **Whole tree.** The overlap and blame gates check every file under the new-package
+  roots, not only the changed ones, so the same commands serve the close-out (R7).
+  `overlap_check.py --changed-only` limits a run to the files the branch changed.
+- **Roles.** `--title` reads the role from the bead title; `--role clean|integrator|spec`
+  sets it directly.
+  - clean: only the new packages, `docs/`, `tools/provenance/`, and build-file lines that
+    name the new packages or their source sets. Never `derived-paths.txt` or a path it
+    lists.
+  - integrator: new `.java`/`.kt` files only under a `legacybridge` package; call-site
+    edits, moves, deletions, build files, `docs/` and `derived-paths.txt` are fine. Never
+    the new packages.
+  - spec: `docs/` only.
+  - Any role: a file copied from a derived path fails.
+
+## Rules the gates follow
+
+- **Normalisation** (PROVENANCE.md section 2): `fr3ts0n` becomes `obddroid` (any case);
+  comments are removed (`//` and `/* */` in Java, Kotlin and Gradle; `<!-- -->` in XML;
+  `#` lines in tables and properties); whitespace is collapsed; `import` and `package`
+  lines, brace-only lines, bare `return`/`break`/`continue` and lines under 14 characters
+  are dropped. A file fails with 3 or more distinct matching lines (`--min-lines`).
+- **Derived paths for blame.** Every version of `derived-paths.txt` in the history
+  counts, so a path stays covered after the integrator deletes it and its entry. Each
+  listed file's earlier names (`git log --follow`) count too.
+- **Shallow clones.** Blame cannot see past a shallow boundary. Lines blamed on it are
+  reported as `UNVERIFIED` and the gate exits 2.
+
+## Tests
+
+```bash
+python3 -m unittest discover -s tools/provenance/tests -v
+```
+
+The tests build small git repositories from invented text: a planted match fails, clean
+code passes. They never open AndrOBD, the network or a derived file.

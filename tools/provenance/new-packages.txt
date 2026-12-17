@@ -1,0 +1,17 @@
+# Roots of the new, clean-room packages (docs/rewrite/PLAN.md sections 3.8 and 4).
+# One path per line, relative to the repository root; a trailing / means the whole
+# folder. Lines starting with # are comments.
+#
+# Used by the provenance gates in this folder:
+#   - overlap_check.py and blame_check.py check every file under these roots;
+#   - path_check.py lets clean beads change files under these roots (plus docs/).
+#
+# The bead that creates a new package adds its roots here (main sources, tests,
+# resources and transcripts). path_check.py flags every change to this file for the
+# mayor's review.
+
+# The new protocol engine (obd-5hk, obd-i43)
+app/src/java/com/obddroid/link/
+app/src/test/java/com/obddroid/link/
+app/src/resources/com/obddroid/link/
+app/src/test/resources/com/obddroid/link/

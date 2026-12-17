@@ -1,0 +1,59 @@
+# Lines the overlap gate does not count as matches (docs/rewrite/PLAN.md section 3.8).
+#
+# Keep this list short. Only generic Java, JUnit and Android boilerplate that any
+# program would write belongs here, never a line that is specific to OBD or to AndrOBD.
+# Each line is normalised the same way as source lines (whitespace collapsed, lines
+# under 14 characters ignored). Lines starting with # are comments.
+
+# Java
+public static void main(String[] args) {
+private static final long serialVersionUID = 1L;
+throw new UnsupportedOperationException();
+throw new IllegalArgumentException();
+throw new IllegalStateException();
+throw new NullPointerException();
+return new ArrayList<>();
+if (obj == null || getClass() != obj.getClass()) return false;
+if (o == null || getClass() != o.getClass()) return false;
+if (this == obj) return true;
+if (this == o) return true;
+public boolean equals(Object obj) {
+public boolean equals(Object o) {
+public int hashCode() {
+public String toString() {
+Thread.currentThread().interrupt();
+} catch (InterruptedException e) {
+} catch (IOException e) {
+} catch (Exception e) {
+} catch (NumberFormatException e) {
+} catch (IOException ignored) {
+} catch (InterruptedException ignored) {
+
+# Android
+super.onCreate(savedInstanceState);
+protected void onCreate(Bundle savedInstanceState) {
+public void onCreate(Bundle savedInstanceState) {
+public IBinder onBind(Intent intent) {
+public void onDestroy() {
+protected void onDestroy() {
+protected void onResume() {
+protected void onPause() {
+public void onResume() {
+public void onPause() {
+public void onClick(View v) {
+public void onClick(View view) {
+return super.onOptionsItemSelected(item);
+public boolean onOptionsItemSelected(MenuItem item) {
+public boolean onCreateOptionsMenu(Menu menu) {
+android:layout_width="match_parent"
+android:layout_height="match_parent"
+android:layout_width="wrap_content"
+android:layout_height="wrap_content"
+xmlns:android="http://schemas.android.com/apk/res/android"
+xmlns:tools="http://schemas.android.com/tools"
+xmlns:app="http://schemas.android.com/apk/res-auto"
+<?xml version="1.0" encoding="utf-8"?>
+
+# JUnit
+public void setUp() throws Exception {
+public void tearDown() throws Exception {

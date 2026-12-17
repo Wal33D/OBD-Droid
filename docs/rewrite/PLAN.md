@@ -442,9 +442,14 @@ the rewrite.
   commit `e094e2a`.
 - **Path gate:**
   - **Clean beads.** The diff may touch only the new packages, their tests and
-    transcripts, `docs/`, and build-file lines that add the new packages.
+    transcripts, `docs/`, the gate tooling in `tools/provenance/` (flagged for the
+    mayor's review), and build-file lines that add the new packages.
   - **Integrator beads.** New logic files may appear only under `legacybridge`. Call-site
     edits, deletions and build files are also allowed.
+
+The gates live in [`tools/provenance/`](../../tools/provenance/README.md) (obd-7ba.2),
+with the land-bot commands, the new-package roots (`new-packages.txt`) and the
+boilerplate allowlist.
 
 ### 3.9 Running the tests
 

@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""Blame gate (docs/rewrite/PLAN.md section 3.8).
+
+Runs ``git blame -w -C -C -M`` over every file in the new packages. A line fails when
+git traces it to:
+
+- a path that docs/rewrite/derived-paths.txt lists, in any version of that file, or
+  any earlier name of such a path (``git log --follow``);
+- the fork commit f104466 or the re-import commit e094e2a.
+
+Blame needs history. In a shallow clone every line older than the shallow boundary is
+blamed on the boundary commit, so the gate cannot tell where it came from: such lines
+are reported as unverifiable and the gate exits 2. Run ``git fetch --unshallow`` first.
+
+Exit codes: 0 pass, 1 a line traces to derived code, 2 the gate could not run.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from typing import Dict, List, Optional, Sequence, Set, Tuple
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import provenance_common as pc  # noqa: E402
+
+FORBIDDEN_COMMITS = ("f104466", "e094e2a")
+
+
+def derived_history(repo: str, rev: str) -> Tuple[List[str], Set[str]]:
+    """Union of derived-paths.txt over its history, and the earlier names of its files.
+
+    Returns (entries, former names). Entries keep directory and glob forms; former
+    names are exact paths found with ``git log --follow``.
+    """
+    entries: List[str] = []
+    seen: Set[str] = set()
+    versions = pc.git(repo, "log", "--format=%H", rev, "--", pc.DERIVED_PATHS_FILE).split()
+    for sha in versions or [rev]:
+        for entry in pc.derived_paths_at(repo, sha):
+            if entry not in seen:
+                seen.add(entry)
+                entries.append(entry)
+    former: Set[str] = set()
+    for entry in entries:
+        if entry.endswith("/") or any(ch in entry for ch in "*?["):
+            continue
+        out = pc.git(
+            repo, "log", "--follow", "--name-only", "--format=", rev, "--", entry, check=False
+        )
+        former.update(line for line in out.splitlines() if line.strip())
+    former.difference_update(entries)
+    return entries, former
+
+
+def blame_file(repo: str, rev: str, path: str) -> List[Dict[str, object]]:
+    """Return one record per line: commit, origin path, original line number, boundary, text."""
+    out = pc.git(repo, "blame", "-w", "-C", "-C", "-M", "--line-porcelain", rev, "--", path)
+    records: List[Dict[str, object]] = []
+    cur: Dict[str, object] = {}
+    for line in out.split("\n"):
+        if not line:
+            continue
+        if line.startswith("\t"):
+            cur["text"] = line[1:]
+            records.append(cur)
+            cur = {}
+            continue
+        if not cur:
+            parts = line.split(" ")
+            cur = {"commit": parts[0], "orig_line": int(parts[1]), "boundary": False}
+            continue
+        key, _, value = line.partition(" ")
+        if key == "filename":
+            cur["filename"] = value
+        elif key == "boundary":
+            cur["boundary"] = True
+    return records
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--repo", default=".", help="repository to check (default: current directory)")
+    ap.add_argument("--rev", default="HEAD", help="revision to blame (default HEAD)")
+    ap.add_argument("--show", action="store_true", help="print each failing line with its origin")
+    ap.add_argument("--forbidden-commit", action="append", help="commit (prefix) whose lines fail (repeatable; default f104466 and e094e2a)")
+    ap.add_argument("--roots", help="file listing the new-package roots (default tools/provenance/new-packages.txt at --rev)")
+    args = ap.parse_args(argv)
+
+    try:
+        repo = pc.repo_root(args.repo)
+        rev_sha = pc.resolve_commit(repo, args.rev)
+        if rev_sha is None:
+            raise pc.GateError("revision %r not found" % args.rev)
+        shallow = pc.is_shallow(repo)
+        forbidden = [c.lower() for c in (args.forbidden_commit or FORBIDDEN_COMMITS)]
+        absent = [c for c in forbidden if pc.resolve_commit(repo, c) is None]
+        if absent and not shallow:
+            pc.eprint(
+                "blame: note: commit(s) %s are not in this history; lines cannot trace to them"
+                % ", ".join(absent)
+            )
+        roots = pc.new_package_roots(repo, rev_sha, args.roots)
+        entries, former = derived_history(repo, rev_sha)
+        files = sorted(p for _, p in pc.files_under(repo, rev_sha, roots))
+
+        bad: Dict[str, List[Tuple[int, Dict[str, object], str]]] = {}
+        unverifiable: Dict[str, int] = {}
+        for path in files:
+            for lineno, rec in enumerate(blame_file(repo, rev_sha, path), 1):
+                commit = str(rec["commit"])
+                origin = str(rec.get("filename", path))
+                reason = None
+                if any(commit.startswith(c) for c in forbidden):
+                    reason = "commit %s" % commit[:10]
+                elif pc.matches_any(origin, entries) or origin in former:
+                    reason = "derived path %s" % origin
+                elif rec["boundary"] and shallow:
+                    unverifiable[path] = unverifiable.get(path, 0) + 1
+                if reason:
+                    bad.setdefault(path, []).append((lineno, rec, reason))
+    except pc.GateError as exc:
+        pc.eprint("blame: ERROR: %s" % exc)
+        return pc.EXIT_ERROR
+
+    print(
+        "blame: %d file(s) in the new packages; %d derived path entries, %d earlier names"
+        % (len(files), len(entries), len(former))
+    )
+    for path in sorted(bad):
+        print("FAIL %s: %d line(s) trace to derived code" % (path, len(bad[path])))
+        if args.show:
+            for lineno, rec, reason in bad[path]:
+                print("        %d (from %s line %s): %s" % (lineno, reason, rec["orig_line"], rec.get("text", "")))
+    if bad:
+        print("blame: FAIL (%d file(s))" % len(bad))
+        return pc.EXIT_FAIL
+    if unverifiable:
+        for path in sorted(unverifiable):
+            print("UNVERIFIED %s: %d line(s) blamed on the shallow boundary" % (path, unverifiable[path]))
+        print("blame: ERROR: shallow clone; run 'git fetch --unshallow' and re-run")
+        return pc.EXIT_ERROR
+    print("blame: PASS")
+    return pc.EXIT_PASS
+
+
+if __name__ == "__main__":
+    sys.exit(main())

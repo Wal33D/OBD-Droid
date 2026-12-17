@@ -1,0 +1,519 @@
+"""Tests of the provenance gates on synthetic repositories.
+
+Every repository here is built in a temporary folder from invented text. No test opens
+AndrOBD, the network, or any path in docs/rewrite/derived-paths.txt.
+
+Run: python3 -m unittest discover -s tools/provenance/tests -v
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+
+import blame_check  # noqa: E402
+import overlap_check  # noqa: E402
+import path_check  # noqa: E402
+import provenance_common as pc  # noqa: E402
+
+GIT_ENV = {
+    "GIT_AUTHOR_NAME": "Fixture",
+    "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
+    "GIT_COMMITTER_NAME": "Fixture",
+    "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
+    "GIT_CONFIG_NOSYSTEM": "1",
+}
+
+# Invented "derived" text. Each line is long enough to survive normalisation.
+DERIVED_SRC = textwrap.dedent(
+    """\
+    package com.fr3ts0n.legacy;
+
+    import java.util.List;
+
+    /** A planted derived class (synthetic). */
+    public class Derived {
+        private int quuxRegisterOffset = 0x7f;
+        public int frobnicateWidget(int widgetCount, int spindleRatio) {
+            int scaledWidgets = widgetCount * spindleRatio + quuxRegisterOffset;
+            scaledWidgets ^= (scaledWidgets >>> 3) & 0x55aa;
+            return clampToFlange(scaledWidgets, 0, 0x3fff);
+        }
+        private static int clampToFlange(int v, int lo, int hi) {
+            return v < lo ? lo : (v > hi ? hi : v);
+        }
+    }
+    """
+)
+
+# Invented "upstream" text: stands in for the AndrOBD mirror.
+UPSTREAM_SRC = textwrap.dedent(
+    """\
+    package com.fr3ts0n.upstream;
+
+    public class Upstream {
+        public String describeGizmo(String gizmoLabel, long tickCount) {
+            String banner = "gizmo:" + gizmoLabel + "@" + tickCount;
+            banner = banner.replace("::", ":").toLowerCase(java.util.Locale.ROOT);
+            return banner.length() > 40 ? banner.substring(0, 40) : banner;
+        }
+    }
+    """
+)
+
+CLEAN_SRC = textwrap.dedent(
+    """\
+    package com.obddroid.link;
+
+    /** Written fresh. */
+    public final class Clean {
+        private final int[] ringBuffer = new int[64];
+        private int writeCursor;
+
+        public void pushSample(int sample) {
+            ringBuffer[writeCursor] = sample;
+            writeCursor = (writeCursor + 1) % ringBuffer.length;
+        }
+
+        @Override
+        public String toString() {
+            return "Clean{cursor=" + writeCursor + "}";
+        }
+    }
+    """
+)
+
+NEW_PACKAGES = "app/src/java/com/obddroid/link/\napp/src/test/java/com/obddroid/link/\n"
+DERIVED_LIST = "# synthetic derived list\napp/src/java/legacy/Derived.java\napp/src/java/oldui/\n"
+
+
+def run_git(repo, *args):
+    env = dict(os.environ, **GIT_ENV)
+    proc = subprocess.run(
+        ["git", "-C", repo, "-c", "commit.gpgsign=false", *args],
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=True,
+    )
+    return proc.stdout.decode().strip()
+
+
+def write(repo, path, text):
+    full = os.path.join(repo, path)
+    os.makedirs(os.path.dirname(full), exist_ok=True)
+    with open(full, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
+def move(repo, src, dst):
+    os.makedirs(os.path.dirname(os.path.join(repo, dst)), exist_ok=True)
+    run_git(repo, "mv", src, dst)
+
+
+def commit(repo, message):
+    run_git(repo, "add", "-A")
+    run_git(repo, "commit", "-q", "-m", message)
+    return run_git(repo, "rev-parse", "HEAD")
+
+
+def call(main, *argv):
+    """Run a gate's main(); return (exit code, stdout + stderr)."""
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+        code = main(list(argv))
+    return code, buf.getvalue()
+
+
+class GateTestCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="provenance-test-")
+        self.repo = os.path.join(self.tmp, "repo")
+        os.makedirs(self.repo)
+        run_git(self.repo, "init", "-q", "-b", "main")
+        write(self.repo, pc.DERIVED_PATHS_FILE, DERIVED_LIST)
+        write(self.repo, pc.NEW_PACKAGES_FILE, NEW_PACKAGES)
+        write(self.repo, "app/src/java/legacy/Derived.java", DERIVED_SRC)
+        write(self.repo, "app/src/java/oldui/Screen.java", "public class Screen { int screenWidthPixels = 1080; }\n")
+        write(self.repo, "app/src/java/own/CallSite.java", "class CallSite { void wireTheEngineHere() {} }\n")
+        write(self.repo, "app/build.gradle", "android {\n    namespace 'com.example'\n}\n")
+        write(self.repo, "docs/readme.md", "fixture\n")
+        self.base = commit(self.repo, "base")
+        run_git(self.repo, "checkout", "-q", "-b", "feature")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+
+# --------------------------------------------------------------------- overlap
+
+
+class NormaliseTest(unittest.TestCase):
+    def test_drops_comments_imports_short_and_brace_lines(self):
+        src = textwrap.dedent(
+            """\
+            package com.example;
+            import java.util.Map;
+            // a line comment that is long enough to count
+            /* a block comment
+               spanning lines that are long */
+            int x = 1;
+            }
+            String url = "http://example.invalid/path"; // trailing
+            """
+        )
+        self.assertEqual(
+            pc.normalise_text(src, "A.java"),
+            ['String url = "http://example.invalid/path";'],
+        )
+
+    def test_renames_fr3ts0n_and_collapses_whitespace(self):
+        self.assertEqual(
+            pc.normalise_line("  com.FR3TS0N.pids.Thing   thing  =  null;"),
+            "com.obddroid.pids.Thing thing = null;",
+        )
+
+    def test_hash_comments_in_tables(self):
+        self.assertEqual(
+            pc.normalise_text("# header comment of the table\n0C\tEngine speed rpm\n", "t.tsv"),
+            ["0C\tEngine speed rpm".replace("\t", " ")],
+        )
+
+
+class OverlapGateTest(GateTestCase):
+    def overlap(self, *extra):
+        return call(overlap_check.main, "--repo", self.repo, "--base", "main", "--no-upstream", *extra)
+
+    def test_clean_code_passes(self):
+        write(self.repo, "app/src/java/com/obddroid/link/Clean.java", CLEAN_SRC)
+        commit(self.repo, "clean")
+        code, out = self.overlap()
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("overlap: PASS", out)
+
+    def test_planted_match_from_derived_file_fails(self):
+        planted = CLEAN_SRC.replace(
+            "    public void pushSample(int sample) {",
+            "    private int quuxRegisterOffset = 0x7f;\n"
+            "    int frobnicate(int widgetCount, int spindleRatio) {\n"
+            "        int scaledWidgets   =   widgetCount * spindleRatio + quuxRegisterOffset;\n"
+            "        scaledWidgets ^= (scaledWidgets >>> 3) & 0x55aa;\n"
+            "        return scaledWidgets;\n    }\n"
+            "    public void pushSample(int sample) {",
+        )
+        write(self.repo, "app/src/java/com/obddroid/link/Planted.java", planted)
+        commit(self.repo, "planted")
+        code, out = self.overlap()
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("FAIL app/src/java/com/obddroid/link/Planted.java: 3 matching line(s)", out)
+        # Counts only by default: the matching text is not printed.
+        self.assertNotIn("quuxRegisterOffset", out)
+        code, out = self.overlap("--show")
+        self.assertIn("scaledWidgets ^= (scaledWidgets >>> 3) & 0x55aa;", out)
+        self.assertIn("derived@merge-base app/src/java/legacy/Derived.java", out)
+
+    def test_two_matching_lines_pass(self):
+        planted = CLEAN_SRC.replace(
+            "    private int writeCursor;",
+            "    private int writeCursor;\n    private int quuxRegisterOffset = 0x7f;\n"
+            "    int f(int a) { int scaledWidgets = a; scaledWidgets ^= (scaledWidgets >>> 3) & 0x55aa;\n"
+            "        scaledWidgets ^= (scaledWidgets >>> 3) & 0x55aa;\n return a; }",
+        )
+        write(self.repo, "app/src/java/com/obddroid/link/Two.java", planted)
+        commit(self.repo, "two")
+        code, out = self.overlap()
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("ok   app/src/java/com/obddroid/link/Two.java: 2 matching line(s)", out)
+
+    def test_matches_in_comments_do_not_count(self):
+        body = "".join("// " + l + "\n" for l in DERIVED_SRC.splitlines())
+        write(self.repo, "app/src/java/com/obddroid/link/Commented.java", CLEAN_SRC + body)
+        commit(self.repo, "comments")
+        code, out = self.overlap()
+        self.assertEqual(code, pc.EXIT_PASS, out)
+
+    def test_allowlisted_lines_do_not_count(self):
+        allow = os.path.join(self.tmp, "allow.txt")
+        with open(allow, "w") as fh:
+            fh.write("private int quuxRegisterOffset = 0x7f;\n")
+            fh.write("return v < lo ? lo : (v > hi ? hi : v);\n")
+        write(
+            self.repo,
+            "app/src/java/com/obddroid/link/Allowed.java",
+            CLEAN_SRC
+            + "class X {\n    private int quuxRegisterOffset = 0x7f;\n    int scaledWidgets;\n"
+            "    void f() {\n        scaledWidgets ^= (scaledWidgets >>> 3) & 0x55aa;\n    }\n"
+            "    private static int clampToFlange(int v, int lo, int hi) {\n"
+            "        return v < lo ? lo : (v > hi ? hi : v);\n    }\n}\n",
+        )
+        commit(self.repo, "allowlisted")
+        code, out = self.overlap()
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("4 matching line(s)", out)
+        code, out = self.overlap("--allowlist", allow)
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("2 matching line(s)", out)
+
+    def test_files_outside_new_packages_are_ignored(self):
+        write(self.repo, "app/src/java/own/Copy.java", DERIVED_SRC)
+        commit(self.repo, "copy outside")
+        code, out = self.overlap()
+        self.assertEqual(code, pc.EXIT_PASS, out)
+
+    def test_planted_match_from_upstream_fails(self):
+        upstream = os.path.join(self.tmp, "upstream")
+        os.makedirs(upstream)
+        run_git(upstream, "init", "-q", "-b", "master")
+        write(upstream, "src/Upstream.java", UPSTREAM_SRC)
+        pinned = commit(upstream, "upstream")
+        write(upstream, "README.txt", "later upstream commit\n")
+        commit(upstream, "later")
+
+        lines = UPSTREAM_SRC.splitlines()[3:6]
+        write(
+            self.repo,
+            "app/src/java/com/obddroid/link/FromUpstream.java",
+            "package com.obddroid.link;\nclass FromUpstream {\n"
+            "String describe(String gizmoLabel, long tickCount) {\n"
+            + "\n".join(lines)
+            + "\n}\n}\n",
+        )
+        commit(self.repo, "from upstream")
+        cache = os.path.join(self.tmp, "cache", "mirror.git")
+        code, out = call(
+            overlap_check.main, "--repo", self.repo, "--base", "main",
+            "--cache", cache, "--upstream-url", upstream,
+            "--upstream-ref", pinned[:8], "--upstream-ref", "master",
+        )
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("FAIL app/src/java/com/obddroid/link/FromUpstream.java: 3 matching line(s)", out)
+        self.assertNotIn("gizmoLabel", out)
+        # The mirror lives outside the worktree; nothing upstream lands in the repo.
+        self.assertTrue(os.path.isdir(cache))
+        self.assertEqual(run_git(self.repo, "status", "--porcelain"), "")
+        # Second run works offline from the cache.
+        code, out = call(
+            overlap_check.main, "--repo", self.repo, "--base", "main", "--offline",
+            "--cache", cache, "--upstream-url", "/nonexistent", "--upstream-ref", "master",
+        )
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+
+    def test_cache_inside_worktree_is_refused(self):
+        write(self.repo, "app/src/java/com/obddroid/link/Clean.java", CLEAN_SRC)
+        commit(self.repo, "clean")
+        code, out = call(
+            overlap_check.main, "--repo", self.repo, "--base", "main",
+            "--cache", os.path.join(self.repo, ".cache", "up.git"), "--upstream-url", "/nonexistent",
+        )
+        self.assertEqual(code, pc.EXIT_ERROR, out)
+        self.assertIn("inside the worktree", out)
+        self.assertFalse(os.path.exists(os.path.join(self.repo, ".cache")))
+
+    def test_offline_without_cache_is_an_error(self):
+        code, out = call(
+            overlap_check.main, "--repo", self.repo, "--base", "main", "--offline",
+            "--cache", os.path.join(self.tmp, "none.git"),
+        )
+        self.assertEqual(code, pc.EXIT_ERROR, out)
+
+
+# ----------------------------------------------------------------------- blame
+
+
+class BlameGateTest(GateTestCase):
+    def blame(self, *extra):
+        return call(blame_check.main, "--repo", self.repo, *extra)
+
+    def test_clean_code_passes(self):
+        write(self.repo, "app/src/java/com/obddroid/link/Clean.java", CLEAN_SRC)
+        commit(self.repo, "clean")
+        code, out = self.blame()
+        self.assertEqual(code, pc.EXIT_PASS, out)
+
+    def test_lines_copied_from_derived_path_fail(self):
+        body = "\n".join(DERIVED_SRC.splitlines()[5:15])
+        write(
+            self.repo,
+            "app/src/java/com/obddroid/link/Copied.java",
+            "package com.obddroid.link;\n\npublic class Copied {\n" + body + "\n}\n",
+        )
+        commit(self.repo, "copied")
+        code, out = self.blame()
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("FAIL app/src/java/com/obddroid/link/Copied.java", out)
+        self.assertNotIn("scaledWidgets", out)
+        code, out = self.blame("--show")
+        self.assertIn("derived path app/src/java/legacy/Derived.java", out)
+
+    def test_file_moved_out_of_derived_directory_fails(self):
+        move(self.repo, "app/src/java/oldui/Screen.java", "app/src/java/com/obddroid/link/Screen.java")
+        commit(self.repo, "move")
+        code, out = self.blame()
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+
+    def test_earlier_name_of_derived_file_counts(self):
+        # A file written under a name the list never held, renamed to a listed path,
+        # copied from, then deleted together with its list entry. Only its earlier name
+        # (found with git log --follow) ties the copied lines to it.
+        write(self.repo, "app/src/java/pre/Gadget.java", UPSTREAM_SRC)
+        commit(self.repo, "add gadget")
+        move(self.repo, "app/src/java/pre/Gadget.java", "app/src/java/legacy3/Gadget.java")
+        write(self.repo, pc.DERIVED_PATHS_FILE, DERIVED_LIST + "app/src/java/legacy3/Gadget.java\n")
+        commit(self.repo, "rename gadget, list it")
+        body = "\n".join(UPSTREAM_SRC.splitlines()[2:8])
+        write(self.repo, "app/src/java/com/obddroid/link/Copied.java", "class Copied {\n" + body + "\n}\n")
+        commit(self.repo, "copy")
+        run_git(self.repo, "rm", "-q", "app/src/java/legacy3/Gadget.java")
+        write(self.repo, pc.DERIVED_PATHS_FILE, DERIVED_LIST)
+        commit(self.repo, "delete gadget")
+        entries, former = blame_check.derived_history(self.repo, "HEAD")
+        self.assertIn("app/src/java/legacy3/Gadget.java", entries)
+        self.assertIn("app/src/java/pre/Gadget.java", former)
+        code, out = self.blame("--show")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("derived path app/src/java/pre/Gadget.java", out)
+
+    def test_lines_from_forbidden_commit_fail(self):
+        write(self.repo, "app/src/java/com/obddroid/link/Clean.java", CLEAN_SRC)
+        bad = commit(self.repo, "pretend fork commit")
+        write(self.repo, "app/src/java/com/obddroid/link/Other.java", "class Other { int widgetsPerRow = 3; }\n")
+        commit(self.repo, "later")
+        code, out = self.blame("--forbidden-commit", bad[:7])
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("FAIL app/src/java/com/obddroid/link/Clean.java", out)
+        self.assertNotIn("Other.java", out)
+
+    def test_shallow_clone_is_inconclusive(self):
+        write(self.repo, "app/src/java/com/obddroid/link/Clean.java", CLEAN_SRC)
+        commit(self.repo, "clean")
+        shallow = os.path.join(self.tmp, "shallow")
+        subprocess.run(
+            ["git", "clone", "-q", "--depth", "1", "--branch", "feature", "file://" + self.repo, shallow],
+            check=True,
+        )
+        code, out = call(blame_check.main, "--repo", shallow)
+        self.assertEqual(code, pc.EXIT_ERROR, out)
+        self.assertIn("unshallow", out)
+
+
+# ------------------------------------------------------------------------ path
+
+
+class PathGateTest(GateTestCase):
+    def path(self, role, *extra):
+        return call(path_check.main, "--repo", self.repo, "--base", "main", "--role", role, *extra)
+
+    def test_role_from_title(self):
+        self.assertEqual(path_check.role_from_title("Rewrite (clean): gates"), "clean")
+        self.assertEqual(path_check.role_from_title("Rewrite (integrator): cutover"), "integrator")
+        self.assertIsNone(path_check.role_from_title("something else"))
+        code, out = call(path_check.main, "--repo", self.repo, "--base", "main")
+        self.assertEqual(code, pc.EXIT_ERROR, out)
+
+    def test_clean_bead_in_new_packages_and_docs_passes(self):
+        write(self.repo, "app/src/java/com/obddroid/link/Clean.java", CLEAN_SRC)
+        write(self.repo, "app/src/test/java/com/obddroid/link/CleanTest.java", "class CleanTest {}\n")
+        write(self.repo, "docs/notes.md", "notes\n")
+        commit(self.repo, "clean")
+        code, out = call(
+            path_check.main, "--repo", self.repo, "--base", "main", "--title", "X (clean): y"
+        )
+        self.assertEqual(code, pc.EXIT_PASS, out)
+
+    def test_clean_bead_outside_new_packages_fails(self):
+        write(self.repo, "app/src/java/own/CallSite.java", "class CallSite { void changed() {} }\n")
+        commit(self.repo, "edit call site")
+        code, out = self.path("clean")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("app/src/java/own/CallSite.java", out)
+
+    def test_clean_bead_touching_derived_fails(self):
+        write(self.repo, pc.DERIVED_PATHS_FILE, DERIVED_LIST + "extra\n")
+        commit(self.repo, "edit list")
+        code, out = self.path("clean")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("only integrators edit derived-paths.txt", out)
+
+    def test_clean_bead_build_lines(self):
+        write(
+            self.repo,
+            "app/build.gradle",
+            "android {\n    namespace 'com.example'\n    sourceSets {\n"
+            "        test.java.srcDirs += ['src/test/java/com/obddroid/link']\n    }\n}\n",
+        )
+        commit(self.repo, "source set")
+        code, out = self.path("clean")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        write(
+            self.repo,
+            "app/build.gradle",
+            "android {\n    namespace 'com.example'\n}\n"
+            "dependencies {\n    implementation 'org.example:library:1.0'\n}\n",
+        )
+        commit(self.repo, "dependency")
+        code, out = self.path("clean")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("org.example:library", out)
+
+    def test_gate_tooling_change_needs_review(self):
+        write(self.repo, "tools/provenance/new-packages.txt", NEW_PACKAGES + "app/src/java/com/obddroid/ui2/\n")
+        write(self.repo, "app/src/java/com/obddroid/ui2/Screen.java", "class Screen {}\n")
+        commit(self.repo, "new package")
+        code, out = self.path("clean")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("REVIEW", out)
+
+    def test_copy_from_derived_fails_for_any_role(self):
+        shutil.copy(
+            os.path.join(self.repo, "app/src/java/legacy/Derived.java"),
+            os.path.join(self.repo, "app/src/java/own/Derived.java"),
+        )
+        commit(self.repo, "copy")
+        code, out = self.path("integrator")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("copied from derived path", out)
+
+    def test_integrator_rules(self):
+        write(self.repo, "app/src/java/own/CallSite.java", "class CallSite { void useLink() {} }\n")
+        write(self.repo, "app/src/java/com/obddroid/legacybridge/Bridge.java", "class Bridge {}\n")
+        run_git(self.repo, "rm", "-q", "app/src/java/oldui/Screen.java")
+        write(self.repo, pc.DERIVED_PATHS_FILE, DERIVED_LIST.replace("app/src/java/oldui/\n", ""))
+        write(self.repo, "docs/rewrite/legacy-baseline.md", "results\n")
+        commit(self.repo, "wire")
+        code, out = self.path("integrator")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+
+        write(self.repo, "app/src/java/own/NewLogic.java", "class NewLogic {}\n")
+        commit(self.repo, "logic")
+        code, out = self.path("integrator")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("new code files go only under a legacybridge package", out)
+
+    def test_integrator_editing_new_package_fails(self):
+        write(self.repo, "app/src/java/com/obddroid/link/Clean.java", CLEAN_SRC)
+        commit(self.repo, "edit link")
+        code, out = self.path("integrator")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("integrators never edit the new packages", out)
+
+    def test_spec_bead_docs_only(self):
+        write(self.repo, "docs/ui-spec.md", "spec\n")
+        commit(self.repo, "spec")
+        self.assertEqual(self.path("spec")[0], pc.EXIT_PASS)
+        write(self.repo, "app/src/java/own/CallSite.java", "class CallSite { }\n")
+        commit(self.repo, "code")
+        self.assertEqual(self.path("spec")[0], pc.EXIT_FAIL)
+
+
+if __name__ == "__main__":
+    unittest.main()

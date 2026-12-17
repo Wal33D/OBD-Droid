@@ -31,6 +31,7 @@ import com.obddroid.link.decode.PidTable;
 import com.obddroid.link.decode.SupportedPids;
 import com.obddroid.link.decode.VehicleInfo;
 import com.obddroid.link.demo.DemoAdapter;
+import com.obddroid.link.poll.PollPlan;
 import com.obddroid.link.value.ValueStore;
 
 import java.io.IOException;
@@ -57,6 +58,9 @@ public final class NewEngineLink extends AbstractObdLink {
 
     /** Time allowed for a raw adapter command. */
     private static final long RAW_TIMEOUT_MILLIS = 2_000L;
+
+    /** The service the live data screens poll. */
+    private static final int SERVICE_01 = 0x01;
 
     /** User-facing texts, so the link needs no resources (and runs in unit tests). */
     public interface Messages {
@@ -280,6 +284,29 @@ public final class NewEngineLink extends AbstractObdLink {
     }
 
     // ---- requests ----------------------------------------------------------------------------
+
+    @Override
+    public void startLiveData() {
+        link.discoverSupported(SERVICE_01).whenDone(result -> {
+            if (result == null || !result.isOk() || result.value() == null) {
+                log.info("new engine: no supported Service 01 PIDs to poll: "
+                        + (result == null ? "no result" : result.error()));
+                return;
+            }
+            PollPlan.Builder plan = PollPlan.builder();
+            int count = 0;
+            for (int pid : result.value().all()) {
+                // Skip the "supported PIDs" bitmaps (00, 20, 40, ...): discovery has them already
+                if (pid % 0x20 != 0) {
+                    plan.add(pid);
+                    count++;
+                }
+            }
+            if (count > 0) {
+                link.poll(plan.build());
+            }
+        });
+    }
 
     @Override
     public void stopActivity() {

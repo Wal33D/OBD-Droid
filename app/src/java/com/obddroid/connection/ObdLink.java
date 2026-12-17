@@ -125,6 +125,12 @@ public interface ObdLink {
 
     // ---- requests ----------------------------------------------------------------------------
 
+    /**
+     * Starts polling the vehicle's supported Service 01 PIDs for the live data screens; the
+     * values go to {@link #values()} until {@link #stopActivity()}.
+     */
+    void startLiveData();
+
     /** Stops whatever the engine is polling or reading. The connection stays open. */
     void stopActivity();
 

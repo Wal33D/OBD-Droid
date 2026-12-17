@@ -31,19 +31,18 @@ import java.util.Date;
 import java.util.Locale;
 
 import com.obddroid.R;
-import com.obddroid.obd.ObdProt;
-import com.obddroid.ecu.EcuDataPv;
-import com.obddroid.common.ProcessVariables.ProcessVar;
-import com.obddroid.common.ProcessVariables.PvChangeEvent;
-import com.obddroid.common.ProcessVariables.PvChangeListener;
-import com.obddroid.common.ProcessVariables.TypedPvList;
+import com.obddroid.connection.LinkService;
+import com.obddroid.connection.LiveValues;
+import com.obddroid.legacybridge.LegacyValueScreens;
+import com.obddroid.link.decode.DecodedValue;
+import com.obddroid.link.value.ValueDefinition;
+import com.obddroid.link.value.ValueKey;
+import com.obddroid.link.value.ValueStore;
 import com.obddroid.telemetry.GpsTelemetryManager;
 import com.obddroid.telemetry.SensorTelemetryManager;
-import com.obddroid.services.CommService;
-import com.obddroid.ui.adapters.ObdItemAdapter;
 import com.obddroid.ui.adapters.ObdRecyclerAdapter;
+import com.obddroid.ui.model.ValueKeys;
 import com.obddroid.ui.components.VehicleInfoFooter;
-import com.obddroid.ui.activities.DashBoardActivity;
 import com.obddroid.utils.ReportFileWriter;
 import com.obddroid.utils.SnackbarHelper;
 import com.obddroid.utils.PermissionManager;
@@ -55,7 +54,10 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.IntentFilter;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Logger;
 
 /**
@@ -66,8 +68,7 @@ import java.util.logging.Logger;
  * - GPS telemetry data (location, altitude, speed)
  * - Motion sensor data (acceleration, gyroscope)
  */
-public class LiveDataActivity extends AppCompatActivity
-        implements PvChangeListener {
+public class LiveDataActivity extends AppCompatActivity {
 
     private static final Logger log = Logger.getLogger(LiveDataActivity.class.getName());
 
@@ -85,15 +86,42 @@ public class LiveDataActivity extends AppCompatActivity
     // Custom PID integration
     private CustomPidIntegration customPidIntegration;
 
+    // The app's value store and the keys the list shows
+    private final ValueStore store = LinkService.get().values();
+    private final Set<ValueKey> listedKeys = new HashSet<>();
+    private ValueStore.Subscription valueSubscription;
+    /** A list rebuild is posted and has not run yet. */
+    private final AtomicBoolean refreshPending = new AtomicBoolean();
+
+    /**
+     * Rebuilds the list when a value arrives under a key it does not show yet (vehicle discovery,
+     * a sensor switched on) or values are cleared. Called on the link's thread.
+     */
+    private final ValueStore.Observer valueObserver = new ValueStore.Observer() {
+        @Override
+        public void onValue(ValueKey key, DecodedValue value, long atMillis) {
+            boolean listed;
+            synchronized (listedKeys) {
+                listed = listedKeys.contains(key);
+            }
+            if (!listed && value.supportedPids() == null) {
+                postRefresh();
+            }
+        }
+
+        @Override
+        public void onCleared(int service) {
+            postRefresh();
+        }
+    };
+
     // Broadcast receiver for custom PID changes
     private final BroadcastReceiver customPidChangeReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
             log.info("Received custom PID change broadcast - refreshing custom PIDs");
             loadCustomPids();
-            if (recyclerAdapter != null) {
-                recyclerAdapter.updateData(ObdProt.PidPvs);
-            }
+            refreshList();
         }
     };
 
@@ -104,7 +132,7 @@ public class LiveDataActivity extends AppCompatActivity
     private final Runnable updateRunnable = new Runnable() {
         @Override
         public void run() {
-            if (recyclerAdapter != null && !ObdProt.PidPvs.isEmpty()) {
+            if (recyclerAdapter != null && recyclerAdapter.getItemCount() > 0) {
                 // Just refresh the displayed values, don't rebuild the entire list
                 recyclerAdapter.notifyDataSetChanged();
             }
@@ -140,7 +168,7 @@ public class LiveDataActivity extends AppCompatActivity
         recyclerView.setLayoutManager(layoutManager);
 
         // Create adapter with grid tile layout
-        recyclerAdapter = new ObdRecyclerAdapter(this, ObdProt.PidPvs, this::onSelectionChanged);
+        recyclerAdapter = new ObdRecyclerAdapter(this, shownValues(), this::onSelectionChanged);
         recyclerView.setAdapter(recyclerAdapter);
 
         // Setup footer
@@ -177,8 +205,10 @@ public class LiveDataActivity extends AppCompatActivity
     protected void onResume() {
         super.onResume();
 
-        // Register PV change listeners for OBD data
-        ObdProt.PidPvs.addPvChangeListener(this, PvChangeEvent.PV_ADDED | PvChangeEvent.PV_MODIFIED);
+        // Observe the live values
+        if (valueSubscription == null) {
+            valueSubscription = store.observe(LiveValues.SERVICE_01, ValueStore.ANY, valueObserver);
+        }
 
         // Register broadcast receiver for custom PID changes
         LocalBroadcastManager.getInstance(this).registerReceiver(
@@ -189,17 +219,15 @@ public class LiveDataActivity extends AppCompatActivity
         // Load custom PIDs into live data
         loadCustomPids();
 
-        // Set OBD service to live data mode
-        CommService.elm.setService(ObdProt.OBD_SVC_DATA);
-        log.info("Set OBD service to OBD_SVC_DATA (Live Data mode)");
+        // Start polling the vehicle's live data
+        LinkService.get().link().startLiveData();
+        log.info("Live data polling requested");
 
         // Show streaming notification
         SnackbarHelper.showInfo(this, "Streaming live data, hang tight!");
 
-        // Refresh adapter with current PIDs (in case new ones were added while paused)
-        if (recyclerAdapter != null && !ObdProt.PidPvs.isEmpty()) {
-            recyclerAdapter.updateData(ObdProt.PidPvs);
-        }
+        // Refresh adapter with current values (in case new ones were added while paused)
+        refreshList();
 
         // Start updating the adapter
         updateHandler.post(updateRunnable);
@@ -212,8 +240,8 @@ public class LiveDataActivity extends AppCompatActivity
     protected void onPause() {
         super.onPause();
 
-        // Unregister PV change listeners
-        ObdProt.PidPvs.removePvChangeListener(this);
+        // Stop observing the live values
+        cancelValueSubscription();
 
         // Unregister broadcast receiver
         LocalBroadcastManager.getInstance(this).unregisterReceiver(customPidChangeReceiver);
@@ -224,8 +252,8 @@ public class LiveDataActivity extends AppCompatActivity
         // Only stop OBD polling if we're finishing (user leaving Live Data context)
         // Don't stop if just pausing for child activities (Charts, Dashboard, HUD)
         if (isFinishing()) {
-            CommService.elm.setService(ObdProt.OBD_SVC_NONE);
-            log.info("Set OBD service to NONE (stopped polling - activity finishing)");
+            LinkService.get().link().stopActivity();
+            log.info("Stopped live data polling (activity finishing)");
         } else {
             log.info("Activity pausing but not finishing (child activity launched) - keeping OBD service active");
         }
@@ -235,26 +263,44 @@ public class LiveDataActivity extends AppCompatActivity
     protected void onDestroy() {
         super.onDestroy();
 
-        // Backup cleanup of PV listener in case onPause() didn't run
-        // Defense-in-depth pattern matching FuelEconomyActivity and EmissionsActivity
-        if (ObdProt.PidPvs != null) {
-            ObdProt.PidPvs.removePvChangeListener(this);
-        }
+        // Backup cleanup in case onPause() didn't run
+        cancelValueSubscription();
 
         log.info("=== LiveDataActivity destroyed ===");
     }
 
-    @Override
-    public void pvChanged(PvChangeEvent event) {
-        // When NEW PIDs are added (vehicle discovery), rebuild the adapter
-        if ((event.getType() & PvChangeEvent.PV_ADDED) != 0) {
-            runOnUiThread(() -> {
-                if (recyclerAdapter != null) {
-                    recyclerAdapter.updateData(ObdProt.PidPvs);
-                }
-            });
+    private void cancelValueSubscription() {
+        if (valueSubscription != null) {
+            valueSubscription.cancel();
+            valueSubscription = null;
         }
-        // For value modifications, the updateRunnable will handle the refresh
+    }
+
+    /** The values the list shows now. */
+    private List<DecodedValue> shownValues() {
+        List<DecodedValue> values = LiveValues.shown(store);
+        synchronized (listedKeys) {
+            listedKeys.clear();
+            for (DecodedValue v : values) {
+                listedKeys.add(ValueKey.of(v));
+            }
+        }
+        return values;
+    }
+
+    /** Posts one list rebuild to the main thread, however many new values arrive before it runs. */
+    private void postRefresh() {
+        if (refreshPending.compareAndSet(false, true)) {
+            runOnUiThread(this::refreshList);
+        }
+    }
+
+    /** Rebuilds the list from the value store. */
+    private void refreshList() {
+        refreshPending.set(false);
+        if (recyclerAdapter != null) {
+            recyclerAdapter.updateData(shownValues());
+        }
     }
 
     @Override
@@ -336,9 +382,7 @@ public class LiveDataActivity extends AppCompatActivity
                     prefs.edit().putBoolean("gps_telemetry_enabled", true).apply();
 
                     // Refresh adapter and menu
-                    if (recyclerAdapter != null && !ObdProt.PidPvs.isEmpty()) {
-                        recyclerAdapter.updateData(ObdProt.PidPvs);
-                    }
+                    refreshList();
                     invalidateOptionsMenu();
                 }
             } else {
@@ -376,10 +420,8 @@ public class LiveDataActivity extends AppCompatActivity
             prefs.edit().putBoolean("gps_telemetry_enabled", true).apply();
         }
 
-        // Refresh adapter to show/hide fields (even if PidPvs becomes empty)
-        if (recyclerAdapter != null) {
-            recyclerAdapter.updateData(ObdProt.PidPvs);
-        }
+        // Refresh adapter to show/hide fields
+        refreshList();
 
         // Update menu
         invalidateOptionsMenu();
@@ -404,10 +446,8 @@ public class LiveDataActivity extends AppCompatActivity
             prefs.edit().putBoolean("sensor_telemetry_enabled", true).apply();
         }
 
-        // Refresh adapter to show/hide fields (even if PidPvs becomes empty)
-        if (recyclerAdapter != null) {
-            recyclerAdapter.updateData(ObdProt.PidPvs);
-        }
+        // Refresh adapter to show/hide fields
+        refreshList();
 
         // Update menu
         invalidateOptionsMenu();
@@ -435,9 +475,7 @@ public class LiveDataActivity extends AppCompatActivity
         }
 
         // Refresh adapter after auto-start
-        if (recyclerAdapter != null) {
-            recyclerAdapter.updateData(ObdProt.PidPvs);
-        }
+        refreshList();
     }
 
     // ========== Selection Handler (for RecyclerView) ==========
@@ -511,24 +549,12 @@ public class LiveDataActivity extends AppCompatActivity
             return;
         }
 
-        // Create a compatibility adapter for ChartActivity
-        // ChartActivity expects an ObdItemAdapter, so we create one with selected items
-        List<com.obddroid.ecu.EcuDataPv> selectedItems = recyclerAdapter.getSelectedItems();
-
-        ObdItemAdapter chartAdapter = new ObdItemAdapter(this, R.layout.obd_item, ObdProt.PidPvs);
-        chartAdapter.clear();
-        chartAdapter.addAll(selectedItems);
-
-        ChartActivity.setAdapter(chartAdapter);
-        Intent intent = new Intent(this, ChartActivity.class);
-
-        // Map to sequential positions since we're using a filtered adapter
-        int[] chartPositions = new int[selectedItems.size()];
-        for (int i = 0; i < selectedItems.size(); i++) {
-            chartPositions[i] = i;
+        // The chart still takes the old engine's values
+        List<ValueKey> selectedItems = recyclerAdapter.getSelectedItems();
+        int shown = LegacyValueScreens.openChart(this, selectedItems);
+        if (shown == 0) {
+            SnackbarHelper.showWarning(this, "The chart cannot show the selected values yet");
         }
-        intent.putExtra(ChartActivity.POSITIONS, chartPositions);
-        startActivity(intent);
     }
 
     private void launchDashboardView() {
@@ -538,27 +564,14 @@ public class LiveDataActivity extends AppCompatActivity
             return;
         }
 
-        // Create a compatibility adapter for DashBoardActivity
-        // DashBoardActivity expects an ObdItemAdapter, so we create one with selected items only
-        List<com.obddroid.ecu.EcuDataPv> selectedItems = recyclerAdapter.getSelectedItems();
-
-        ObdItemAdapter dashboardAdapter = new ObdItemAdapter(this, R.layout.obd_item, ObdProt.PidPvs);
-        dashboardAdapter.clear();
-        dashboardAdapter.addAll(selectedItems);
-
-        DashBoardActivity.setAdapter(dashboardAdapter);
-        Intent intent = new Intent(this, DashBoardActivity.class);
-
-        // Map to sequential positions since we're using a filtered adapter
-        int[] dashboardPositions = new int[selectedItems.size()];
-        for (int i = 0; i < selectedItems.size(); i++) {
-            dashboardPositions[i] = i;
+        // The dashboard still takes the old engine's values
+        List<ValueKey> selectedItems = recyclerAdapter.getSelectedItems();
+        int shown = LegacyValueScreens.openDashboard(this, selectedItems);
+        if (shown == 0) {
+            SnackbarHelper.showWarning(this, "The dashboard cannot show the selected values yet");
+        } else {
+            log.info("Launching dashboard with " + shown + " items");
         }
-        intent.putExtra(DashBoardActivity.POSITIONS, dashboardPositions);
-        // Note: RES_ID defaults to R.layout.dashboard, which is the correct container layout
-
-        log.info("Launching dashboard with " + selectedItems.size() + " items");
-        startActivity(intent);
     }
 
     private void launchHudView() {
@@ -591,7 +604,7 @@ public class LiveDataActivity extends AppCompatActivity
      * Show dialog to choose export format (CSV or JSON)
      */
     private void showSaveReportDialog() {
-        if (ObdProt.PidPvs.isEmpty()) {
+        if (LiveValues.shown(store).isEmpty()) {
             SnackbarHelper.showWarning(this, "No live data available to save");
             return;
         }
@@ -641,17 +654,11 @@ public class LiveDataActivity extends AppCompatActivity
             writer.append("PID,Description,Value,Units\n");
 
             // Write all PIDs
-            for (java.util.Map.Entry<String, EcuDataPv> entry : ObdProt.PidPvs.entrySetTyped()) {
-                String pid = String.valueOf(entry.getKey());
-                EcuDataPv pv = entry.getValue();
-
-                Object description = pv.get(EcuDataPv.FID_DESCRIPT);
-                Object value = pv.get(EcuDataPv.FID_VALUE);
-                String units = pv.getUnits();
-
-                String desc = description != null ? String.valueOf(description) : "";
-                String val = value != null ? String.valueOf(value) : "";
-                String unit = units != null ? units : "";
+            for (DecodedValue v : LiveValues.shown(store)) {
+                String pid = ValueKeys.format(ValueKey.of(v));
+                String desc = labelOf(v);
+                String val = valueText(v);
+                String unit = v.unit() != null ? v.unit() : "";
 
                 // Escape CSV special characters
                 desc = escapeCsv(desc);
@@ -683,14 +690,13 @@ public class LiveDataActivity extends AppCompatActivity
 
             // Build JSON structure
             java.util.Map<String, java.util.Map<String, Object>> data = new java.util.HashMap<>();
-            for (java.util.Map.Entry<String, EcuDataPv> entry : ObdProt.PidPvs.entrySetTyped()) {
-                String pid = String.valueOf(entry.getKey());
-                EcuDataPv pv = entry.getValue();
+            for (DecodedValue v : LiveValues.shown(store)) {
+                String pid = ValueKeys.format(ValueKey.of(v));
 
                 java.util.Map<String, Object> pidData = new java.util.HashMap<>();
-                pidData.put("description", pv.get(EcuDataPv.FID_DESCRIPT));
-                pidData.put("value", pv.get(EcuDataPv.FID_VALUE));
-                pidData.put("units", pv.getUnits());
+                pidData.put("description", labelOf(v));
+                pidData.put("value", v.hasNumber() ? (Object) v.value() : v.text());
+                pidData.put("units", v.unit());
 
                 data.put(pid, pidData);
             }
@@ -714,6 +720,23 @@ public class LiveDataActivity extends AppCompatActivity
             log.severe("Error exporting JSON: " + e.getMessage());
             SnackbarHelper.showError(this, "Failed to export JSON: " + e.getMessage());
         }
+    }
+
+    /** The label of a value: its definition's, else the name it came with. */
+    private String labelOf(DecodedValue v) {
+        ValueDefinition d = store.definition(v.service(), v.pid(), v.field());
+        if (d != null && d.label() != null) {
+            return d.label();
+        }
+        return v.name() != null ? v.name() : "";
+    }
+
+    /** A value as exported: the metric number, else its text. */
+    private static String valueText(DecodedValue v) {
+        if (v.hasNumber()) {
+            return String.valueOf(v.value());
+        }
+        return v.text() != null ? v.text() : "";
     }
 
     /**

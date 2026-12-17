@@ -9,7 +9,7 @@ import com.obddroid.features.fueleconomy.ui.FuelEconomyActivity;
 import com.obddroid.features.recalls.ui.RecallActivity;
 import com.obddroid.features.trackmode.TrackModeActivity;
 import com.obddroid.features.vehiclehistory.ui.AutoCheckActivity;
-import com.obddroid.obd.ElmProt;
+import com.obddroid.connection.VehicleStatus;
 
 import java.util.Arrays;
 import java.util.Collections;
@@ -116,9 +116,9 @@ final class DashboardCards {
      * Test Control may start once the ECU answered or was selected; the menu's service items do not
      * accept ECU_SELECTED, the card does.
      */
-    static boolean testControlAllowed(ElmProt.STAT ecuState) {
-        return ecuState == ElmProt.STAT.ECU_DETECTED
-                || ecuState == ElmProt.STAT.CONNECTED
-                || ecuState == ElmProt.STAT.ECU_SELECTED;
+    static boolean testControlAllowed(VehicleStatus status) {
+        return status == VehicleStatus.ECUS_DETECTED
+                || status == VehicleStatus.CONNECTED
+                || status == VehicleStatus.ECU_SELECTED;
     }
 }

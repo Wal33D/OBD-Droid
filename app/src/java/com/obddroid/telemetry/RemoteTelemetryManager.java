@@ -14,17 +14,16 @@ import com.hivemq.client.mqtt.datatypes.MqttQos;
 import com.hivemq.client.mqtt.mqtt3.Mqtt3BlockingClient;
 import com.hivemq.client.mqtt.mqtt3.message.connect.Mqtt3ConnectBuilder;
 import com.obddroid.R;
-import com.obddroid.ecu.EcuDataPv;
-import com.obddroid.obd.ObdProt;
-import com.obddroid.common.ProcessVariables.PvChange;
-import com.obddroid.common.ProcessVariables.PvChangeEvent;
-import com.obddroid.common.ProcessVariables.PvChangeListener;
-import com.obddroid.common.ProcessVariables.PvChangeType;
-import com.obddroid.common.ProcessVariables.TypedPvChangeListener;
+import com.obddroid.connection.LinkService;
+import com.obddroid.connection.LiveValues;
+import com.obddroid.link.decode.DecodedValue;
+import com.obddroid.link.value.ValueDefinition;
+import com.obddroid.link.value.ValueKey;
+import com.obddroid.link.value.ValueStore;
+import com.obddroid.ui.model.ValueKeys;
 import com.obddroid.utils.SecurePreferences;
 
 import java.nio.charset.StandardCharsets;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -74,37 +73,19 @@ public class RemoteTelemetryManager {
     private final SecurePreferences securePreferences;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
-    private final ConcurrentMap<EcuDataPv, PvChangeListener> pvListeners = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, String> valueMap = new ConcurrentHashMap<>();
 
-    private final TypedPvChangeListener masterListener = new TypedPvChangeListener() {
+    /** Receives every Service 01 value the app's value store takes while sharing runs. */
+    private final ValueStore.Observer valueObserver = new ValueStore.Observer() {
         @Override
-        public void pvChanged(PvChange change) {
-            if (!active) {
-                return;
-            }
-            PvChangeType type = change.getPrimaryType();
-            if (type == PvChangeType.ADDED || type == PvChangeType.MODIFIED) {
-                Object candidate = change.getValue();
-                if (candidate instanceof EcuDataPv) {
-                    attachToPv((EcuDataPv) candidate);
-                } else {
-                    Object key = change.getKey();
-                    if (key instanceof String) {
-                        EcuDataPv pv = ObdProt.PidPvs.getTyped(key);
-                        if (pv != null) {
-                            attachToPv(pv);
-                        }
-                    }
-                }
-            } else if (type == PvChangeType.REMOVED || type == PvChangeType.CLEARED) {
-                Object candidate = change.getValue();
-                if (candidate instanceof EcuDataPv) {
-                    detachFromPv((EcuDataPv) candidate);
-                }
+        public void onValue(ValueKey key, DecodedValue value, long atMillis) {
+            if (active) {
+                handleValueUpdate(key, value);
             }
         }
     };
+
+    private ValueStore.Subscription subscription;
 
     private ScheduledExecutorService executor;
     private ScheduledFuture<?> publishTask;
@@ -164,8 +145,11 @@ public class RemoteTelemetryManager {
             return thread;
         });
 
-        attachExistingPvs();
-        ObdProt.PidPvs.addPvChangeListener(masterListener, PvChangeEvent.PV_ALLEVENTS);
+        ValueStore store = LinkService.get().values();
+        for (DecodedValue value : store.values(LiveValues.SERVICE_01, ValueStore.ANY)) {
+            handleValueUpdate(ValueKey.of(value), value);
+        }
+        subscription = store.observe(LiveValues.SERVICE_01, ValueStore.ANY, valueObserver);
 
         publishTask = executor.scheduleAtFixedRate(
             this::publishSnapshotSafely,
@@ -193,8 +177,10 @@ public class RemoteTelemetryManager {
             executor = null;
         }
 
-        ObdProt.PidPvs.removePvChangeListener(masterListener);
-        detachAllPvs();
+        if (subscription != null) {
+            subscription.cancel();
+            subscription = null;
+        }
         valueMap.clear();
 
         recordStatus(STATUS_STOPPED, appContext.getString(R.string.remote_telemetry_status_stopped));
@@ -351,60 +337,28 @@ public class RemoteTelemetryManager {
         }
     }
 
-    private void attachExistingPvs() {
-        Collection values = ObdProt.PidPvs.values();
-        if (values == null) {
+    /**
+     * Keeps the value's latest reading under its mnemonic: the value definition's, else the field
+     * name. A non-empty selection names the values to share, by mnemonic or by value key
+     * ({@link ValueKeys}).
+     */
+    private void handleValueUpdate(ValueKey key, DecodedValue value) {
+        if (value.supportedPids() != null || (!value.hasNumber() && value.text() == null)) {
             return;
         }
-        for (Object value : values) {
-            if (value instanceof EcuDataPv) {
-                attachToPv((EcuDataPv) value);
-            }
-        }
-    }
-
-    private void attachToPv(EcuDataPv pv) {
-        if (pv == null || pvListeners.containsKey(pv)) {
-            return;
-        }
-        PvChangeListener listener = event -> {
-            if (!active) {
-                return;
-            }
-            if (EcuDataPv.FIELDS[EcuDataPv.FID_VALUE].equals(event.getKey())) {
-                Object valueObj = event.getValue();
-                if (valueObj != null) {
-                    handleValueUpdate(pv, valueObj);
-                }
-            }
-        };
-        pv.addPvChangeListener(listener, PvChangeEvent.PV_MODIFIED);
-        pvListeners.put(pv, listener);
-    }
-
-    private void detachFromPv(EcuDataPv pv) {
-        PvChangeListener listener = pvListeners.remove(pv);
-        if (listener != null) {
-            pv.removePvChangeListener(listener);
-        }
-    }
-
-    private void detachAllPvs() {
-        pvListeners.forEach((pv, listener) -> pv.removePvChangeListener(listener));
-        pvListeners.clear();
-    }
-
-    private void handleValueUpdate(EcuDataPv pv, Object value) {
-        String mnemonic = (String) pv.get(EcuDataPv.FID_MNEMONIC);
+        ValueDefinition definition =
+                LinkService.get().values().definition(key.service(), key.pid(), key.field());
+        String mnemonic = definition != null ? definition.mnemonic() : null;
         if (mnemonic == null || mnemonic.isEmpty()) {
-            mnemonic = pv.toString();
+            mnemonic = key.field();
         }
 
-        if (!selectedMnemonics.isEmpty() && !selectedMnemonics.contains(mnemonic)) {
+        if (!selectedMnemonics.isEmpty() && !selectedMnemonics.contains(mnemonic)
+                && !selectedMnemonics.contains(ValueKeys.format(ValueKey.of(key.service(), key.pid(), key.field())))) {
             return;
         }
 
-        String formattedValue = String.valueOf(value);
+        String formattedValue = value.hasNumber() ? String.valueOf(value.value()) : value.text();
         valueMap.put(mnemonic, formattedValue);
     }
 

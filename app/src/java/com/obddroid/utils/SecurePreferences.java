@@ -2,115 +2,239 @@ package com.obddroid.utils;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Build;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
 import android.util.Base64;
 
+import androidx.annotation.Nullable;
+import androidx.annotation.RequiresApi;
+import androidx.annotation.VisibleForTesting;
+import androidx.preference.PreferenceManager;
+
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.KeyStore;
 import java.security.MessageDigest;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
-import java.security.GeneralSecurityException;
-import java.security.NoSuchAlgorithmException;
 
 /**
- * Provides secure storage for sensitive data like API keys.
- * Uses AES encryption to protect stored values.
+ * Stores secrets (the user's OpenAI API key, the remote telemetry password).
+ *
+ * <p>Values are encrypted with AES-256-GCM under a key that lives in the Android Keystore and
+ * never leaves it. Stored values carry the prefix {@value #KEYSTORE_PREFIX}.
+ *
+ * <p>Earlier versions encrypted with AES/ECB under a key derived from the package name, which any
+ * copy of the APK can recompute. Those values are migrated to the Keystore format the first time
+ * the class is used, and plaintext copies the settings screen used to leave in the default
+ * preferences are moved in and deleted.
+ *
+ * <p>Android 5.x (API 21-22) has no Keystore-backed AES, so there the legacy format stays in use.
+ * The prefs file is excluded from backup and device transfer (res/xml/backup_rules.xml and
+ * res/xml/data_extraction_rules.xml): a Keystore ciphertext cannot be decrypted on another device.
  */
 public class SecurePreferences
 {
     private static final Logger log = Logger.getLogger(SecurePreferences.class.getName());
-    private static final String PREFS_NAME = "obddroid_secure_prefs";
-    private static final String KEY_OPENAI_API_KEY = "openai_api_key";
-    private static final String KEY_REMOTE_TELEMETRY_PASSWORD = "remote_telemetry_password";
-    private static final String ALGORITHM = "AES";
+
+    /** Prefs file name; the backup rules exclude {@code PREFS_NAME + ".xml"}. */
+    public static final String PREFS_NAME = "obddroid_secure_prefs";
+    static final String KEY_OPENAI_API_KEY = "openai_api_key";
+    static final String KEY_REMOTE_TELEMETRY_PASSWORD = "remote_telemetry_password";
+    static final String[] SECRET_KEYS = {KEY_OPENAI_API_KEY, KEY_REMOTE_TELEMETRY_PASSWORD};
+
+    static final String KEYSTORE_PREFIX = "ks1:";
+    private static final String KEYSTORE_PROVIDER = "AndroidKeyStore";
+    private static final String KEYSTORE_ALIAS = "obddroid_secure_prefs_aes";
+    private static final int GCM_IV_BYTES = 12;
+    private static final int GCM_TAG_BITS = 128;
+
+    /** Serialises Keystore key creation and migration across instances and threads. */
+    private static final Object LOCK = new Object();
+
+    /** Encrypts and decrypts raw bytes; implementations must be thread-safe. */
+    interface ByteCipher
+    {
+        byte[] encrypt(byte[] plain) throws GeneralSecurityException;
+
+        byte[] decrypt(byte[] encrypted) throws GeneralSecurityException;
+    }
+
+    /** Base64 used for stored values; android.util.Base64 is a stub in JVM unit tests. */
+    interface Codec
+    {
+        String encode(byte[] data);
+
+        byte[] decode(String text);
+    }
 
     private final SharedPreferences preferences;
-    private final SecretKey secretKey;
+    @Nullable private final ByteCipher keystoreCipher;
+    private final ByteCipher legacyCipher;
+    private final Codec codec;
 
     public SecurePreferences(Context context)
     {
-        preferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        secretKey = generateKey(context);
+        this(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
+             PreferenceManager.getDefaultSharedPreferences(context),
+             createKeystoreCipher(),
+             new LegacyCipher(context.getPackageName()),
+             ANDROID_CODEC);
     }
 
-    /**
-     * Generates an encryption key based on app-specific data.
-     * Note: This is basic encryption. For production, consider using Android Keystore.
-     */
-    private SecretKey generateKey(Context context)
+    @VisibleForTesting
+    SecurePreferences(SharedPreferences preferences,
+                      @Nullable SharedPreferences defaultPreferences,
+                      @Nullable ByteCipher keystoreCipher,
+                      ByteCipher legacyCipher,
+                      Codec codec)
     {
-        try
+        this.preferences = preferences;
+        this.keystoreCipher = keystoreCipher;
+        this.legacyCipher = legacyCipher;
+        this.codec = codec;
+        synchronized (LOCK)
         {
-            String packageName = context.getPackageName();
-            String seed = packageName + "_obddroid_2024";
-
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] hash = digest.digest(seed.getBytes(StandardCharsets.UTF_8));
-
-            // Use first 16 bytes for AES-128
-            byte[] keyBytes = new byte[16];
-            System.arraycopy(hash, 0, keyBytes, 0, 16);
-
-            return new SecretKeySpec(keyBytes, ALGORITHM);
-        }
-        catch (NoSuchAlgorithmException e)
-        {
-            log.log(Level.SEVERE, "Failed to generate encryption key", e);
-            // Fallback to a default key (not secure, but allows app to function)
-            byte[] fallbackKey = "ObdDroid_Default".getBytes(StandardCharsets.UTF_8);
-            return new SecretKeySpec(fallbackKey, ALGORITHM);
+            migrate(defaultPreferences);
         }
     }
 
     /**
-     * Encrypts a string value.
+     * Re-encrypts legacy values under the Keystore key, and moves plaintext copies out of the
+     * default preferences. Idempotent: a second run finds nothing to do.
      */
+    private void migrate(@Nullable SharedPreferences defaultPreferences)
+    {
+        SharedPreferences.Editor editor = preferences.edit();
+        boolean changed = false;
+        for (String key : SECRET_KEYS)
+        {
+            String stored = preferences.getString(key, "");
+            if (keystoreCipher != null && !stored.isEmpty() && !stored.startsWith(KEYSTORE_PREFIX))
+            {
+                String plain = decryptLegacy(stored);
+                if (!plain.isEmpty())
+                {
+                    String reEncrypted = encrypt(plain);
+                    if (!reEncrypted.isEmpty())
+                    {
+                        editor.putString(key, reEncrypted);
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if (changed)
+        {
+            editor.apply();
+        }
+
+        if (defaultPreferences == null)
+        {
+            return;
+        }
+        SharedPreferences.Editor defaults = defaultPreferences.edit();
+        boolean defaultsChanged = false;
+        for (String key : SECRET_KEYS)
+        {
+            if (!defaultPreferences.contains(key))
+            {
+                continue;
+            }
+            Object value = defaultPreferences.getAll().get(key);
+            String plain = value instanceof String ? ((String) value).trim() : "";
+            if (!plain.isEmpty() && get(key).isEmpty())
+            {
+                put(key, plain);
+            }
+            defaults.remove(key);
+            defaultsChanged = true;
+        }
+        if (defaultsChanged)
+        {
+            defaults.apply();
+        }
+    }
+
     private String encrypt(String value)
     {
         if (value == null || value.isEmpty())
         {
             return "";
         }
-
+        byte[] plain = value.getBytes(StandardCharsets.UTF_8);
         try
         {
-            Cipher cipher = Cipher.getInstance(ALGORITHM);
-            cipher.init(Cipher.ENCRYPT_MODE, secretKey);
-            byte[] encrypted = cipher.doFinal(value.getBytes(StandardCharsets.UTF_8));
-            return Base64.encodeToString(encrypted, Base64.DEFAULT);
+            if (keystoreCipher != null)
+            {
+                return KEYSTORE_PREFIX + codec.encode(keystoreCipher.encrypt(plain));
+            }
+            return codec.encode(legacyCipher.encrypt(plain));
         }
-        catch (GeneralSecurityException e)
+        catch (GeneralSecurityException | RuntimeException e)
         {
             log.log(Level.SEVERE, "Failed to encrypt value", e);
             return "";
         }
     }
 
-    /**
-     * Decrypts a string value.
-     */
-    private String decrypt(String encrypted)
+    private String decrypt(String stored)
     {
-        if (encrypted == null || encrypted.isEmpty())
+        if (stored == null || stored.isEmpty())
         {
             return "";
         }
-
+        if (!stored.startsWith(KEYSTORE_PREFIX))
+        {
+            return decryptLegacy(stored);
+        }
+        if (keystoreCipher == null)
+        {
+            log.warning("Keystore value present but the Keystore is unavailable");
+            return "";
+        }
         try
         {
-            Cipher cipher = Cipher.getInstance(ALGORITHM);
-            cipher.init(Cipher.DECRYPT_MODE, secretKey);
-            byte[] decrypted = cipher.doFinal(Base64.decode(encrypted, Base64.DEFAULT));
-            return new String(decrypted, StandardCharsets.UTF_8);
+            byte[] encrypted = codec.decode(stored.substring(KEYSTORE_PREFIX.length()));
+            return new String(keystoreCipher.decrypt(encrypted), StandardCharsets.UTF_8);
         }
         catch (GeneralSecurityException | IllegalArgumentException e)
         {
+            // Key gone (app data cleared, restored on another device): the user re-enters it.
             log.log(Level.SEVERE, "Failed to decrypt value", e);
             return "";
         }
+    }
+
+    private String decryptLegacy(String stored)
+    {
+        try
+        {
+            return new String(legacyCipher.decrypt(codec.decode(stored)), StandardCharsets.UTF_8);
+        }
+        catch (GeneralSecurityException | IllegalArgumentException e)
+        {
+            log.log(Level.SEVERE, "Failed to decrypt legacy value", e);
+            return "";
+        }
+    }
+
+    private void put(String key, String value)
+    {
+        preferences.edit().putString(key, encrypt(value)).apply();
+    }
+
+    private String get(String key)
+    {
+        return decrypt(preferences.getString(key, ""));
     }
 
     /**
@@ -118,8 +242,7 @@ public class SecurePreferences
      */
     public void setOpenAiApiKey(String apiKey)
     {
-        String encrypted = encrypt(apiKey);
-        preferences.edit().putString(KEY_OPENAI_API_KEY, encrypted).apply();
+        put(KEY_OPENAI_API_KEY, apiKey);
     }
 
     /**
@@ -127,8 +250,7 @@ public class SecurePreferences
      */
     public String getOpenAiApiKey()
     {
-        String encrypted = preferences.getString(KEY_OPENAI_API_KEY, "");
-        return decrypt(encrypted);
+        return get(KEY_OPENAI_API_KEY);
     }
 
     /**
@@ -153,10 +275,7 @@ public class SecurePreferences
      */
     public void setRemoteTelemetryPassword(String password)
     {
-        String encrypted = encrypt(password);
-        preferences.edit()
-            .putString(KEY_REMOTE_TELEMETRY_PASSWORD, encrypted)
-            .apply();
+        put(KEY_REMOTE_TELEMETRY_PASSWORD, password);
     }
 
     /**
@@ -164,8 +283,7 @@ public class SecurePreferences
      */
     public String getRemoteTelemetryPassword()
     {
-        String encrypted = preferences.getString(KEY_REMOTE_TELEMETRY_PASSWORD, "");
-        return decrypt(encrypted);
+        return get(KEY_REMOTE_TELEMETRY_PASSWORD);
     }
 
     /**
@@ -176,5 +294,156 @@ public class SecurePreferences
         preferences.edit()
             .remove(KEY_REMOTE_TELEMETRY_PASSWORD)
             .apply();
+    }
+
+    // ---------------------------------------------------------------- ciphers
+
+    private static final Codec ANDROID_CODEC = new Codec()
+    {
+        @Override
+        public String encode(byte[] data)
+        {
+            return Base64.encodeToString(data, Base64.NO_WRAP);
+        }
+
+        @Override
+        public byte[] decode(String text)
+        {
+            // DEFAULT decoding also accepts the line-wrapped legacy values.
+            return Base64.decode(text, Base64.DEFAULT);
+        }
+    };
+
+    /** Returns the Keystore cipher, or null where the Keystore cannot hold an AES key. */
+    @Nullable
+    private static ByteCipher createKeystoreCipher()
+    {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M)
+        {
+            return null;
+        }
+        try
+        {
+            synchronized (LOCK)
+            {
+                return new KeystoreCipher(loadOrCreateKey());
+            }
+        }
+        catch (GeneralSecurityException | IOException | RuntimeException e)
+        {
+            // Some devices ship a broken Keystore; keep working with the legacy format there.
+            log.log(Level.SEVERE, "Android Keystore unavailable, using legacy encryption", e);
+            return null;
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.M)
+    private static SecretKey loadOrCreateKey() throws GeneralSecurityException, IOException
+    {
+        KeyStore keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER);
+        keyStore.load(null);
+        KeyStore.Entry entry = keyStore.getEntry(KEYSTORE_ALIAS, null);
+        if (entry instanceof KeyStore.SecretKeyEntry)
+        {
+            return ((KeyStore.SecretKeyEntry) entry).getSecretKey();
+        }
+        KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER);
+        generator.init(new KeyGenParameterSpec.Builder(
+            KEYSTORE_ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build());
+        return generator.generateKey();
+    }
+
+    /** AES-GCM; output is the 12-byte IV followed by ciphertext and tag. */
+    static final class KeystoreCipher implements ByteCipher
+    {
+        private static final String TRANSFORMATION = "AES/GCM/NoPadding";
+        private final SecretKey key;
+
+        KeystoreCipher(SecretKey key)
+        {
+            this.key = key;
+        }
+
+        @Override
+        public byte[] encrypt(byte[] plain) throws GeneralSecurityException
+        {
+            Cipher cipher = Cipher.getInstance(TRANSFORMATION);
+            // The Keystore generates the IV (caller-provided IVs are refused by default).
+            cipher.init(Cipher.ENCRYPT_MODE, key);
+            byte[] iv = cipher.getIV();
+            if (iv == null || iv.length != GCM_IV_BYTES)
+            {
+                throw new GeneralSecurityException("Unexpected GCM IV");
+            }
+            byte[] body = cipher.doFinal(plain);
+            byte[] out = new byte[iv.length + body.length];
+            System.arraycopy(iv, 0, out, 0, iv.length);
+            System.arraycopy(body, 0, out, iv.length, body.length);
+            return out;
+        }
+
+        @Override
+        public byte[] decrypt(byte[] encrypted) throws GeneralSecurityException
+        {
+            if (encrypted.length <= GCM_IV_BYTES)
+            {
+                throw new GeneralSecurityException("Ciphertext too short");
+            }
+            Cipher cipher = Cipher.getInstance(TRANSFORMATION);
+            cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(GCM_TAG_BITS, encrypted, 0, GCM_IV_BYTES));
+            return cipher.doFinal(encrypted, GCM_IV_BYTES, encrypted.length - GCM_IV_BYTES);
+        }
+    }
+
+    /**
+     * The pre-Keystore scheme: AES/ECB under SHA-256(packageName + "_obddroid_2024")[0..16].
+     * Kept to read old values for migration, and to store on API 21-22.
+     */
+    static final class LegacyCipher implements ByteCipher
+    {
+        private static final String TRANSFORMATION = "AES";
+        private final SecretKey key;
+
+        LegacyCipher(String packageName)
+        {
+            this.key = deriveKey(packageName);
+        }
+
+        private static SecretKey deriveKey(String packageName)
+        {
+            try
+            {
+                byte[] hash = MessageDigest.getInstance("SHA-256")
+                    .digest((packageName + "_obddroid_2024").getBytes(StandardCharsets.UTF_8));
+                byte[] keyBytes = new byte[16];
+                System.arraycopy(hash, 0, keyBytes, 0, 16);
+                return new SecretKeySpec(keyBytes, "AES");
+            }
+            catch (GeneralSecurityException e)
+            {
+                // SHA-256 is mandatory on every Android release.
+                throw new IllegalStateException(e);
+            }
+        }
+
+        @Override
+        public byte[] encrypt(byte[] plain) throws GeneralSecurityException
+        {
+            Cipher cipher = Cipher.getInstance(TRANSFORMATION);
+            cipher.init(Cipher.ENCRYPT_MODE, key);
+            return cipher.doFinal(plain);
+        }
+
+        @Override
+        public byte[] decrypt(byte[] encrypted) throws GeneralSecurityException
+        {
+            Cipher cipher = Cipher.getInstance(TRANSFORMATION);
+            cipher.init(Cipher.DECRYPT_MODE, key);
+            return cipher.doFinal(encrypted);
+        }
     }
 }

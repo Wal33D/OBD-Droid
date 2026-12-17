@@ -1,18 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    HTTP stacks (HttpURLConnection and the like) must use TLS: cleartext is refused for every host.
+    No per-host exceptions: the app talks only to https endpoints (OpenAI, NHTSA, the AutoCheck
+    endpoint, map tiles, database updates), so a private build's AUTOCHECK_API_BASE_URL must be https.
+
+    The Wi-Fi ELM327 adapter (user-entered host, usually 192.168.0.10:35000) and MQTT telemetry use
+    raw TCP sockets, which this policy does not govern, so they keep working without a cleartext
+    exception here.
+-->
 <network-security-config>
-    <!-- Allow cleartext traffic for all local development -->
-    <base-config cleartextTrafficPermitted="true">
+    <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>
     </base-config>
-
-    <!-- Legacy domain-specific config (kept for reference) -->
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="true">localhost</domain>
-        <domain includeSubdomains="true">127.0.0.1</domain>
-        <domain includeSubdomains="true">10.153.141.55</domain>
-        <domain includeSubdomains="true">192.168.1.121</domain>
-        <domain includeSubdomains="true">10.0.0.0</domain>
-    </domain-config>
 </network-security-config>

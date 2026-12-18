@@ -2647,14 +2647,16 @@ public class MainActivity extends AppCompatActivity
      *
      * @param newObdService OBD service ID to be activated
      */
-    private void setObdService(int newObdService, CharSequence menuTitle)
+    void setObdService(int newObdService, CharSequence menuTitle)
     {
         // remember this as current OBD service
         obdService = newObdService;
         ignoreNrcs = false;
 
         // Reset cycle detection when switching services
-        resetCycleDetection();
+        if (unsupportedModeHelper != null) {
+            unsupportedModeHelper.reset();
+        }
 
         // set list view
         setContentView(mListView);
@@ -2828,8 +2830,9 @@ public class MainActivity extends AppCompatActivity
                     ecuConnectionState == ElmProt.STAT.CONNECTED ||
                     ecuConnectionState == ElmProt.STAT.ECU_SELECTED) {
                     // Save current good ECU state before entering potentially unsupported mode
-                    ecuStateBeforeUnsupportedMode = ecuConnectionState;
-                    log.info("Saved ECU state before entering Test Control: " + ecuStateBeforeUnsupportedMode);
+                    if (unsupportedModeHelper != null) {
+                        unsupportedModeHelper.recordPreUnsupportedState(ecuConnectionState);
+                    }
                     setObdService(ObdProt.OBD_SVC_CTRL_MODE, "Test Control");
                 } else {
                     SnackbarHelper.showWarning(this, "Please connect to vehicle first");

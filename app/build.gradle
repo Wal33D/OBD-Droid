@@ -159,6 +159,17 @@ android {
         // The protocol code logs through android.util.Log; in JVM unit tests the stub android.jar
         // returns defaults instead of throwing "Method ... not mocked".
         unitTests.returnDefaultValues = true
+        // The gates run gradle with -q, which hides the "Class > test FAILED" lines: all that was
+        // left of a failure was "806 tests completed, 1 failed" (obd-7aq). Name each failed test,
+        // with its message and the stack down to the test method, at the quiet level too.
+        unitTests.all {
+            testLogging {
+                quiet {
+                    events 'failed'
+                    exceptionFormat 'full'
+                }
+            }
+        }
     }
     namespace 'com.obddroid'
 }

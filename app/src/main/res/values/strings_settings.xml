@@ -118,10 +118,7 @@
     <string name="appset_cmd_disable">Commands never to send</string>
 
     <!-- AI -->
-    <string name="appset_ai_auto">Analyse scans automatically</string>
-    <string name="appset_ai_auto_descr">Send each finished scan for an AI explanation.</string>
     <string name="appset_ai_key">OpenAI API key</string>
-    <string name="appset_ai_model">Model</string>
     <string name="appset_ai_attach">Attach scan reports to CoPilot</string>
     <string name="appset_ai_attach_descr">Give CoPilot the latest scan report as context.</string>
     <string name="appset_ai_key_help">Getting an API key</string>

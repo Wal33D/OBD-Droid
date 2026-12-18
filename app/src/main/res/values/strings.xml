@@ -449,16 +449,6 @@
         <item>nova</item>
         <item>shimmer</item>
     </string-array>
-    <string-array name="openai_model_options" translatable="false">
-        <item>GPT-4o (Recommended - Most Accurate)</item>
-        <item>GPT-4o Mini (Faster, Lower Cost)</item>
-        <item>GPT-4 Turbo (Legacy)</item>
-    </string-array>
-    <string-array name="openai_model_values" translatable="false">
-        <item>gpt-4o</item>
-        <item>gpt-4o-mini</item>
-        <item>gpt-4-turbo</item>
-    </string-array>
     <!-- CoPilot: report an AI answer (Play AI-generated content policy) -->
     <string name="copilot_report_answer">Report this answer</string>
     <string name="copilot_report_title">Report this CoPilot answer</string>

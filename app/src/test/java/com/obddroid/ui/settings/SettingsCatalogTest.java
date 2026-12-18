@@ -78,9 +78,7 @@ public class SettingsCatalogTest {
             new Row(Section.ADAPTER, "elm_cmd_disable", Kind.MULTI_CHOICE, EMPTY,
                     "ATE", "ATL", "ATS", "ATH", "ATAT", "ATSP", "ATST", "ATSH", "ATCRA", "ATI", "AT@1",
                     "ATRV", "ATDPN"),
-            new Row(Section.AI, "ai_auto_analysis", Kind.SWITCH, false),
             new Row(Section.AI, "openai_api_key", Kind.SECRET, NONE),
-            new Row(Section.AI, "ai_model", Kind.SINGLE_CHOICE, "gpt-6-luna", "gpt-6-luna"),
             new Row(Section.AI, "ai_attach_scan_reports", Kind.SWITCH, true),
             new Row(Section.AI, "appset_ai_api_key_help", Kind.OPEN, NONE),
             new Row(Section.AI, "appset_ai_privacy", Kind.NOTE, NONE),
@@ -148,9 +146,8 @@ public class SettingsCatalogTest {
     }
 
     @Test
-    public void voiceAndModelDependOnTheirSwitches() {
+    public void voiceDependsOnItsSwitch() {
         assertEquals("copilot_enabled", SettingsCatalog.find("copilot_voice").dependsOn());
-        assertEquals("ai_auto_analysis", SettingsCatalog.find("ai_model").dependsOn());
         assertNull(SettingsCatalog.find("nope"));
     }
 

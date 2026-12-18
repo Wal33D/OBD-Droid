@@ -1,7 +1,6 @@
 package com.obddroid.ui.settings;
 
 import com.obddroid.R;
-import com.obddroid.features.copilot.data.AgentApiClient;
 import com.obddroid.link.LinkOptions;
 import com.obddroid.recording.CsvFormat;
 import com.obddroid.services.telemetry.RemoteTelemetryManager;
@@ -212,15 +211,8 @@ public final class SettingsCatalog {
         l.add(commands.defaultEmptySet().build());
 
         // AI
-        l.add(SettingDefinition.builder(Section.AI, SettingKeys.AI_AUTO_ANALYSIS, Kind.SWITCH,
-                        R.string.appset_ai_auto)
-                .description(R.string.appset_ai_auto_descr).defaultValue(false).build());
         l.add(SettingDefinition.builder(Section.AI, SettingKeys.OPENAI_API_KEY, Kind.SECRET,
                 R.string.appset_ai_key).build());
-        l.add(SettingDefinition.builder(Section.AI, SettingKeys.AI_MODEL, Kind.SINGLE_CHOICE,
-                        R.string.appset_ai_model)
-                .choice(Choice.literal(AgentApiClient.MODEL, AgentApiClient.MODEL))
-                .defaultValue(AgentApiClient.MODEL).dependsOn(SettingKeys.AI_AUTO_ANALYSIS).build());
         l.add(SettingDefinition.builder(Section.AI, SettingKeys.AI_ATTACH_SCAN_REPORTS, Kind.SWITCH,
                         R.string.appset_ai_attach)
                 .description(R.string.appset_ai_attach_descr).defaultValue(true).build());

@@ -298,36 +298,19 @@
 
     </PreferenceCategory>
 
-    <!-- OpenAI key, model and scan upload: CoPilot only, removed with it (obd-jln.7). -->
+    <!-- OpenAI key and scan upload: CoPilot only, removed with it (obd-jln.7). No auto-analysis switch or
+         model picker: nothing read them, and AgentApiClient uses one fixed model (obd-2xj). -->
     <PreferenceCategory
         android:key="ai_features_category"
         android:title="AI Features"
         android:layout="@layout/preference_category">
-
-        <SwitchPreferenceCompat
-            android:key="ai_diagnostic_analysis_enabled"
-            android:title="AI Diagnostic Analysis"
-            android:summary="Automatically analyze scan results using GPT-4 for diagnosis and repair recommendations"
-            android:defaultValue="false"
-            android:layout="@layout/preference_indented" />
 
         <EditTextPreference
             android:key="openai_api_key"
             android:title="OpenAI API Key"
             android:summary="Configure your OpenAI API key for AI analysis"
             android:inputType="textPassword"
-            android:layout="@layout/preference_indented"
-            app:dependency="ai_diagnostic_analysis_enabled" />
-
-        <ListPreference
-            android:key="openai_model"
-            android:title="AI Model"
-            android:entries="@array/openai_model_options"
-            android:entryValues="@array/openai_model_values"
-            android:defaultValue="gpt-4o"
-            android:summary="Choose which OpenAI model to use (GPT-4o is recommended for best accuracy)"
-            android:layout="@layout/preference_indented"
-            app:dependency="ai_diagnostic_analysis_enabled" />
+            android:layout="@layout/preference_indented" />
 
         <!-- Same key as the new settings screen; CoPilotConsent.allowsScanUpload reads it (obd-8xg). -->
         <SwitchPreferenceCompat

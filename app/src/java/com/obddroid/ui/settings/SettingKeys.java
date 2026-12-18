@@ -70,12 +70,8 @@ public final class SettingKeys {
     public static final String ELM_CMD_DISABLE = "elm_cmd_disable";
 
     // AI
-    /** New: analyse scan results automatically. */
-    public static final String AI_AUTO_ANALYSIS = "ai_auto_analysis";
     /** Kept in {@code SecurePreferences} under this key, never in the default preferences. */
     public static final String OPENAI_API_KEY = "openai_api_key";
-    /** New: the model used for analysis. */
-    public static final String AI_MODEL = "ai_model";
     /**
      * Attach scan reports to CoPilot conversations. CoPilotConsent.allowsScanUpload reads it, and the
      * legacy settings.xml switch writes the same key (obd-8xg).

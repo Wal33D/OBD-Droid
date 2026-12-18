@@ -164,17 +164,6 @@ public class SettingsControllerTest {
     }
 
     @Test
-    public void aiAnalysisOffDisablesTheModel() {
-        SettingDefinition model = controller.find("ai_model");
-        assertFalse(controller.isEnabled(model));
-        prefs.putBoolean("ai_auto_analysis", true);
-        assertTrue(controller.isEnabled(model));
-        prefs.putBoolean("ai_auto_analysis", false);
-        assertFalse(controller.isEnabled(model));
-        assertEquals(Arrays.asList(model), controller.dependents("ai_auto_analysis"));
-    }
-
-    @Test
     public void entriesWithoutASwitchAreAlwaysEnabled() {
         assertTrue(controller.isEnabled(controller.find("measure_system")));
         assertTrue(controller.isEnabled(controller.find("copilot_enabled")));

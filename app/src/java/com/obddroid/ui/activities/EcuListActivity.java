@@ -34,7 +34,6 @@ import com.obddroid.utils.ReportFileWriter;
 
 import android.content.Intent;
 import android.net.Uri;
-import android.os.Build;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -85,9 +84,7 @@ public class EcuListActivity extends AppCompatActivity implements EcuManager.Ecu
         setContentView(R.layout.activity_ecu_list);
 
         // Set navigation bar color to match footer
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));  // #212121
-        }
+        getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));  // #212121
 
         // Set up action bar
         if (getSupportActionBar() != null) {

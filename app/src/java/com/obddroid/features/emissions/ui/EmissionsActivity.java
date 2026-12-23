@@ -115,9 +115,7 @@ public class EmissionsActivity extends AppCompatActivity {
         setContentView(R.layout.activity_emissions);
 
         // Set navigation bar color to match footer
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));  // #212121
-        }
+        getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));  // #212121
 
         // Setup action bar
         if (getSupportActionBar() != null) {

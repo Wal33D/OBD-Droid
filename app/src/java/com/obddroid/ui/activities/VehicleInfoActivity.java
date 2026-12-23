@@ -2,7 +2,6 @@ package com.obddroid.ui.activities;
 
 import android.app.AlertDialog;
 import android.app.Dialog;
-import android.os.Build;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.util.Log;
@@ -59,9 +58,7 @@ public class VehicleInfoActivity extends AppCompatActivity {
         setContentView(R.layout.activity_vehicle_info);
 
         // Set navigation bar to black
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
-        }
+        getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
 
         // Set up action bar
         if (getSupportActionBar() != null) {

@@ -188,10 +188,8 @@ public class DashBoardActivity extends AppCompatActivity
 		setTheme(R.style.AppTheme);
 
 		// Set status bar and navigation bar colors to match our theme
-		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-			getWindow().setStatusBarColor(Color.parseColor("#212121"));
-			getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
-		}
+		getWindow().setStatusBarColor(Color.parseColor("#212121"));
+		getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
 
 		// Apply full screen based on preference using modern WindowInsetsController
 		if(MainActivity.prefs.getBoolean(MainActivity.PREF_FULLSCREEN, false))
@@ -201,9 +199,7 @@ public class DashBoardActivity extends AppCompatActivity
 				windowInsetsController.hide(WindowInsetsCompat.Type.systemBars());
 				windowInsetsController.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
 			}
-			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-				getWindow().addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
-			}
+			getWindow().addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
 		}
 
 		// Always keep main display on for vehicle diagnostics

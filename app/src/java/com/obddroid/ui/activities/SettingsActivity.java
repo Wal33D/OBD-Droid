@@ -9,7 +9,6 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import androidx.preference.EditTextPreference;
 import androidx.preference.ListPreference;
@@ -125,9 +124,7 @@ public class SettingsActivity
 				windowInsetsController.hide(WindowInsetsCompat.Type.systemBars());
 				windowInsetsController.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
 			}
-			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-				getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
-			}
+			getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
 			// Make the toolbar black
 			if (toolbar != null) {
 				toolbar.setBackgroundColor(Color.BLACK);
@@ -136,10 +133,8 @@ public class SettingsActivity
 		else
 		{
 			// Set status bar and navigation bar colors to match the toolbar
-			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-				getWindow().setStatusBarColor(Color.parseColor("#212121"));
-				getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
-			}
+			getWindow().setStatusBarColor(Color.parseColor("#212121"));
+			getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
 			// Ensure toolbar is dark grey
 			if (toolbar != null) {
 				toolbar.setBackgroundColor(Color.parseColor("#212121"));
@@ -756,9 +751,7 @@ public class SettingsActivity
 						windowInsetsController.hide(WindowInsetsCompat.Type.systemBars());
 						windowInsetsController.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
 					}
-					if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-						getActivity().getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(requireContext(), R.color.background_secondary));
-					}
+					getActivity().getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(requireContext(), R.color.background_secondary));
 					// Make the toolbar black
 					if (toolbar != null) {
 						toolbar.setBackgroundColor(Color.BLACK);
@@ -771,9 +764,7 @@ public class SettingsActivity
 					if (windowInsetsController != null) {
 						windowInsetsController.show(WindowInsetsCompat.Type.systemBars());
 					}
-					if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-						getActivity().getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(requireContext(), R.color.background_secondary));
-					}
+					getActivity().getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(requireContext(), R.color.background_secondary));
 					// Restore toolbar color
 					if (toolbar != null) {
 						toolbar.setBackgroundColor(Color.parseColor("#212121"));

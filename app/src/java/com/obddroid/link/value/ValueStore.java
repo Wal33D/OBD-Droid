@@ -298,19 +298,8 @@ public final class ValueStore {
     /** Removes the values of a service ({@link #ANY}: all) and tells observers. Definitions stay. */
     public void clear(int service) {
         synchronized (this) {
-            // Iterators rather than removeIf: minSdk 21 has no Collection.removeIf.
-            for (java.util.Iterator<ValueKey> it = values.keySet().iterator(); it.hasNext(); ) {
-                int s = it.next().service();
-                if (service == ANY || s == service) {
-                    it.remove();
-                }
-            }
-            for (java.util.Iterator<Long> it = unavailable.iterator(); it.hasNext(); ) {
-                int s = (int) (it.next() >>> 32);
-                if (service == ANY || s == service) {
-                    it.remove();
-                }
-            }
+            values.keySet().removeIf(k -> service == ANY || k.service() == service);
+            unavailable.removeIf(k -> service == ANY || (int) (k >>> 32) == service);
         }
         for (Watch w : watches) {
             if (w.service == ANY || service == ANY || w.service == service) {

@@ -122,7 +122,7 @@ day in case it changed.
 **Where:** Android Apps & Games forum, as a new app thread. XDA expects the developer to keep the first post
 up to date (changelog, download link), so only post when someone will maintain the thread.
 
-**Title:** [APP][5.0+] OBD-Droid: OBD-II diagnostics for ELM327 adapters (open source)
+**Title:** [APP][7.0+] OBD-Droid: OBD-II diagnostics for ELM327 adapters (open source)
 
 **First post:**
 
@@ -139,14 +139,14 @@ up to date (changelog, download link), so only post when someone will maintain t
 > **Download:** [Play link] ([price])
 > **Source:** https://github.com/Wal33D/OBD-Droid (MIT)
 > **Bugs:** GitHub Issues. **Adapter reports:** GitHub Discussions.
-> **Requires:** Android 5.0+ and an ELM327-compatible adapter.
+> **Requires:** Android 7.0+ and an ELM327-compatible adapter.
 >
 > **Changelog**
 > - [version]: first public release.
 >
 > Please don't post your VIN or logs that contain it.
 
-(minSdk is 21, which is Android 5.0. Update the title if that changes before release.)
+(minSdk is 24, which is Android 7.0. Update the title if that changes before release.)
 
 ---
 

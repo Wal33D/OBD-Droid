@@ -793,21 +793,16 @@ public class MainActivity extends AppCompatActivity
         LegacyCodeList.install(dtcDescriptions);
 
         // Set status bar and navigation bar colors to match our theme right away
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().setStatusBarColor(Color.parseColor("#212121"));
-            getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
-        }
+        getWindow().setStatusBarColor(Color.parseColor("#212121"));
+        getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
 
         // get additional permissions
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M)
-        {
-            // Storage permission: only Android 9 and below need it (exports use MediaStore on 10+,
-            // and the manifest caps WRITE_EXTERNAL_STORAGE at maxSdkVersion 28).
-            PermissionManager.requestStoragePermissions(this);
-            // Workaround for FileUriExposedException in Android >= M
-            StrictMode.VmPolicy.Builder builder = new StrictMode.VmPolicy.Builder();
-            StrictMode.setVmPolicy(builder.build());
-        }
+        // Storage permission: only Android 9 and below need it (exports use MediaStore on 10+,
+        // and the manifest caps WRITE_EXTERNAL_STORAGE at maxSdkVersion 28).
+        PermissionManager.requestStoragePermissions(this);
+        // Workaround for FileUriExposedException
+        StrictMode.VmPolicy.Builder builder = new StrictMode.VmPolicy.Builder();
+        StrictMode.setVmPolicy(builder.build());
 
         // Removed global dlgBuilder initialization - creating fresh instances for each dialog
 
@@ -1773,9 +1768,7 @@ public class MainActivity extends AppCompatActivity
             if (prefs.getBoolean(PREF_FULLSCREEN, false))
             {
                 // Ultra-dark mode: hide status bar and make everything black
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
-                }
+                getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
 
                 // Hide status and navigation bars using modern API
                 if (windowInsetsController != null) {
@@ -1791,9 +1784,7 @@ public class MainActivity extends AppCompatActivity
             else
             {
                 // Show the status bar and restore dark grey theme
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
-                }
+                getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
 
                 // Show status and navigation bars using modern API
                 if (windowInsetsController != null) {
@@ -1809,10 +1800,8 @@ public class MainActivity extends AppCompatActivity
 
         // Always set default colors in regular mode
         if (!prefs.getBoolean(PREF_FULLSCREEN, false)) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                getWindow().setStatusBarColor(Color.parseColor("#212121"));
-                getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
-            }
+            getWindow().setStatusBarColor(Color.parseColor("#212121"));
+            getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
         }
 
 

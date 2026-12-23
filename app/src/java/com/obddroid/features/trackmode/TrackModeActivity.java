@@ -98,9 +98,7 @@ public class TrackModeActivity extends AppCompatActivity implements
         setContentView(R.layout.activity_track_mode);
 
         // Set navigation bar color to match footer
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
-        }
+        getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
 
         // Keep screen on during track sessions
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);

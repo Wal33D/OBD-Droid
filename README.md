@@ -215,7 +215,7 @@ OBD-Droid/
 
 ### Prerequisites
 - Android Studio **Giraffe** (or newer) with **JDK 17**.
-- Android SDK targets **API 21 – 34** (Android 5.0 – 14).
+- Android SDK targets **API 24 – 36** (Android 7.0 – 16).
 - Physical Android device (recommended) with Bluetooth or USB host support.
 - ELM327-compatible OBD-II adapter (Bluetooth Classic, BLE serial, USB, or Wi-Fi).
 

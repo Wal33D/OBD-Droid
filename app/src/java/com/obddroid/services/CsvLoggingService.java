@@ -807,18 +807,6 @@ public class CsvLoggingService extends Service {
                 outputFile = null;
             }
         }
-
-        @Override
-        public boolean quitSafely() {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR2) {
-                return super.quitSafely();
-            } else {
-                if (handler != null) {
-                    handler.post(this::quit);
-                }
-                return true;
-            }
-        }
     }
 
     /**

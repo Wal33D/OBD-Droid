@@ -50,6 +50,7 @@ import com.obddroid.features.copilot.data.CoPilotReportSender;
 import com.obddroid.features.copilot.data.CoPilotReportTarget;
 import com.obddroid.features.copilot.data.CoPilotTtsManager;
 import com.obddroid.features.copilot.ui.ChatMessageAdapter;
+import com.obddroid.utils.SystemBarColors;
 
 import java.util.ArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -96,7 +97,7 @@ public class CoPilotActivity extends AppCompatActivity {
         setContentView(R.layout.activity_copilot);
 
         // Set navigation bar color to match footer
-        getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
+        SystemBarColors.setNavigationBar(getWindow(), androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
 
         if (getSupportActionBar() != null) {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);

@@ -22,6 +22,7 @@ import com.obddroid.features.fueleconomy.data.FuelEconomyPreferences;
 import com.obddroid.features.fueleconomy.data.FuelEconomyReportExporter;
 import com.obddroid.services.VehicleManager;
 import com.obddroid.ui.components.VehicleInfoFooter;
+import com.obddroid.utils.SystemBarColors;
 import com.obddroid.utils.VehicleData;
 import com.obddroid.utils.VehiclePreferences;
 
@@ -129,8 +130,8 @@ public class FuelEconomyActivity extends AppCompatActivity {
         log.info("=== FuelEconomyActivity onCreate() ===");
 
         // Set status bar and navigation bar colors to match footer (dark grey #212121)
-        getWindow().setStatusBarColor(Color.parseColor("#212121"));
-        getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
+        SystemBarColors.setStatusBar(getWindow(), Color.parseColor("#212121"));
+        SystemBarColors.setNavigationBar(getWindow(), androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
 
         if (getSupportActionBar() != null) {
             getSupportActionBar().setTitle("Fuel Economy");

@@ -10,6 +10,8 @@ import android.view.View;
 
 import com.obddroid.R;
 
+import androidx.core.content.ContextCompat;
+
 /**
  * Custom horizontal gauge for fuel flow display
  * Shows a scale from 0 to 4 gal/h with a filled progress bar and marker
@@ -50,17 +52,17 @@ public class FuelFlowGauge extends View {
 
         // Filled progress bar
         fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        fillPaint.setColor(context.getResources().getColor(R.color.colorPrimary));
+        fillPaint.setColor(ContextCompat.getColor(context, R.color.colorPrimary));
         fillPaint.setStyle(Paint.Style.FILL);
 
         // Tick marks
         tickPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        tickPaint.setColor(context.getResources().getColor(R.color.text_secondary));
+        tickPaint.setColor(ContextCompat.getColor(context, R.color.text_secondary));
         tickPaint.setStrokeWidth(2f);
 
         // Scale text
         textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        textPaint.setColor(context.getResources().getColor(R.color.text_secondary));
+        textPaint.setColor(ContextCompat.getColor(context, R.color.text_secondary));
         textPaint.setTextSize(32f);
         textPaint.setTextAlign(Paint.Align.CENTER);
 
@@ -71,7 +73,7 @@ public class FuelFlowGauge extends View {
 
         // Arrows
         arrowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        arrowPaint.setColor(context.getResources().getColor(R.color.text_primary));
+        arrowPaint.setColor(ContextCompat.getColor(context, R.color.text_primary));
         arrowPaint.setStyle(Paint.Style.FILL);
     }
 
@@ -163,7 +165,7 @@ public class FuelFlowGauge extends View {
         Paint borderPaint = new Paint(markerPaint);
         borderPaint.setStyle(Paint.Style.STROKE);
         borderPaint.setStrokeWidth(2f);
-        borderPaint.setColor(getResources().getColor(R.color.colorPrimary));
+        borderPaint.setColor(ContextCompat.getColor(getContext(), R.color.colorPrimary));
         canvas.drawPath(diamond, borderPaint);
     }
 }

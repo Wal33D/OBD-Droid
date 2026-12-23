@@ -7,6 +7,7 @@ import android.view.WindowManager;
 
 import org.junit.Test;
 
+@SuppressWarnings("deprecation") // SOFT_INPUT_ADJUST_RESIZE: windows can still ask for it, so the rule must handle it
 public class EdgeToEdgeInsetsTest {
 
     @Test

@@ -39,6 +39,7 @@ import com.obddroid.utils.PermissionManager;
 import com.obddroid.utils.SnackbarHelper;
 import com.obddroid.utils.MapTileConfig;
 import com.obddroid.utils.MapTileHelper;
+import com.obddroid.utils.SystemBarColors;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -98,7 +99,7 @@ public class TrackModeActivity extends AppCompatActivity implements
         setContentView(R.layout.activity_track_mode);
 
         // Set navigation bar color to match footer
-        getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
+        SystemBarColors.setNavigationBar(getWindow(), androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
 
         // Keep screen on during track sessions
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);

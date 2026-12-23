@@ -45,6 +45,7 @@ import java.util.Date;
 import java.util.Locale;
 
 import io.github.recalllookup.core.RecallRecord;
+import com.obddroid.utils.SystemBarColors;
 import com.obddroid.utils.VehicleData;
 import com.obddroid.utils.DebugLog;
 
@@ -115,7 +116,7 @@ public class RecallActivity extends AppCompatActivity {
 
         // Set navigation bar to black
         if (getWindow() != null) {
-            getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
+            SystemBarColors.setNavigationBar(getWindow(), androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
         }
 
         if (getSupportActionBar() != null) {

@@ -26,6 +26,7 @@ import com.obddroid.ui.components.VehicleInfoFooter;
 import com.obddroid.features.faultcodes.data.FaultCodeReportExporter;
 import com.obddroid.utils.SnackbarHelper;
 import com.obddroid.utils.HelpDialogUtils;
+import com.obddroid.utils.SystemBarColors;
 
 import org.json.JSONException;
 
@@ -72,7 +73,7 @@ public class FaultCodesActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_fault_codes);
 
-        getWindow().setNavigationBarColor(ContextCompat.getColor(this, R.color.background_secondary));
+        SystemBarColors.setNavigationBar(getWindow(), ContextCompat.getColor(this, R.color.background_secondary));
 
         if (getSupportActionBar() != null) {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);

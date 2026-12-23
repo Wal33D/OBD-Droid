@@ -2,6 +2,7 @@ package com.obddroid.ui.activities;
 
 import android.app.Dialog;
 import android.database.Cursor;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.view.Menu;
@@ -14,6 +15,8 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -31,6 +34,7 @@ import com.obddroid.ecu.EcuScan;
 import com.obddroid.ecu.EcuScanHistoryManager;
 import com.obddroid.services.VehicleManager;
 import com.obddroid.utils.ReportFileWriter;
+import com.obddroid.utils.SystemBarColors;
 
 import android.content.Intent;
 import android.net.Uri;
@@ -48,6 +52,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -58,11 +63,6 @@ import java.util.logging.Logger;
 public class EcuListActivity extends AppCompatActivity implements EcuManager.EcuManagerListener {
 
     private static final Logger log = Logger.getLogger(EcuListActivity.class.getName());
-    private static final int REQUEST_CODE_IMPORT_CSV = 1001;
-    private static final int REQUEST_CODE_IMPORT_CSV_FOR_COMPARISON = 1002;
-    private static final int REQUEST_CODE_SELECT_BASELINE_SCAN = 1003;
-    private static final int REQUEST_CODE_IMPORT_JSON = 1004;
-    private static final int REQUEST_CODE_IMPORT_JSON_FOR_COMPARISON = 1005;
 
     private RecyclerView recyclerView;
     private EcuAdapter adapter;
@@ -78,13 +78,19 @@ public class EcuListActivity extends AppCompatActivity implements EcuManager.Ecu
     private boolean isDataFromImport = false;  // Track if current data is from CSV import
     private String importedFileName = null;  // Track imported file name
 
+    private final ActivityResultLauncher<Intent> csvPicker = registerForDocument(this::importCSVFile);
+    private final ActivityResultLauncher<Intent> jsonPicker = registerForDocument(this::importJSONFile);
+    private final ActivityResultLauncher<Intent> comparisonCsvPicker =
+            registerForDocument(this::importCSVFileForComparison);
+    private final ActivityResultLauncher<Intent> baselineScanPicker = registerForData(this::onBaselineScanChosen);
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_ecu_list);
 
         // Set navigation bar color to match footer
-        getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));  // #212121
+        SystemBarColors.setNavigationBar(getWindow(), androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));  // #212121
 
         // Set up action bar
         if (getSupportActionBar() != null) {
@@ -519,7 +525,7 @@ public class EcuListActivity extends AppCompatActivity implements EcuManager.Ecu
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("text/*");
-        startActivityForResult(intent, REQUEST_CODE_IMPORT_CSV);
+        csvPicker.launch(intent);
     }
 
     /**
@@ -531,49 +537,45 @@ public class EcuListActivity extends AppCompatActivity implements EcuManager.Ecu
         intent.setType("application/json");
         String[] mimeTypes = {"application/json", "text/plain"};
         intent.putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes);
-        startActivityForResult(intent, REQUEST_CODE_IMPORT_JSON);
+        jsonPicker.launch(intent);
     }
 
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
+    /** Launches a document picker or screen; the consumer gets the result's data when the user did not cancel. */
+    private ActivityResultLauncher<Intent> registerForData(Consumer<Intent> onData) {
+        return registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+            if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                onData.accept(result.getData());
+            }
+        });
+    }
 
-        if (requestCode == REQUEST_CODE_IMPORT_CSV && resultCode == RESULT_OK) {
-            if (data != null && data.getData() != null) {
-                importCSVFile(data.getData());
+    private ActivityResultLauncher<Intent> registerForDocument(Consumer<Uri> onDocument) {
+        return registerForData(data -> {
+            if (data.getData() != null) {
+                onDocument.accept(data.getData());
             }
-        } else if (requestCode == REQUEST_CODE_IMPORT_JSON && resultCode == RESULT_OK) {
-            if (data != null && data.getData() != null) {
-                importJSONFile(data.getData());
-            }
-        } else if (requestCode == REQUEST_CODE_IMPORT_CSV_FOR_COMPARISON && resultCode == RESULT_OK) {
-            if (data != null && data.getData() != null) {
-                importCSVFileForComparison(data.getData());
-            }
-        } else if (requestCode == REQUEST_CODE_IMPORT_JSON_FOR_COMPARISON && resultCode == RESULT_OK) {
-            if (data != null && data.getData() != null) {
-                importJSONFileForComparison(data.getData());
-            }
-        } else if (requestCode == REQUEST_CODE_SELECT_BASELINE_SCAN && resultCode == RESULT_OK) {
-            if (data != null) {
-                // Check if user requested CSV import
-                boolean importCsvRequested = data.getBooleanExtra(
-                    BaselineScanSelectionActivity.EXTRA_IMPORT_CSV_REQUESTED, false);
+        });
+    }
 
-                if (importCsvRequested) {
-                    // User tapped Import CSV button
-                    importCsvForComparison();
-                } else {
-                    // User selected a baseline scan
-                    EcuScan selectedScan = (EcuScan) data.getSerializableExtra(
-                        BaselineScanSelectionActivity.EXTRA_SELECTED_SCAN);
-
-                    if (selectedScan != null) {
-                        compareAgainstCurrentData(selectedScan);
-                    }
-                }
-            }
+    private void onBaselineScanChosen(Intent data) {
+        if (data.getBooleanExtra(BaselineScanSelectionActivity.EXTRA_IMPORT_CSV_REQUESTED, false)) {
+            // User tapped Import CSV button
+            importCsvForComparison();
+            return;
         }
+        EcuScan selectedScan = selectedScan(data);
+        if (selectedScan != null) {
+            compareAgainstCurrentData(selectedScan);
+        }
+    }
+
+    private static EcuScan selectedScan(Intent data) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return data.getSerializableExtra(BaselineScanSelectionActivity.EXTRA_SELECTED_SCAN, EcuScan.class);
+        }
+        @SuppressWarnings("deprecation") // the typed getter needs Android 13
+        EcuScan scan = (EcuScan) data.getSerializableExtra(BaselineScanSelectionActivity.EXTRA_SELECTED_SCAN);
+        return scan;
     }
 
     /**
@@ -646,7 +648,7 @@ public class EcuListActivity extends AppCompatActivity implements EcuManager.Ecu
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("text/*");
-        startActivityForResult(intent, REQUEST_CODE_IMPORT_CSV_FOR_COMPARISON);
+        comparisonCsvPicker.launch(intent);
     }
 
     /**
@@ -768,70 +770,6 @@ public class EcuListActivity extends AppCompatActivity implements EcuManager.Ecu
                 Snackbar.LENGTH_LONG);
 
             log.info("Successfully imported " + importedEcus.size() + " ECUs from JSON: " + importedFileName);
-
-        } catch (IOException | JSONException e) {
-            log.severe("Error importing JSON: " + e.getMessage());
-            showSnackbar("Import failed: " + e.getMessage(),
-                Snackbar.LENGTH_LONG);
-        }
-    }
-
-    /**
-     * Import JSON file and use it as baseline for comparison
-     */
-    private void importJSONFileForComparison(Uri uri) {
-        try {
-            BufferedReader reader = new BufferedReader(
-                new InputStreamReader(getContentResolver().openInputStream(uri)));
-
-            StringBuilder jsonBuilder = new StringBuilder();
-            String line;
-            while ((line = reader.readLine()) != null) {
-                jsonBuilder.append(line);
-            }
-            reader.close();
-
-            JSONObject root = new JSONObject(jsonBuilder.toString());
-            JSONArray ecusArray = root.getJSONArray("ecus");
-
-            List<EcuInfo> importedEcus = new java.util.ArrayList<>();
-            for (int i = 0; i < ecusArray.length(); i++) {
-                JSONObject ecuJson = ecusArray.getJSONObject(i);
-
-                // Parse address - try hex first, then decimal
-                int address;
-                if (ecuJson.has("address")) {
-                    String addressStr = ecuJson.getString("address");
-                    address = Integer.decode(addressStr);  // Handles 0x prefix
-                } else {
-                    address = ecuJson.getInt("address_decimal");
-                }
-
-                String name = ecuJson.optString("name", "");
-                String calId = ecuJson.optString("calibration_id", "");
-                String cvn = ecuJson.optString("cvn", "");
-
-                EcuInfo ecu = new EcuInfo(address);
-                if (!name.isEmpty()) ecu.setName(name);
-                if (!calId.isEmpty()) ecu.setCalibrationId(calId);
-                if (!cvn.isEmpty()) ecu.setCalibrationVerification(cvn);
-
-                importedEcus.add(ecu);
-            }
-
-            if (importedEcus.isEmpty()) {
-                showSnackbar("No ECU data found in JSON", Snackbar.LENGTH_SHORT);
-                return;
-            }
-
-            // Create an EcuScan from imported data (use current time as timestamp)
-            String vin = VehicleManager.getInstance(this).getCurrentVIN();
-            EcuScan importedScan = new EcuScan(vin, importedEcus);
-
-            // Compare against current data
-            compareAgainstCurrentData(importedScan);
-
-            log.info("Imported " + importedEcus.size() + " ECUs from JSON for comparison");
 
         } catch (IOException | JSONException e) {
             log.severe("Error importing JSON: " + e.getMessage());
@@ -984,7 +922,7 @@ public class EcuListActivity extends AppCompatActivity implements EcuManager.Ecu
 
         // Launch baseline scan selection activity
         Intent intent = new Intent(this, BaselineScanSelectionActivity.class);
-        startActivityForResult(intent, REQUEST_CODE_SELECT_BASELINE_SCAN);
+        baselineScanPicker.launch(intent);
     }
 
 

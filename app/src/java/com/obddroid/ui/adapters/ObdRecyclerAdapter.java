@@ -10,6 +10,7 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.cardview.widget.CardView;
+import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.recyclerview.widget.StaggeredGridLayoutManager;
 
@@ -409,13 +410,13 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
             boolean isSelected = selectedPositions.contains(position);
             itemHolder.cardView.setCardBackgroundColor(isSelected ?
                 Color.parseColor("#3D5AFE") :
-                context.getResources().getColor(R.color.background_secondary));
+                ContextCompat.getColor(context, R.color.background_secondary));
 
             // Click and long-click to toggle selection
-            View.OnClickListener toggleListener = v -> toggleSelection(itemHolder.getAdapterPosition());
+            View.OnClickListener toggleListener = v -> toggleSelection(itemHolder.getBindingAdapterPosition());
             itemHolder.itemView.setOnClickListener(toggleListener);
             itemHolder.itemView.setOnLongClickListener(v -> {
-                toggleSelection(itemHolder.getAdapterPosition());
+                toggleSelection(itemHolder.getBindingAdapterPosition());
                 return true;
             });
         }

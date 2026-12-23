@@ -46,6 +46,7 @@ import java.util.Map;
 
 import com.obddroid.features.copilot.CoPilotFeature;
 import com.obddroid.features.copilot.ui.CoPilotActivity;
+import com.obddroid.utils.SystemBarColors;
 
 public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.ScanProgressListener {
 
@@ -102,7 +103,7 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
         setContentView(R.layout.activity_scan);
 
         // Set navigation bar color to match footer
-        getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
+        SystemBarColors.setNavigationBar(getWindow(), androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
 
         if (getSupportActionBar() != null) {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);

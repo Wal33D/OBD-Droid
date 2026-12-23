@@ -38,6 +38,7 @@ import com.obddroid.ui.adapters.ObdItemAdapter;
 import com.obddroid.ui.components.AutoHider;
 import com.obddroid.utils.ExportTask;
 import com.obddroid.utils.HelpDialogUtils;
+import com.obddroid.utils.SystemBarColors;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -116,8 +117,8 @@ public class ChartActivity extends AppCompatActivity {
         setTheme(R.style.AppTheme);
 
         // Set status bar and navigation bar colors
-        getWindow().setStatusBarColor(Color.parseColor("#212121"));
-        getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
+        SystemBarColors.setStatusBar(getWindow(), Color.parseColor("#212121"));
+        SystemBarColors.setNavigationBar(getWindow(), androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
 
         // Apply fullscreen based on preference
         if (MainActivity.prefs.getBoolean(MainActivity.PREF_FULLSCREEN, false)) {

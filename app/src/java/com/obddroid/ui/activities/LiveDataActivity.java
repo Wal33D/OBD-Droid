@@ -47,6 +47,7 @@ import com.obddroid.utils.SnackbarHelper;
 import com.obddroid.utils.PermissionManager;
 import com.obddroid.utils.HelpDialogUtils;
 import com.obddroid.custompid.CustomPidIntegration;
+import com.obddroid.utils.SystemBarColors;
 
 import androidx.localbroadcastmanager.content.LocalBroadcastManager;
 import android.content.BroadcastReceiver;
@@ -144,7 +145,7 @@ public class LiveDataActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_live_data);
 
-        getWindow().setNavigationBarColor(ContextCompat.getColor(this, R.color.background_secondary));
+        SystemBarColors.setNavigationBar(getWindow(), ContextCompat.getColor(this, R.color.background_secondary));
 
         if (getSupportActionBar() != null) {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);

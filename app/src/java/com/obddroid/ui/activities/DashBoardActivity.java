@@ -34,6 +34,7 @@ import com.github.anastr.speedviewlib.Gauge;
 
 import com.obddroid.ui.adapters.ObdGaugeAdapter;
 import com.obddroid.R;
+import com.obddroid.utils.SystemBarColors;
 
 import java.util.HashSet;
 import java.util.Objects;
@@ -188,8 +189,8 @@ public class DashBoardActivity extends AppCompatActivity
 		setTheme(R.style.AppTheme);
 
 		// Set status bar and navigation bar colors to match our theme
-		getWindow().setStatusBarColor(Color.parseColor("#212121"));
-		getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
+		SystemBarColors.setStatusBar(getWindow(), Color.parseColor("#212121"));
+		SystemBarColors.setNavigationBar(getWindow(), androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
 
 		// Apply full screen based on preference using modern WindowInsetsController
 		if(MainActivity.prefs.getBoolean(MainActivity.PREF_FULLSCREEN, false))

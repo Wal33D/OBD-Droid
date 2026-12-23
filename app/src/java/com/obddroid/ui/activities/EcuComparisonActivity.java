@@ -21,10 +21,12 @@ import com.obddroid.ecu.EcuInfo;
 import com.obddroid.ecu.EcuScan;
 import com.obddroid.services.VehicleManager;
 import com.obddroid.utils.ReportFileWriter;
+import com.obddroid.utils.SystemBarColors;
 
 import java.io.IOException;
 import java.io.Serializable;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -61,7 +63,7 @@ public class EcuComparisonActivity extends AppCompatActivity {
         setContentView(R.layout.activity_ecu_comparison);
 
         // Set navigation bar color to match footer
-        getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));  // #212121
+        SystemBarColors.setNavigationBar(getWindow(), androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));  // #212121
 
         // Set up action bar with back button
         if (getSupportActionBar() != null) {
@@ -91,8 +93,11 @@ public class EcuComparisonActivity extends AppCompatActivity {
         this.baselineScan = getSerializableExtraCompat(EXTRA_BASELINE_SCAN, EcuScan.class);
         Serializable currentEcusSerializable = getSerializableExtraCompat(EXTRA_CURRENT_ECUS);
         if (currentEcusSerializable instanceof List) {
-            //noinspection unchecked
-            this.currentEcus = (List<EcuInfo>) currentEcusSerializable;
+            List<EcuInfo> ecus = new ArrayList<>();
+            for (Object ecu : (List<?>) currentEcusSerializable) {
+                ecus.add((EcuInfo) ecu);
+            }
+            this.currentEcus = ecus;
         }
         this.isCurrentFromImport = getIntent().getBooleanExtra(EXTRA_IS_FROM_IMPORT, false);
         this.currentImportFilename = getIntent().getStringExtra(EXTRA_IMPORT_FILENAME);

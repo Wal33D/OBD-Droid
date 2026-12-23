@@ -20,6 +20,7 @@ import com.obddroid.ui.components.VehicleInfoFooter;
 import com.obddroid.ecu.EcuScan;
 import com.obddroid.ecu.EcuScanHistoryManager;
 import com.obddroid.services.VehicleManager;
+import com.obddroid.utils.SystemBarColors;
 
 import java.text.SimpleDateFormat;
 import java.util.List;
@@ -47,7 +48,7 @@ public class BaselineScanSelectionActivity extends AppCompatActivity {
         setContentView(R.layout.activity_baseline_scan_selection);
 
         // Set navigation bar color to match footer
-        getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));  // #212121
+        SystemBarColors.setNavigationBar(getWindow(), androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));  // #212121
 
         // Set up action bar
         if (getSupportActionBar() != null) {

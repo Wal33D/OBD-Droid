@@ -249,7 +249,7 @@ public class CsvLoggingService extends Service {
             writerToClose.quitSafely();
         }
 
-        stopForeground(true);
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
 
         if (outputFile != null && outputFile.exists()) {
             showFinishedNotification(outputFile, dueToInactivity);

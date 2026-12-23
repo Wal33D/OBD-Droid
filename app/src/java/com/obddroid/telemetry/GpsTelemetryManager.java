@@ -4,9 +4,7 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.location.Location;
-import android.location.LocationListener;
 import android.location.LocationManager;
-import android.os.Bundle;
 import android.os.Looper;
 import android.util.Log;
 
@@ -14,6 +12,7 @@ import androidx.annotation.MainThread;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
+import androidx.core.location.LocationListenerCompat;
 
 import com.obddroid.R;
 import com.obddroid.connection.LinkService;
@@ -30,7 +29,7 @@ import java.util.Map;
  * {@link ValueStore} (reserved PIDs F100-F104, spec 6.4), so the rest of the app (live data,
  * CSV logging, remote telemetry) can consume it just like vehicle data.
  */
-public class GpsTelemetryManager implements LocationListener {
+public class GpsTelemetryManager implements LocationListenerCompat {
 
     private static final String TAG = "GpsTelemetry";
 
@@ -184,7 +183,6 @@ public class GpsTelemetryManager implements LocationListener {
 
     @Override public void onProviderEnabled(@NonNull String provider) { }
     @Override public void onProviderDisabled(@NonNull String provider) { }
-    @Override public void onStatusChanged(String provider, int status, Bundle extras) { }
 
     private double normaliseBearing(float bearing) {
         if (bearing < 0f) {

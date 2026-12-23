@@ -19,6 +19,7 @@ import com.obddroid.features.vehiclehistory.model.AutoCheckReport;
 import com.obddroid.services.VehicleManager;
 import com.obddroid.ui.components.VehicleInfoFooter;
 import com.obddroid.utils.SnackbarHelper;
+import com.obddroid.utils.SystemBarColors;
 
 /**
  * Vehicle history (AutoCheck) for the connected vehicle's VIN.
@@ -62,7 +63,7 @@ public class AutoCheckActivity extends AppCompatActivity {
         setContentView(R.layout.activity_autocheck);
 
         // Set navigation bar color to match footer
-        getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
+        SystemBarColors.setNavigationBar(getWindow(), androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
 
         if (getSupportActionBar() != null) {
             getSupportActionBar().setTitle("Vehicle History");

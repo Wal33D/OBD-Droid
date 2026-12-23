@@ -57,9 +57,11 @@ final class LegacyValueForwarder {
         this.list = list;
         list.addPvChangeListener(listListener,
                 PvChangeEvent.PV_ADDED | PvChangeEvent.PV_MODIFIED | PvChangeEvent.PV_CLEARED);
-        List<Object> current;
+        List<Object> current = new ArrayList<>();
         synchronized (list) {
-            current = new ArrayList<>(list.values());
+            for (Object pv : list.values()) {
+                current.add(pv);
+            }
         }
         for (Object pv : current) {
             track(pv);

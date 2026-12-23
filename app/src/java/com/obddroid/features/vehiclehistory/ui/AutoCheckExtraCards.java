@@ -10,6 +10,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.cardview.widget.CardView;
+import androidx.core.content.ContextCompat;
 
 import com.obddroid.R;
 import com.obddroid.features.vehiclehistory.model.AutoCheckReport;
@@ -134,7 +135,7 @@ final class AutoCheckExtraCards {
         );
         cardParams.setMargins(0, 0, 0, (int) res.getDimension(R.dimen.spacing_large));
         card.setLayoutParams(cardParams);
-        card.setCardBackgroundColor(res.getColor(R.color.background_secondary));
+        card.setCardBackgroundColor(ContextCompat.getColor(context, R.color.background_secondary));
         card.setRadius(res.getDimension(R.dimen.card_corner_radius));
         card.setCardElevation(res.getDimension(R.dimen.elevation_content_card));
         card.addView(content);

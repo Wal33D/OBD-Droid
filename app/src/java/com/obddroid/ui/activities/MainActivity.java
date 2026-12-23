@@ -102,6 +102,7 @@ import com.obddroid.services.VehicleManager;
 import com.obddroid.services.discovery.DiscoveryManager;
 import com.obddroid.R;
 import com.obddroid.utils.DebugLog;
+import com.obddroid.utils.SystemBarColors;
 
 import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
@@ -793,8 +794,8 @@ public class MainActivity extends AppCompatActivity
         LegacyCodeList.install(dtcDescriptions);
 
         // Set status bar and navigation bar colors to match our theme right away
-        getWindow().setStatusBarColor(Color.parseColor("#212121"));
-        getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
+        SystemBarColors.setStatusBar(getWindow(), Color.parseColor("#212121"));
+        SystemBarColors.setNavigationBar(getWindow(), androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
 
         // get additional permissions
         // Storage permission: only Android 9 and below need it (exports use MediaStore on 10+,
@@ -1768,7 +1769,7 @@ public class MainActivity extends AppCompatActivity
             if (prefs.getBoolean(PREF_FULLSCREEN, false))
             {
                 // Ultra-dark mode: hide status bar and make everything black
-                getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
+                SystemBarColors.setNavigationBar(getWindow(), androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
 
                 // Hide status and navigation bars using modern API
                 if (windowInsetsController != null) {
@@ -1784,7 +1785,7 @@ public class MainActivity extends AppCompatActivity
             else
             {
                 // Show the status bar and restore dark grey theme
-                getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
+                SystemBarColors.setNavigationBar(getWindow(), androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
 
                 // Show status and navigation bars using modern API
                 if (windowInsetsController != null) {
@@ -1800,8 +1801,8 @@ public class MainActivity extends AppCompatActivity
 
         // Always set default colors in regular mode
         if (!prefs.getBoolean(PREF_FULLSCREEN, false)) {
-            getWindow().setStatusBarColor(Color.parseColor("#212121"));
-            getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
+            SystemBarColors.setStatusBar(getWindow(), Color.parseColor("#212121"));
+            SystemBarColors.setNavigationBar(getWindow(), androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
         }
 
 

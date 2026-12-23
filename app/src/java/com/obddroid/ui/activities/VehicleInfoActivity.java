@@ -26,6 +26,7 @@ import com.obddroid.ui.components.VehicleInfoFooter;
 import com.obddroid.utils.HelpDialogUtils;
 import com.obddroid.utils.ReportFileWriter;
 import com.obddroid.utils.SnackbarHelper;
+import com.obddroid.utils.SystemBarColors;
 import com.obddroid.utils.VehicleData;
 
 import java.io.IOException;
@@ -58,7 +59,7 @@ public class VehicleInfoActivity extends AppCompatActivity {
         setContentView(R.layout.activity_vehicle_info);
 
         // Set navigation bar to black
-        getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
+        SystemBarColors.setNavigationBar(getWindow(), androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
 
         // Set up action bar
         if (getSupportActionBar() != null) {

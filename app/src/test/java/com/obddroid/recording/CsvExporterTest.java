@@ -118,7 +118,7 @@ public class CsvExporterTest {
     public void uiExp02_numbersUseADotInADecimalCommaLocale() throws Exception {
         Locale saved = Locale.getDefault();
         try {
-            for (Locale l : new Locale[] {Locale.GERMANY, new Locale("fr", "FR"), new Locale("ar", "EG")}) {
+            for (Locale l : new Locale[] {Locale.GERMANY, Locale.forLanguageTag("fr-FR"), Locale.forLanguageTag("ar-EG")}) {
                 Locale.setDefault(l);
                 String out = csv(RecordingTestData.sample(), new CsvFormat(FieldSeparator.SEMICOLON, LineSeparator.LF,
                         false, false));

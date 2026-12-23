@@ -11,7 +11,7 @@
         android:layout_width="0dp"
         android:layout_weight="1"
         android:layout_height="wrap_content"
-        android:text="Engine Speed"
+        android:text="@string/sample_value_name"
         android:textSize="14sp"
         android:textColor="@color/text_secondary_dark"/>
 
@@ -19,7 +19,7 @@
         android:id="@+id/data_value"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="2500 RPM"
+        android:text="@string/sample_value"
         android:textSize="14sp"
         android:textStyle="bold"
         android:fontFamily="monospace"

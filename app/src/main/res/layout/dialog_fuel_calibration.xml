@@ -18,7 +18,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Calibrate Fuel Economy"
+            android:text="@string/fuel_calibration_calibrate_fuel_economy"
             android:textSize="20sp"
             android:textStyle="bold"
             android:textColor="#00ACC1"
@@ -27,7 +27,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Improve accuracy by entering your fill-up data"
+            android:text="@string/fuel_calibration_improve_accuracy_by_entering"
             android:textSize="14sp"
             android:textColor="#CCCCCC"/>
     </LinearLayout>
@@ -47,7 +47,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="After filling up your tank, enter:"
+                android:text="@string/fuel_calibration_after_filling_up_your_tank"
                 android:textSize="16sp"
                 android:textColor="#333333"
                 android:textStyle="bold"
@@ -57,7 +57,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Miles driven since last fill-up"
+                android:text="@string/fuel_calibration_miles_driven_since_last_fill_up"
                 android:textSize="14sp"
                 android:textColor="#666666"
                 android:paddingBottom="8dp"/>
@@ -66,7 +66,7 @@
                 android:id="@+id/input_miles_driven"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:hint="e.g., 287.5"
+                android:hint="@string/fuel_calibration_input_miles_driven"
                 android:inputType="numberDecimal"
                 android:textSize="16sp"
                 android:padding="12dp"
@@ -77,7 +77,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Gallons added at pump"
+                android:text="@string/fuel_calibration_gallons_added_at_pump"
                 android:textSize="14sp"
                 android:textColor="#666666"
                 android:paddingBottom="8dp"/>
@@ -86,7 +86,7 @@
                 android:id="@+id/input_gallons_added"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:hint="e.g., 9.8"
+                android:hint="@string/fuel_calibration_input_gallons_added"
                 android:inputType="numberDecimal"
                 android:textSize="16sp"
                 android:padding="12dp"
@@ -107,7 +107,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Calibration Results"
+                    android:text="@string/fuel_calibration_calibration_results"
                     android:textSize="16sp"
                     android:textStyle="bold"
                     android:textColor="#333333"
@@ -123,7 +123,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Actual MPG:"
+                        android:text="@string/fuel_calibration_actual_mpg"
                         android:textSize="14sp"
                         android:textColor="#666666"/>
 
@@ -131,7 +131,7 @@
                         android:id="@+id/actual_mpg_value"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="29.3"
+                        android:text="@string/sample_actual_mpg"
                         android:textSize="16sp"
                         android:textStyle="bold"
                         android:textColor="#00ACC1"/>
@@ -147,7 +147,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="App showed:"
+                        android:text="@string/fuel_calibration_app_showed"
                         android:textSize="14sp"
                         android:textColor="#666666"/>
 
@@ -155,7 +155,7 @@
                         android:id="@+id/app_mpg_value"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="25.1"
+                        android:text="@string/sample_app_mpg"
                         android:textSize="16sp"
                         android:textStyle="bold"
                         android:textColor="#FF6B6B"/>
@@ -177,7 +177,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Current VE:"
+                        android:text="@string/fuel_calibration_current_ve"
                         android:textSize="14sp"
                         android:textColor="#666666"/>
 
@@ -185,7 +185,7 @@
                         android:id="@+id/current_ve_value"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="85%"
+                        android:text="@string/sample_current_ve"
                         android:textSize="14sp"
                         android:textColor="#666666"/>
                 </LinearLayout>
@@ -199,7 +199,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="New VE:"
+                        android:text="@string/fuel_calibration_new_ve"
                         android:textSize="16sp"
                         android:textStyle="bold"
                         android:textColor="#333333"/>
@@ -208,7 +208,7 @@
                         android:id="@+id/new_ve_value"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="99%"
+                        android:text="@string/sample_new_ve"
                         android:textSize="18sp"
                         android:textStyle="bold"
                         android:textColor="#4CAF50"/>
@@ -217,7 +217,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="This will improve future calculations"
+                    android:text="@string/fuel_calibration_this_will_improve_future"
                     android:textSize="12sp"
                     android:textColor="#999999"
                     android:paddingTop="8dp"
@@ -237,7 +237,7 @@
                     style="?android:attr/borderlessButtonStyle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Cancel"
+                    android:text="@string/common_cancel"
                     android:textColor="#666666"
                     android:paddingHorizontal="16dp"/>
 
@@ -246,7 +246,7 @@
                     style="?android:attr/borderlessButtonStyle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Calculate"
+                    android:text="@string/fuel_calibration_calculate"
                     android:textColor="#00ACC1"
                     android:textStyle="bold"
                     android:paddingHorizontal="16dp"/>
@@ -256,7 +256,7 @@
                     style="?android:attr/borderlessButtonStyle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Apply &amp; Save"
+                    android:text="@string/fuel_calibration_apply_save"
                     android:textColor="#4CAF50"
                     android:textStyle="bold"
                     android:paddingHorizontal="16dp"

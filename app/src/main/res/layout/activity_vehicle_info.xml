@@ -39,7 +39,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="ℹ️"
+                        android:text="@string/vehicle_info_icon_about"
                         android:textSize="20sp"
                         android:layout_marginEnd="10dp"/>
 
@@ -52,7 +52,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Data Source: NHTSA"
+                            android:text="@string/vehicle_info_data_source_nhtsa"
                             android:textColor="#1A1A1A"
                             android:textSize="14sp"
                             android:textStyle="bold"
@@ -61,7 +61,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Official vehicle information from the National Highway Traffic Safety Administration"
+                            android:text="@string/vehicle_info_official_vehicle_information"
                             android:textColor="#2A2A2A"
                             android:textSize="11sp"
                             android:layout_marginTop="2dp"
@@ -111,14 +111,14 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="🚗"
+                    android:text="@string/vehicle_info_icon_car"
                     android:textSize="64sp"
                     android:layout_marginBottom="@dimen/spacing_medium"/>
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="No Vehicle Data Available"
+                    android:text="@string/vehicle_info_no_vehicle_data_available"
                     android:textColor="@color/text_primary_dark"
                     android:textSize="18sp"
                     android:textStyle="bold"
@@ -127,7 +127,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Connect to a vehicle to view decoded VIN information"
+                    android:text="@string/vehicle_info_connect_to_a_vehicle_to_view"
                     android:textColor="@color/text_secondary_dark"
                     android:textSize="@dimen/text_body"
                     android:gravity="center"

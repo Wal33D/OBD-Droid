@@ -36,7 +36,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="🚨"
+                        android:text="@string/recalls_icon"
                         android:textSize="20sp"
                         android:layout_marginEnd="10dp"/>
 
@@ -49,7 +49,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Safety Recalls"
+                            android:text="@string/recalls_safety_recalls"
                             android:textColor="#1A1A1A"
                             android:textSize="14sp"
                             android:textStyle="bold"
@@ -58,7 +58,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Check for official NHTSA safety recalls on your vehicle"
+                            android:text="@string/recalls_check_for_official_nhtsa_safety"
                             android:textColor="#2A2A2A"
                             android:textSize="11sp"
                             android:layout_marginTop="2dp"
@@ -199,7 +199,7 @@
                             android:id="@+id/recalls_status_text"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Searching for safety recalls..."
+                            android:text="@string/recalls_searching_for_safety_recalls"
                             android:textSize="@dimen/text_body"
                             android:textColor="@color/text_secondary_dark"
                             android:textAlignment="center"
@@ -334,7 +334,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="⚠️"
+                                android:text="@string/recalls_icon_note"
                                 android:textColor="@color/text_primary_dark"
                                 android:textSize="24sp"
                                 android:layout_marginBottom="@dimen/spacing_small" />
@@ -384,7 +384,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="✓"
+                            android:text="@string/icon_check"
                             android:textSize="64sp"
                             android:textColor="@color/fault_success"
                             android:layout_marginBottom="@dimen/spacing_large" />
@@ -392,7 +392,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="No Recalls Found"
+                            android:text="@string/recalls_no_recalls_found"
                             android:textSize="@dimen/text_section_header"
                             android:textStyle="bold"
                             android:textColor="@color/text_primary_dark"
@@ -401,7 +401,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Great news! There are no active safety recalls for this vehicle."
+                            android:text="@string/recalls_great_news_there_are_no_active"
                             android:textSize="@dimen/text_caption"
                             android:textColor="@color/text_tertiary_dark"
                             android:textAlignment="center"
@@ -430,7 +430,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="⚠️ Error"
+                            android:text="@string/recalls_error"
                             android:textSize="@dimen/text_section_header"
                             android:textStyle="bold"
                             android:textColor="@color/text_primary_dark"

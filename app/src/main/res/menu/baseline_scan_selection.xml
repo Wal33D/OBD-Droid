@@ -4,19 +4,19 @@
 
     <item
         android:id="@+id/action_import_csv"
-        android:title="Import CSV"
+        android:title="@string/baseline_scan_selection_import_csv"
         android:icon="@drawable/ic_file_download_24"
         app:showAsAction="never" />
 
     <item
         android:id="@+id/action_clear_all"
-        android:title="Clear All Scans"
+        android:title="@string/baseline_scan_selection_clear_all_scans"
         android:icon="@drawable/ic_delete_24"
         app:showAsAction="never" />
 
     <item
         android:id="@+id/action_about"
-        android:title="Help"
+        android:title="@string/common_help"
         android:icon="@drawable/ic_info_24"
         app:showAsAction="never" />
 

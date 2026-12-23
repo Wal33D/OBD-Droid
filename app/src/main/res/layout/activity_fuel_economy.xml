@@ -54,7 +54,7 @@
                             android:layout_width="0dp"
                             android:layout_weight="1"
                             android:layout_height="wrap_content"
-                            android:text="Vehicle Stopped - MPG calculation paused"
+                            android:text="@string/fuel_economy_vehicle_stopped_mpg_calculation"
                             android:textSize="@dimen/text_small_value"
                             android:textColor="@color/text_primary_dark" />
 
@@ -63,7 +63,7 @@
                             android:id="@+id/vehicle_speed_value"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="0 mph"
+                            android:text="@string/fuel_economy_0_mph"
                             android:textSize="@dimen/text_small_value"
                             android:textStyle="bold"
                             android:textColor="@color/text_secondary_dark"
@@ -126,7 +126,7 @@
                                     <TextView
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:text="Inst"
+                                        android:text="@string/fuel_economy_inst"
                                         android:textSize="@dimen/text_label"
                                         android:textStyle="italic"
                                         android:textColor="@color/text_secondary_dark" />
@@ -134,7 +134,7 @@
                                     <TextView
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:text="mpg"
+                                        android:text="@string/fuel_economy_mpg"
                                         android:textSize="@dimen/text_label"
                                         android:textStyle="italic"
                                         android:textColor="@color/text_secondary_dark" />
@@ -180,7 +180,7 @@
                                     <TextView
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:text="Avg"
+                                        android:text="@string/fuel_economy_avg"
                                         android:textSize="@dimen/text_label"
                                         android:textStyle="italic"
                                         android:textColor="@color/text_secondary_dark" />
@@ -188,7 +188,7 @@
                                     <TextView
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:text="mpg"
+                                        android:text="@string/fuel_economy_mpg"
                                         android:textSize="@dimen/text_label"
                                         android:textStyle="italic"
                                         android:textColor="@color/text_secondary_dark" />
@@ -208,7 +208,7 @@
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="AVERAGE FUEL ECONOMY"
+                            android:text="@string/fuel_economy_average_fuel_economy"
                             android:textSize="@dimen/text_caption"
                             android:textStyle="bold"
                             android:textColor="@color/text_primary_dark"
@@ -266,7 +266,7 @@
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="%"
+                                    android:text="@string/fuel_economy_percent"
                                     android:textSize="@dimen/text_small_value"
                                     android:textColor="@color/text_secondary_dark"
                                     android:layout_marginStart="@dimen/spacing_xs" />
@@ -275,7 +275,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="FUEL LEVEL"
+                                android:text="@string/fuel_economy_fuel_level"
                                 android:textSize="@dimen/text_label"
                                 android:textStyle="bold"
                                 android:textColor="@color/text_secondary_dark"
@@ -326,7 +326,7 @@
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="miles"
+                                    android:text="@string/fuel_economy_miles"
                                     android:textSize="@dimen/text_caption"
                                     android:textColor="@color/text_secondary_dark"
                                     android:layout_marginStart="@dimen/spacing_xs" />
@@ -335,7 +335,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="RANGE"
+                                android:text="@string/fuel_economy_range"
                                 android:textSize="@dimen/text_label"
                                 android:textStyle="bold"
                                 android:textColor="@color/text_secondary_dark"
@@ -387,7 +387,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="gal/h"
+                                android:text="@string/fuel_economy_gal_h"
                                 android:textSize="@dimen/text_caption"
                                 android:textColor="@color/text_secondary_dark"
                                 android:layout_marginStart="@dimen/spacing_xs" />
@@ -405,7 +405,7 @@
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="FUEL FLOW"
+                            android:text="@string/fuel_economy_fuel_flow"
                             android:textSize="@dimen/text_label"
                             android:textStyle="bold"
                             android:textColor="@color/text_secondary_dark"
@@ -463,7 +463,7 @@
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="%"
+                                    android:text="@string/fuel_economy_percent"
                                     android:textSize="@dimen/text_small_value"
                                     android:textColor="@color/text_secondary_dark"
                                     android:layout_marginStart="@dimen/spacing_xs" />
@@ -472,7 +472,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="THROTTLE"
+                                android:text="@string/fuel_economy_throttle"
                                 android:textSize="@dimen/text_label"
                                 android:textStyle="bold"
                                 android:textColor="@color/text_secondary_dark"
@@ -523,7 +523,7 @@
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="hrs"
+                                    android:text="@string/fuel_economy_hrs"
                                     android:textSize="@dimen/text_caption"
                                     android:textColor="@color/text_secondary_dark"
                                     android:layout_marginStart="@dimen/spacing_xs" />
@@ -532,7 +532,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="TIME TO EMPTY"
+                                android:text="@string/fuel_economy_time_to_empty"
                                 android:textSize="@dimen/text_label"
                                 android:textStyle="bold"
                                 android:textColor="@color/text_secondary_dark"

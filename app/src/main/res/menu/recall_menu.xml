@@ -13,14 +13,14 @@
             <item
                 android:id="@+id/action_refresh_recalls"
                 android:icon="@drawable/ic_refresh_24"
-                android:title="Refresh"
+                android:title="@string/common_refresh"
                 app:iconTint="@color/text_secondary_dark"
                 app:showAsAction="never" />
 
             <item
                 android:id="@+id/action_save_report"
                 android:icon="@drawable/ic_file_upload_24"
-                android:title="Save Report"
+                android:title="@string/common_save_report"
                 app:iconTint="@color/text_secondary_dark"
                 app:showAsAction="never" />
         </menu>

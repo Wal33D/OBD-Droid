@@ -34,7 +34,7 @@
             android:textSize="16sp"
             android:textColor="?android:attr/textColorPrimary"
             android:textStyle="bold"
-            android:text="Device Name"
+            android:text="@string/common_device_name"
             android:maxLines="1"
             android:ellipsize="end"/>
 
@@ -44,7 +44,7 @@
             android:layout_height="wrap_content"
             android:textSize="14sp"
             android:textColor="?android:attr/textColorSecondary"
-            android:text="Tap to connect • Hold for details"
+            android:text="@string/device_item_modern_tap_to_connect_hold_for_details"
             android:layout_marginTop="2dp"/>
 
     </LinearLayout>

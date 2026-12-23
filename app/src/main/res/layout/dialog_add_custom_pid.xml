@@ -12,7 +12,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Required Fields"
+            android:text="@string/add_custom_pid_required_fields"
             android:textStyle="bold"
             android:textSize="14sp"
             android:layout_marginBottom="8dp" />
@@ -21,14 +21,14 @@
             android:id="@+id/et_pid_name"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Name (e.g., Boost Pressure)"
+            android:hint="@string/add_custom_pid_name_e_g_boost_pressure"
             android:inputType="textCapWords" />
 
         <EditText
             android:id="@+id/et_pid_hex"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="PID Hex (e.g., 221634)"
+            android:hint="@string/add_custom_pid_pid_hex_e_g_221634"
             android:inputType="textNoSuggestions"
             android:digits="0123456789ABCDEFabcdef" />
 
@@ -36,20 +36,20 @@
             android:id="@+id/et_formula"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Formula (e.g., (A*256+B)/10)"
+            android:hint="@string/add_custom_pid_formula_e_g_a_256_b_10"
             android:inputType="textNoSuggestions" />
 
         <EditText
             android:id="@+id/et_units"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Units (e.g., kPa, °C, PSI)"
+            android:hint="@string/add_custom_pid_units_e_g_kpa_c_psi"
             android:inputType="text" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Vehicle-Specific (Optional)"
+            android:text="@string/add_custom_pid_vehicle_specific_optional"
             android:textStyle="bold"
             android:textSize="14sp"
             android:layout_marginTop="16dp"
@@ -59,27 +59,27 @@
             android:id="@+id/et_make"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Make (e.g., Subaru) - leave empty for universal"
+            android:hint="@string/add_custom_pid_make_e_g_subaru_leave_empty_for"
             android:inputType="textCapWords" />
 
         <EditText
             android:id="@+id/et_model"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Model (e.g., WRX, STI) - optional"
+            android:hint="@string/add_custom_pid_model_e_g_wrx_sti_optional"
             android:inputType="textCapWords" />
 
         <EditText
             android:id="@+id/et_years"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Years (e.g., 2008-2021 or 2020) - optional"
+            android:hint="@string/add_custom_pid_years_e_g_2008_2021_or_2020"
             android:inputType="text" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Additional Info"
+            android:text="@string/add_custom_pid_additional_info"
             android:textStyle="bold"
             android:textSize="14sp"
             android:layout_marginTop="16dp"
@@ -89,7 +89,7 @@
             android:id="@+id/et_description"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Description - optional"
+            android:hint="@string/add_custom_pid_description_optional"
             android:inputType="textMultiLine"
             android:minLines="2"
             android:gravity="top" />
@@ -97,7 +97,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Formula Variables:\nA, B, C, D = OBD response bytes\nOperations: +, -, *, /, ^, (), min(), max(), abs()"
+            android:text="@string/add_custom_pid_formula_variables_a_b_c_d_obd"
             android:textSize="11sp"
             android:textColor="@android:color/darker_gray"
             android:layout_marginTop="8dp" />

@@ -4,19 +4,19 @@
 
     <item
         android:id="@+id/action_import"
-        android:title="Import PIDs"
+        android:title="@string/custom_pid_manager_import_pids"
         android:icon="@android:drawable/ic_menu_upload"
         app:showAsAction="never" />
 
     <item
         android:id="@+id/action_export"
-        android:title="Export PIDs"
+        android:title="@string/custom_pid_manager_export_pids"
         android:icon="@android:drawable/ic_menu_save"
         app:showAsAction="never" />
 
     <item
         android:id="@+id/action_info"
-        android:title="Help"
+        android:title="@string/common_help"
         android:icon="@drawable/ic_info_24"
         app:showAsAction="never" />
 

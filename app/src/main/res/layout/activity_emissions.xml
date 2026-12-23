@@ -45,7 +45,7 @@
                         android:id="@+id/status_icon"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="✓"
+                        android:text="@string/icon_check"
                         android:textSize="32sp"
                         android:textColor="#1A1A1A"
                         android:layout_marginEnd="12dp"/>
@@ -60,7 +60,7 @@
                             android:id="@+id/overall_status_text"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="READY FOR EMISSIONS TEST"
+                            android:text="@string/emissions_ready_for_emissions_test"
                             android:textColor="#1A1A1A"
                             android:textSize="16sp"
                             android:textStyle="bold"
@@ -70,7 +70,7 @@
                             android:id="@+id/overall_status_subtext"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="All monitors complete • All systems operational"
+                            android:text="@string/emissions_all_monitors_complete_all"
                             android:textColor="#2A2A2A"
                             android:textSize="11sp"
                             android:layout_marginTop="2dp"
@@ -80,7 +80,7 @@
                             android:id="@+id/last_updated_text"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Last updated: --"
+                            android:text="@string/emissions_last_updated"
                             android:textColor="#1A1A1A"
                             android:textSize="10sp"
                             android:layout_marginTop="4dp"
@@ -132,7 +132,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="🌿"
+                android:text="@string/emissions_icon"
                 android:textSize="64sp"
                 android:layout_marginBottom="@dimen/spacing_large" />
 

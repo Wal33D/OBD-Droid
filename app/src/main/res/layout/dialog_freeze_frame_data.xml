@@ -38,7 +38,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Freeze Frame Data"
+                    android:text="@string/freeze_frame_data"
                     android:textSize="20sp"
                     android:textStyle="bold"
                     android:textColor="@color/text_primary_dark"/>
@@ -47,7 +47,7 @@
                     android:id="@+id/freeze_frame_code"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="P0301 - Cylinder 1 Misfire"
+                    android:text="@string/sample_freeze_frame_code"
                     android:textSize="14sp"
                     android:textColor="@color/text_secondary_dark"
                     android:layout_marginTop="4dp"/>
@@ -78,7 +78,7 @@
                     android:id="@+id/btn_refresh"
                     android:layout_width="wrap_content"
                     android:layout_height="40dp"
-                    android:text="REFRESH"
+                    android:text="@string/freeze_frame_data_refresh"
                     android:textColor="@color/colorAccent"
                     android:textSize="14sp"
                     android:textStyle="bold"
@@ -92,7 +92,7 @@
                     android:id="@+id/btn_close"
                     android:layout_width="wrap_content"
                     android:layout_height="40dp"
-                    android:text="CLOSE"
+                    android:text="@string/common_close_caps"
                     android:textColor="@color/fault_success"
                     android:textSize="14sp"
                     android:textStyle="bold"
@@ -127,7 +127,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Loading freeze frame data..."
+                    android:text="@string/freeze_frame_data_loading_freeze_frame_data"
                     android:textSize="16sp"
                     android:textColor="@color/text_secondary_dark"
                     android:layout_marginTop="16dp"/>
@@ -170,7 +170,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="No Freeze Frame Available"
+                    android:text="@string/freeze_frame_data_no_freeze_frame_available"
                     android:textSize="18sp"
                     android:textStyle="bold"
                     android:textColor="@color/text_primary_dark"
@@ -179,7 +179,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="This code may not have captured snapshot data"
+                    android:text="@string/freeze_frame_data_this_code_may_not_have_captured"
                     android:textSize="14sp"
                     android:textColor="@color/text_secondary_dark"
                     android:textAlignment="center"

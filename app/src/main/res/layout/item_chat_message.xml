@@ -82,7 +82,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="CoPilot"
+                    android:text="@string/chat_message_copilot"
                     android:textColor="@color/colorAccent"
                     android:textSize="12sp"
                     android:textStyle="bold"
@@ -135,7 +135,7 @@
                     android:layout_height="32dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:src="@android:drawable/ic_lock_silent_mode_off"
-                    android:contentDescription="Play audio"
+                    android:contentDescription="@string/chat_message_play_audio"
                     android:scaleType="centerInside"
                     android:padding="4dp"
                     app:tint="@color/colorAccent" />

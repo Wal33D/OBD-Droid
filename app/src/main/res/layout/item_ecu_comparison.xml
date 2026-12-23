@@ -47,7 +47,7 @@
                     android:id="@+id/ecu_name"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="ECM-EngineControl"
+                    android:text="@string/sample_ecu_name"
                     android:textSize="15sp"
                     android:textStyle="bold"
                     android:textColor="#FFFFFF"/>
@@ -56,7 +56,7 @@
                     android:id="@+id/status_text"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="No changes"
+                    android:text="@string/common_no_changes"
                     android:textSize="12sp"
                     android:textColor="#4CAF50"
                     android:layout_marginTop="2dp"/>
@@ -66,7 +66,7 @@
                 android:id="@+id/ecu_address"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="0x7E8"
+                android:text="@string/sample_ecu_address"
                 android:textSize="11sp"
                 android:textStyle="bold"
                 android:textColor="#FFFFFF"
@@ -97,7 +97,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Cal ID:"
+                    android:text="@string/common_cal_id"
                     android:textSize="11sp"
                     android:textColor="#A5D6A7"
                     android:textStyle="bold"
@@ -108,7 +108,7 @@
                     android:id="@+id/ecu_calibration_id"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="CAL12345"
+                    android:text="@string/sample_cal_id_short"
                     android:textSize="12sp"
                     android:textColor="#FFFFFF"
                     android:fontFamily="monospace" />
@@ -126,7 +126,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="CVN:"
+                    android:text="@string/common_cvn"
                     android:textSize="11sp"
                     android:textColor="#A5D6A7"
                     android:textStyle="bold"
@@ -137,7 +137,7 @@
                     android:id="@+id/ecu_calibration_verification"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="0x12345678"
+                    android:text="@string/sample_cvn_hex"
                     android:textSize="12sp"
                     android:textColor="#FFFFFF"
                     android:fontFamily="monospace" />
@@ -167,7 +167,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Calibration ID"
+                    android:text="@string/ecu_comparison_calibration_id"
                     android:textSize="11sp"
                     android:textColor="#A5D6A7"
                     android:textStyle="bold"/>
@@ -181,7 +181,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Was:"
+                        android:text="@string/ecu_comparison_was"
                         android:textSize="11sp"
                         android:textColor="#90A4AE"
                         android:layout_marginEnd="8dp"
@@ -191,7 +191,7 @@
                         android:id="@+id/cal_id_old"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="2769011200190170"
+                        android:text="@string/sample_cal_id"
                         android:textSize="11sp"
                         android:textColor="#B0BEC5"
                         android:fontFamily="monospace"/>
@@ -206,7 +206,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Now:"
+                        android:text="@string/ecu_comparison_now"
                         android:textSize="11sp"
                         android:textColor="#FF9800"
                         android:textStyle="bold"
@@ -217,7 +217,7 @@
                         android:id="@+id/cal_id_new"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="2769011200190999"
+                        android:text="@string/sample_cal_id_new"
                         android:textSize="11sp"
                         android:textColor="#FFB74D"
                         android:fontFamily="monospace"
@@ -237,7 +237,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Calibration Verification Number"
+                    android:text="@string/ecu_comparison_calibration_verification_number"
                     android:textSize="11sp"
                     android:textColor="#A5D6A7"
                     android:textStyle="bold"/>
@@ -251,7 +251,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Was:"
+                        android:text="@string/ecu_comparison_was"
                         android:textSize="11sp"
                         android:textColor="#90A4AE"
                         android:layout_marginEnd="8dp"
@@ -261,7 +261,7 @@
                         android:id="@+id/cvn_old"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="EB854939"
+                        android:text="@string/sample_cvn"
                         android:textSize="11sp"
                         android:textColor="#B0BEC5"
                         android:fontFamily="monospace"/>
@@ -276,7 +276,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Now:"
+                        android:text="@string/ecu_comparison_now"
                         android:textSize="11sp"
                         android:textColor="#FF9800"
                         android:textStyle="bold"
@@ -287,7 +287,7 @@
                         android:id="@+id/cvn_new"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="FF123ABC"
+                        android:text="@string/sample_cvn_new"
                         android:textSize="11sp"
                         android:textColor="#FFB74D"
                         android:fontFamily="monospace"

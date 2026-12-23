@@ -30,7 +30,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Save Emissions Report"
+                android:text="@string/save_report_save_emissions_report"
                 android:textSize="20sp"
                 android:textStyle="bold"
                 android:textColor="#212121"/>
@@ -38,7 +38,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Choose export format"
+                android:text="@string/common_choose_export_format"
                 android:textSize="14sp"
                 android:textColor="#757575"
                 android:layout_marginTop="2dp"/>
@@ -90,7 +90,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="PDF Document"
+                    android:text="@string/save_report_pdf_document"
                     android:textSize="16sp"
                     android:textStyle="bold"
                     android:textColor="#424242"/>
@@ -98,7 +98,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Professional formatted report with charts"
+                    android:text="@string/save_report_professional_formatted_report"
                     android:textSize="12sp"
                     android:textColor="#9E9E9E"
                     android:layout_marginTop="2dp"/>
@@ -140,7 +140,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="CSV Spreadsheet"
+                    android:text="@string/common_csv_spreadsheet"
                     android:textSize="16sp"
                     android:textStyle="bold"
                     android:textColor="#424242"/>
@@ -148,7 +148,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Import into Excel, Sheets, or databases"
+                    android:text="@string/common_import_into_excel_sheets_or"
                     android:textSize="12sp"
                     android:textColor="#9E9E9E"
                     android:layout_marginTop="2dp"/>
@@ -190,7 +190,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="JSON Data"
+                    android:text="@string/common_json_data"
                     android:textSize="16sp"
                     android:textStyle="bold"
                     android:textColor="#424242"/>
@@ -198,7 +198,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Structured data for APIs and developers"
+                    android:text="@string/common_structured_data_for_apis_and"
                     android:textSize="12sp"
                     android:textColor="#9E9E9E"
                     android:layout_marginTop="2dp"/>
@@ -230,7 +230,7 @@
             android:id="@+id/btn_cancel"
             android:layout_width="wrap_content"
             android:layout_height="36dp"
-            android:text="Cancel"
+            android:text="@string/common_cancel"
             android:textColor="#757575"
             android:textSize="14sp"
             android:background="?android:attr/selectableItemBackground"

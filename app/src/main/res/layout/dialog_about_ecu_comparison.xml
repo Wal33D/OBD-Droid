@@ -35,7 +35,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="About ECU Comparison"
+                    android:text="@string/about_ecu_comparison"
                     android:textSize="20sp"
                     android:textStyle="bold"
                     android:textColor="#212121"/>
@@ -53,7 +53,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="What is ECU Comparison?"
+            android:text="@string/about_ecu_comparison_what_is_ecu_comparison"
             android:textSize="16sp"
             android:textStyle="bold"
             android:textColor="#424242"
@@ -62,7 +62,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="ECU Comparison allows you to compare calibration data between a saved baseline scan and your current vehicle state. This helps detect unauthorized modifications, tuning changes, or dealer software updates."
+            android:text="@string/about_ecu_comparison_ecu_comparison_allows_you_to"
             android:textSize="14sp"
             android:textColor="#616161"
             android:lineSpacingExtra="4dp"
@@ -72,7 +72,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="How to Use"
+            android:text="@string/common_how_to_use"
             android:textSize="16sp"
             android:textStyle="bold"
             android:textColor="#424242"
@@ -81,7 +81,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="• Select a baseline scan from your saved scans\n\n• The comparison runs automatically against current live data\n\n• Review changed vs unchanged ECU counts in the summary\n\n• Tap any ECU to see detailed calibration ID and CVN changes\n\n• Export comparison results as CSV or JSON for record keeping"
+            android:text="@string/about_ecu_comparison_select_a_baseline_scan_from"
             android:textSize="14sp"
             android:textColor="#616161"
             android:lineSpacingExtra="4dp"
@@ -91,7 +91,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Understanding Results"
+            android:text="@string/about_ecu_comparison_understanding_results"
             android:textSize="16sp"
             android:textStyle="bold"
             android:textColor="#424242"
@@ -100,7 +100,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="• Changed (Orange): ECU calibration ID or CVN has been modified\n\n• Unchanged (Green): ECU calibration matches the baseline\n\n• Cal ID: Calibration identification number\n\n• CVN: Calibration Verification Number - a checksum of the calibration data"
+            android:text="@string/about_ecu_comparison_changed_orange_ecu_calibration"
             android:textSize="14sp"
             android:textColor="#616161"
             android:lineSpacingExtra="4dp"
@@ -111,7 +111,7 @@
             android:id="@+id/btn_close"
             android:layout_width="match_parent"
             android:layout_height="48dp"
-            android:text="Got it"
+            android:text="@string/common_got_it"
             android:textColor="@android:color/white"
             android:background="@color/colorPrimary"
             android:textStyle="bold"/>

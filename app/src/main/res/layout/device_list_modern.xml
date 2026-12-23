@@ -37,7 +37,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="(Paired Devices)"
+                    android:text="@string/device_list_modern_paired_devices"
                     android:textColor="#B0B0B0"
                     android:textSize="14sp"
                     android:layout_marginTop="2dp"/>
@@ -51,7 +51,7 @@
                 android:src="@drawable/ic_explore_24"
                 android:background="?android:attr/selectableItemBackgroundBorderless"
                 android:padding="8dp"
-                android:contentDescription="Demo Mode"
+                android:contentDescription="@string/device_list_modern_demo_mode"
                 app:tint="@android:color/white"
                 android:layout_gravity="center_vertical"
                 android:layout_marginEnd="8dp"/>
@@ -63,7 +63,7 @@
                 android:src="@drawable/ic_bluetooth_settings_24"
                 android:background="?android:attr/selectableItemBackgroundBorderless"
                 android:padding="8dp"
-                android:contentDescription="Open Bluetooth Settings"
+                android:contentDescription="@string/device_list_modern_open_bluetooth_settings"
                 app:tint="@android:color/white"
                 android:layout_gravity="center_vertical"/>
         </LinearLayout>
@@ -107,7 +107,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="No paired devices found"
+                android:text="@string/device_list_modern_no_paired_devices_found"
                 android:textSize="18sp"
                 android:textColor="?android:attr/textColorPrimary"
                 android:layout_marginBottom="8dp"/>
@@ -115,7 +115,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Make sure Bluetooth is enabled and pair your OBD adapter in system settings"
+                android:text="@string/device_list_modern_make_sure_bluetooth_is_enabled"
                 android:textSize="14sp"
                 android:textColor="?android:attr/textColorSecondary"
                 android:gravity="center"
@@ -125,7 +125,7 @@
                 android:id="@+id/btn_open_settings"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Open Bluetooth Settings"
+                android:text="@string/device_list_modern_open_bluetooth_settings"
                 android:textColor="@android:color/white"
                 android:background="?android:attr/colorPrimary"
                 android:padding="12dp"/>

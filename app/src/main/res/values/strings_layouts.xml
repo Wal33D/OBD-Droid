@@ -1,0 +1,431 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Text of the layouts and menus, by file. Text that more than one file shows comes first.
+    sample_*: what a view shows until the code fills it in.
+-->
+<resources>
+    <!-- shared -->
+    <string name="common_baseline">Baseline:</string>
+    <string name="sample_scan_date" translatable="false">Oct 18, 2025 17:30</string>
+    <string name="common_current">Current:</string>
+    <string name="common_live_data">Live Data</string>
+    <string name="common_changed">Changed</string>
+    <string name="layout_zero" translatable="false">0</string>
+    <string name="common_unchanged">Unchanged</string>
+    <string name="sample_count" translatable="false">3</string>
+    <string name="icon_check" translatable="false">✓</string>
+    <string name="sample_fault_code" translatable="false">P0301</string>
+    <string name="sample_fault_description" translatable="false">Cylinder 1 Misfire Detected</string>
+    <string name="common_confirmed_code">Confirmed Code</string>
+    <string name="common_view_freeze_frame">View Freeze Frame</string>
+    <string name="common_snapshot_when_fault_occurred">Snapshot when fault occurred</string>
+    <string name="common_search_online">Search Online</string>
+    <string name="common_find_solutions_and_information">Find solutions and information</string>
+    <string name="common_watch_nonda_video">Watch Nonda Video</string>
+    <string name="common_open_the_nonda_youtube_guide">Open the nonda YouTube guide</string>
+    <string name="common_ask_ai">Ask AI</string>
+    <string name="common_get_ai_powered_analysis">Get AI-powered analysis</string>
+    <string name="common_copy_code">Copy Code</string>
+    <string name="common_copy_to_clipboard">Copy to clipboard</string>
+    <string name="common_settings">Settings</string>
+    <string name="common_openstreetmap_contributors">© OpenStreetMap contributors</string>
+    <string name="common_help">Help</string>
+    <string name="common_device_name">Device Name</string>
+    <string name="common_how_to_use">How to Use</string>
+    <string name="common_got_it">Got it</string>
+    <string name="common_cancel">Cancel</string>
+    <string name="common_close">Close</string>
+    <string name="sample_ecu_address" translatable="false">0x7E8</string>
+    <string name="common_status">Status</string>
+    <string name="common_no_changes">No changes</string>
+    <string name="common_cal_id">Cal ID:</string>
+    <string name="sample_cal_id" translatable="false">2769011200190170</string>
+    <string name="common_cvn">CVN:</string>
+    <string name="sample_cvn" translatable="false">EB854939</string>
+    <string name="common_choose_export_format">Choose export format</string>
+    <string name="common_csv_spreadsheet">CSV Spreadsheet</string>
+    <string name="common_import_into_excel_sheets_or">Import into Excel, Sheets, or databases</string>
+    <string name="common_json_data">JSON Data</string>
+    <string name="common_structured_data_for_apis_and">Structured data for APIs and developers</string>
+    <string name="common_close_caps">CLOSE</string>
+    <string name="common_compare_scans">Compare Scans</string>
+    <string name="common_save_report">Save Report</string>
+    <string name="sample_cal_id_short" translatable="false">CAL12345</string>
+    <string name="sample_cvn_hex" translatable="false">0x12345678</string>
+    <string name="common_refresh">Refresh</string>
+
+    <!-- layout/activity_autocheck.xml -->
+    <string name="autocheck_icon_report" translatable="false">📋</string>
+    <string name="autocheck_vehicle_history_report">Vehicle History Report</string>
+    <string name="autocheck_look_up_a_vehicle_history">Look up a vehicle history report for this VIN: reported accidents, owners, title status and more.</string>
+    <string name="autocheck_generate_report">Generate Report</string>
+    <string name="autocheck_icon_loading" translatable="false">⏳</string>
+    <string name="autocheck_fetching_vehicle_history">Fetching Vehicle History...</string>
+    <string name="autocheck_this_may_take_a_few_seconds">This may take a few seconds</string>
+    <string name="autocheck_error_generating_report">⚠️ Error Generating Report</string>
+    <string name="autocheck_score">SCORE</string>
+    <string name="autocheck_score_analysis">📊 Score Analysis</string>
+    <string name="autocheck_vehicle_comparison">Vehicle Comparison</string>
+    <string name="autocheck_vehicle_outlook">Vehicle Outlook</string>
+    <string name="autocheck_positive_factors">✅ Positive Factors</string>
+    <string name="autocheck_watch_points">⚠️ Watch Points</string>
+    <string name="autocheck_key_statistics">Key Statistics</string>
+    <string name="autocheck_icon_owners" translatable="false">👥</string>
+    <string name="autocheck_owners">Owners</string>
+    <string name="autocheck_icon_miles" translatable="false">🛣</string>
+    <string name="autocheck_miles">Miles</string>
+    <string name="autocheck_icon_service" translatable="false">🔧</string>
+    <string name="autocheck_service_records">Service Records</string>
+    <string name="autocheck_icon_year" translatable="false">📅</string>
+    <string name="autocheck_model_year">Model Year</string>
+    <string name="autocheck_safety_title_overview">Safety &amp; Title Overview</string>
+    <string name="autocheck_title_status">Title Status</string>
+    <string name="autocheck_accident_damage">Accident/Damage</string>
+    <string name="autocheck_structural_damage">Structural Damage</string>
+    <string name="autocheck_airbag_deployment">Airbag Deployment</string>
+    <string name="autocheck_odometer_rollback">Odometer Rollback</string>
+    <string name="autocheck_open_recalls">⚠️ Open Recalls</string>
+    <string name="autocheck_vehicle_specifications">Vehicle Specifications</string>
+    <string name="autocheck_vehicle_history_timeline">Vehicle History Timeline</string>
+
+    <!-- layout/activity_baseline_scan_selection.xml -->
+    <string name="baseline_scan_selection_select_a_previous_scan_to">Select a previous scan to compare against your current ECU data. This helps identify changes in calibration IDs and CVNs over time.</string>
+
+    <!-- layout/activity_copilot.xml -->
+    <string name="copilot_ai_assistant">CoPilot AI Assistant</string>
+    <string name="copilot_ready_to_assist_with">Ready to assist with diagnostics</string>
+    <string name="copilot_explain_scan_results">Explain scan results</string>
+    <string name="copilot_whats_wrong_with_my_car">What\'s wrong with my car?</string>
+    <string name="copilot_how_urgent_is_this">How urgent is this?</string>
+    <string name="copilot_repair_recommendations">Repair recommendations</string>
+    <string name="copilot_is_thinking">CoPilot is thinking...</string>
+    <string name="copilot_ask_copilot_anything">Ask CoPilot anything...</string>
+    <string name="copilot_processing">Processing...</string>
+
+    <!-- layout/activity_custom_pid_manager.xml -->
+    <string name="custom_pid_manager_no_custom_pids_pre_loaded">No custom PIDs.\n\nPre-loaded manufacturer PIDs are disabled by default.\nTap any PID to enable it, or tap \'+ Add Custom PID\' to create your own.</string>
+    <string name="custom_pid_manager_add_custom_pid">+ Add Custom PID</string>
+
+    <!-- layout/activity_ecu_comparison.xml -->
+    <string name="ecu_comparison_compare_ecu_calibration_ids_and">Compare ECU calibration IDs and CVNs between baseline and current scans to detect modifications or updates.</string>
+
+    <!-- layout/activity_ecu_list.xml -->
+    <string name="ecu_list_icon" translatable="false">🔌</string>
+    <string name="ecu_list_ecu_modules">ECU Modules</string>
+    <string name="ecu_list_discover_and_view_all">Discover and view all Electronic Control Units (ECUs) in your vehicle</string>
+    <string name="ecu_list_no_ecus_found">No ECUs Found</string>
+    <string name="ecu_list_connect_to_your_vehicle_and_tap">Connect to your vehicle and tap the scan button to discover ECUs</string>
+    <string name="ecu_list_scan_ecus">Scan ECUs</string>
+
+    <!-- layout/activity_emissions.xml -->
+    <string name="emissions_ready_for_emissions_test">READY FOR EMISSIONS TEST</string>
+    <string name="emissions_all_monitors_complete_all">All monitors complete • All systems operational</string>
+    <string name="emissions_last_updated">Last updated: --</string>
+    <string name="emissions_icon" translatable="false">🌿</string>
+
+    <!-- layout/activity_fault_code_details.xml -->
+    <string name="fault_code_details_actions">Actions</string>
+
+    <!-- layout/activity_fuel_economy.xml -->
+    <string name="fuel_economy_vehicle_stopped_mpg_calculation">Vehicle Stopped - MPG calculation paused</string>
+    <string name="fuel_economy_0_mph">0 mph</string>
+    <string name="fuel_economy_inst">Inst</string>
+    <string name="fuel_economy_mpg">mpg</string>
+    <string name="fuel_economy_avg">Avg</string>
+    <string name="fuel_economy_average_fuel_economy">AVERAGE FUEL ECONOMY</string>
+    <string name="fuel_economy_percent">%</string>
+    <string name="fuel_economy_fuel_level">FUEL LEVEL</string>
+    <string name="fuel_economy_miles">miles</string>
+    <string name="fuel_economy_range">RANGE</string>
+    <string name="fuel_economy_gal_h">gal/h</string>
+    <string name="fuel_economy_fuel_flow">FUEL FLOW</string>
+    <string name="fuel_economy_throttle">THROTTLE</string>
+    <string name="fuel_economy_hrs">hrs</string>
+    <string name="fuel_economy_time_to_empty">TIME TO EMPTY</string>
+
+    <!-- layout/activity_recalls.xml -->
+    <string name="recalls_icon" translatable="false">🚨</string>
+    <string name="recalls_safety_recalls">Safety Recalls</string>
+    <string name="recalls_check_for_official_nhtsa_safety">Check for official NHTSA safety recalls on your vehicle</string>
+    <string name="recalls_searching_for_safety_recalls">Searching for safety recalls...</string>
+    <string name="recalls_icon_note" translatable="false">⚠️</string>
+    <string name="recalls_no_recalls_found">No Recalls Found</string>
+    <string name="recalls_great_news_there_are_no_active">Great news! There are no active safety recalls for this vehicle.</string>
+    <string name="recalls_error">⚠️ Error</string>
+
+    <!-- layout/activity_scan.xml -->
+    <string name="scan_full_vehicle_scan">Full Vehicle Scan</string>
+    <string name="scan_preparing_comprehensive">Preparing comprehensive diagnostic scan...</string>
+    <string name="scan_ready_to_scan">Ready to scan</string>
+    <string name="scan_progress_percentage">0%</string>
+    <string name="scan_tap_start_scan_to_begin">Tap \'Start Scan\' to begin</string>
+    <string name="scan_stages">Scan Stages</string>
+    <string name="scan_results">Scan Results</string>
+    <string name="scan_ai_diagnostic_analysis">AI Diagnostic Analysis</string>
+
+    <!-- layout/activity_thread_manager.xml -->
+    <string name="thread_manager_copilot_conversations">CoPilot Conversations</string>
+    <string name="thread_manager_0_conversations">0 conversations</string>
+    <string name="thread_manager_conversations_are_stored">Conversations are stored securely and synced with OpenAI. Delete them at any time.</string>
+    <string name="thread_manager_no_conversations_yet">No conversations yet</string>
+    <string name="thread_manager_start_chatting_with_copilot_to">Start chatting with CoPilot to create your first conversation</string>
+    <string name="thread_manager_delete_all_data">Delete All Data</string>
+
+    <!-- layout/activity_track_mode.xml -->
+    <string name="track_mode_select_track">Select Track</string>
+    <string name="track_mode_no_active_session">No active session</string>
+    <string name="track_mode_current">CURRENT</string>
+    <string name="track_mode_no_time">--:--.---</string>
+    <string name="track_mode_last">LAST</string>
+    <string name="track_mode_best">BEST</string>
+    <string name="track_mode_lap_0_0">Lap 0/0</string>
+    <string name="track_mode_track_map">Track Map</string>
+    <string name="track_mode_position_start_finish">Position: Start/Finish</string>
+    <string name="track_mode_distance_0_0_km">Distance: 0.0 km</string>
+    <string name="track_mode_engine_rpm">Engine RPM</string>
+    <string name="track_mode_speed">Speed</string>
+    <string name="track_mode_telemetry">TELEMETRY</string>
+    <string name="track_mode_km_h">km/h</string>
+    <string name="track_mode_rpm">RPM</string>
+    <string name="track_mode_tv_gear">N</string>
+    <string name="track_mode_gear">GEAR</string>
+    <string name="track_mode_start_session">Start Session</string>
+    <string name="track_mode_end_session">End Session</string>
+
+    <!-- layout/activity_vehicle_info.xml -->
+    <string name="vehicle_info_icon_about" translatable="false">ℹ️</string>
+    <string name="vehicle_info_data_source_nhtsa">Data Source: NHTSA</string>
+    <string name="vehicle_info_official_vehicle_information">Official vehicle information from the National Highway Traffic Safety Administration</string>
+    <string name="vehicle_info_icon_car" translatable="false">🚗</string>
+    <string name="vehicle_info_no_vehicle_data_available">No Vehicle Data Available</string>
+    <string name="vehicle_info_connect_to_a_vehicle_to_view">Connect to a vehicle to view decoded VIN information</string>
+
+    <!-- layout/auto_reconnect_countdown_bar.xml -->
+    <string name="auto_reconnect_countdown_bar_auto_reconnect">Auto-reconnect</string>
+    <string name="auto_reconnect_countdown_bar_auto_reconnecting_to_adapter_in">Auto-reconnecting to adapter in 5s...</string>
+    <string name="auto_reconnect_countdown_bar_tap_to_cancel">Tap to cancel</string>
+    <string name="auto_reconnect_countdown_bar_cancel_auto_reconnect">Cancel auto-reconnect</string>
+
+    <!-- menu/baseline_scan_selection.xml -->
+    <string name="baseline_scan_selection_import_csv">Import CSV</string>
+    <string name="baseline_scan_selection_clear_all_scans">Clear All Scans</string>
+
+    <!-- layout/device_item_modern.xml -->
+    <string name="device_item_modern_tap_to_connect_hold_for_details">Tap to connect • Hold for details</string>
+
+    <!-- layout/device_list_modern.xml -->
+    <string name="device_list_modern_paired_devices">(Paired Devices)</string>
+    <string name="device_list_modern_demo_mode">Demo Mode</string>
+    <string name="device_list_modern_open_bluetooth_settings">Open Bluetooth Settings</string>
+    <string name="device_list_modern_no_paired_devices_found">No paired devices found</string>
+    <string name="device_list_modern_make_sure_bluetooth_is_enabled">Make sure Bluetooth is enabled and pair your OBD adapter in system settings</string>
+
+    <!-- layout/dialog_about_baseline_scan.xml -->
+    <string name="about_baseline_scans">About Baseline Scans</string>
+    <string name="about_baseline_scan_what_are_baseline_scans">What are Baseline Scans?</string>
+    <string name="about_baseline_scan_a_baseline_scan_is_a_snapshot">A baseline scan is a snapshot of all ECU calibration data from a specific point in time. You can save these scans and use them later to detect changes in your vehicle\'s computer calibrations.</string>
+    <string name="about_baseline_scan_select_a_saved_scan_from_the">• Select a saved scan from the list to use as your baseline\n\n• The app will compare it against current live ECU data\n\n• You\'ll see which ECUs have changed and which haven\'t\n\n• Tap any scan to view its details before selecting it\n\n• Import previously exported CSV files to restore saved scans</string>
+    <string name="about_baseline_scan_when_to_create_baseline_scans">When to Create Baseline Scans</string>
+    <string name="about_baseline_scan_right_after_purchasing_a">• Right after purchasing a vehicle\n\n• Before major service or repairs\n\n• After dealer software updates\n\n• Before modifications or tuning\n\n• Periodically for maintenance records</string>
+
+    <!-- layout/dialog_about_ecu.xml -->
+    <string name="about_ecu_modules">About ECU Modules</string>
+    <string name="about_ecu_what_are_ecu_modules">What are ECU Modules?</string>
+    <string name="about_ecu_electronic_control_units_ecus">Electronic Control Units (ECUs) are embedded computers in your vehicle that control various systems like engine, transmission, airbags, and more. Each ECU contains calibration data and software versions that can be viewed and monitored.</string>
+    <string name="about_ecu_scan_ecus_tap_rescan_ecus_to">• Scan ECUs: Tap \'Rescan ECUs\' to discover all modules\n\n• View Details: Tap any ECU to see calibration IDs and CVNs\n\n• Compare Scans: Save baseline scans and compare them later to detect calibration changes\n\n• Export Data: Save ECU data as CSV or JSON for record keeping\n\n• Import Scans: Load previously saved scans for comparison</string>
+    <string name="about_ecu_why_it_matters">Why it Matters</string>
+    <string name="about_ecu_monitoring_ecu_calibrations">Monitoring ECU calibrations helps you:\n\n• Detect unauthorized tuning or tampering\n• Track software updates from the dealer\n• Verify calibrations after repairs\n• Maintain accurate service records</string>
+
+    <!-- layout/dialog_about_ecu_comparison.xml -->
+    <string name="about_ecu_comparison">About ECU Comparison</string>
+    <string name="about_ecu_comparison_what_is_ecu_comparison">What is ECU Comparison?</string>
+    <string name="about_ecu_comparison_ecu_comparison_allows_you_to">ECU Comparison allows you to compare calibration data between a saved baseline scan and your current vehicle state. This helps detect unauthorized modifications, tuning changes, or dealer software updates.</string>
+    <string name="about_ecu_comparison_select_a_baseline_scan_from">• Select a baseline scan from your saved scans\n\n• The comparison runs automatically against current live data\n\n• Review changed vs unchanged ECU counts in the summary\n\n• Tap any ECU to see detailed calibration ID and CVN changes\n\n• Export comparison results as CSV or JSON for record keeping</string>
+    <string name="about_ecu_comparison_understanding_results">Understanding Results</string>
+    <string name="about_ecu_comparison_changed_orange_ecu_calibration">• Changed (Orange): ECU calibration ID or CVN has been modified\n\n• Unchanged (Green): ECU calibration matches the baseline\n\n• Cal ID: Calibration identification number\n\n• CVN: Calibration Verification Number - a checksum of the calibration data</string>
+
+    <!-- layout/dialog_add_custom_pid.xml -->
+    <string name="add_custom_pid_required_fields">Required Fields</string>
+    <string name="add_custom_pid_name_e_g_boost_pressure">Name (e.g., Boost Pressure)</string>
+    <string name="add_custom_pid_pid_hex_e_g_221634">PID Hex (e.g., 221634)</string>
+    <string name="add_custom_pid_formula_e_g_a_256_b_10">Formula (e.g., (A*256+B)/10)</string>
+    <string name="add_custom_pid_units_e_g_kpa_c_psi">Units (e.g., kPa, °C, PSI)</string>
+    <string name="add_custom_pid_vehicle_specific_optional">Vehicle-Specific (Optional)</string>
+    <string name="add_custom_pid_make_e_g_subaru_leave_empty_for">Make (e.g., Subaru) - leave empty for universal</string>
+    <string name="add_custom_pid_model_e_g_wrx_sti_optional">Model (e.g., WRX, STI) - optional</string>
+    <string name="add_custom_pid_years_e_g_2008_2021_or_2020">Years (e.g., 2008-2021 or 2020) - optional</string>
+    <string name="add_custom_pid_additional_info">Additional Info</string>
+    <string name="add_custom_pid_description_optional">Description - optional</string>
+    <string name="add_custom_pid_formula_variables_a_b_c_d_obd">Formula Variables:\nA, B, C, D = OBD response bytes\nOperations: +, -, *, /, ^, (), min(), max(), abs()</string>
+
+    <!-- layout/dialog_clear_codes.xml -->
+    <string name="clear_codes_clear">Clear</string>
+
+    <!-- layout/dialog_device_details.xml -->
+    <string name="device_details">Device Details</string>
+    <string name="device_details_nickname">Nickname</string>
+    <string name="device_details_long_press_to_edit">Long press to edit</string>
+    <string name="device_details_ready_to_connect">● Ready to Connect</string>
+    <string name="device_details_connect">Connect</string>
+
+    <!-- layout/dialog_disconnect_confirm.xml -->
+    <string name="disconnect_confirm_active_connection">Active Connection</string>
+
+    <!-- layout/dialog_ecu_comparison.xml -->
+    <string name="ecu_comparison">ECU Comparison</string>
+    <string name="ecu_comparison_export">Export</string>
+
+    <!-- layout/dialog_ecu_details.xml -->
+    <string name="ecu_details">ECU Details</string>
+    <string name="ecu_details_baseline_scan">BASELINE SCAN</string>
+    <string name="sample_scan_date_later" translatable="false">Oct 18, 2025 22:22</string>
+    <string name="ecu_details_current_scan">CURRENT SCAN</string>
+
+    <!-- layout/dialog_export_ecu.xml -->
+    <string name="export_ecu_data">Export ECU Data</string>
+
+    <!-- layout/dialog_freeze_frame_data.xml -->
+    <string name="freeze_frame_data">Freeze Frame Data</string>
+    <string name="sample_freeze_frame_code" translatable="false">P0301 - Cylinder 1 Misfire</string>
+    <string name="freeze_frame_data_refresh">REFRESH</string>
+    <string name="freeze_frame_data_loading_freeze_frame_data">Loading freeze frame data...</string>
+    <string name="freeze_frame_data_no_freeze_frame_available">No Freeze Frame Available</string>
+    <string name="freeze_frame_data_this_code_may_not_have_captured">This code may not have captured snapshot data</string>
+
+    <!-- layout/dialog_fuel_calibration.xml -->
+    <string name="fuel_calibration_calibrate_fuel_economy">Calibrate Fuel Economy</string>
+    <string name="fuel_calibration_improve_accuracy_by_entering">Improve accuracy by entering your fill-up data</string>
+    <string name="fuel_calibration_after_filling_up_your_tank">After filling up your tank, enter:</string>
+    <string name="fuel_calibration_miles_driven_since_last_fill_up">Miles driven since last fill-up</string>
+    <string name="fuel_calibration_input_miles_driven">e.g., 287.5</string>
+    <string name="fuel_calibration_gallons_added_at_pump">Gallons added at pump</string>
+    <string name="fuel_calibration_input_gallons_added">e.g., 9.8</string>
+    <string name="fuel_calibration_calibration_results">Calibration Results</string>
+    <string name="fuel_calibration_actual_mpg">Actual MPG:</string>
+    <string name="sample_actual_mpg" translatable="false">29.3</string>
+    <string name="fuel_calibration_app_showed">App showed:</string>
+    <string name="sample_app_mpg" translatable="false">25.1</string>
+    <string name="fuel_calibration_current_ve">Current VE:</string>
+    <string name="sample_current_ve" translatable="false">85%</string>
+    <string name="fuel_calibration_new_ve">New VE:</string>
+    <string name="sample_new_ve" translatable="false">99%</string>
+    <string name="fuel_calibration_this_will_improve_future">This will improve future calculations</string>
+    <string name="fuel_calibration_calculate">Calculate</string>
+    <string name="fuel_calibration_apply_save">Apply &amp; Save</string>
+
+    <!-- layout/dialog_import_ecu.xml -->
+    <string name="import_ecu_data">Import ECU Data</string>
+    <string name="import_ecu_choose_file_format_to_import">Choose file format to import</string>
+    <string name="import_ecu_import_from_excel_sheets_or">Import from Excel, Sheets, or databases</string>
+    <string name="import_ecu_import_structured_data_from">Import structured data from APIs or developers</string>
+
+    <!-- layout/dialog_save_report.xml -->
+    <string name="save_report_save_emissions_report">Save Emissions Report</string>
+    <string name="save_report_pdf_document">PDF Document</string>
+    <string name="save_report_professional_formatted_report">Professional formatted report with charts</string>
+
+    <!-- layout/dialog_state_cleanup.xml -->
+    <string name="state_cleanup_cleaning_up_state">Cleaning Up State</string>
+    <string name="state_cleanup_resetting_adapter_state">Resetting adapter state...</string>
+    <string name="state_cleanup_step_4_of_6">Step 4 of 6</string>
+
+    <!-- menu/ecu_list.xml -->
+    <string name="ecu_list_rescan_ecus">Rescan ECUs</string>
+    <string name="ecu_list_import_report">Import Report</string>
+
+    <!-- menu/emissions_menu.xml -->
+    <string name="emissions_rescan">Rescan</string>
+
+    <!-- layout/emissions_monitor_card.xml -->
+    <string name="sample_monitor_name" translatable="false">Catalyst Efficiency</string>
+    <string name="emissions_monitor_card_ready">✓ Ready</string>
+    <string name="sample_monitor_counts" translatable="false">72% • 19,479 completions / 26,896 conditions</string>
+
+    <!-- layout/emissions_section_header.xml -->
+    <string name="emissions_section_header_continuous_monitors">CONTINUOUS MONITORS</string>
+    <string name="emissions_section_header_always_running">(Always Running)</string>
+
+    <!-- layout/fault_code_item.xml -->
+    <string name="sample_fault_code_air_flow" translatable="false">P0100</string>
+    <string name="fault_code_item_engine">ENGINE</string>
+    <string name="fault_code_item_active">ACTIVE</string>
+    <string name="sample_fault_description_air_flow" translatable="false">Mass or Volume Air Flow Sensor A Circuit</string>
+    <string name="fault_code_item_system_fuel_air">System: Fuel/Air</string>
+    <string name="fault_code_item_freeze_frame_available">Freeze Frame Available</string>
+
+    <!-- menu/fault_codes_menu.xml -->
+    <string name="fault_codes_rescan_fault_codes">Rescan Fault Codes</string>
+
+    <!-- layout/freeze_frame_data_item.xml -->
+    <string name="sample_value_name" translatable="false">Engine Speed</string>
+    <string name="sample_value" translatable="false">2500 RPM</string>
+
+    <!-- menu/fuel_economy_menu.xml -->
+    <string name="fuel_economy_calibrate">Calibrate</string>
+
+    <!-- layout/gps_map_tile.xml -->
+    <string name="gps_map_tile_gps_location_map">GPS Location Map</string>
+
+    <!-- layout/item_chat_message.xml -->
+    <string name="chat_message_copilot">CoPilot</string>
+    <string name="chat_message_play_audio">Play audio</string>
+
+    <!-- layout/item_custom_pid.xml -->
+    <string name="sample_pid_name" translatable="false">Boost Pressure</string>
+    <string name="sample_pid_hex" translatable="false">221634</string>
+    <string name="sample_pid_formula" translatable="false">(A*256+B)/10</string>
+    <string name="sample_pid_vehicle" translatable="false">Subaru WRX (2008-2021)</string>
+    <string name="sample_pid_unit" translatable="false">kPa</string>
+
+    <!-- layout/item_ecu.xml -->
+    <string name="ecu_engine_control_module">Engine Control Module</string>
+    <string name="ecu_engine">Engine</string>
+    <string name="ecu_cal_id_2">Cal ID 2:</string>
+    <string name="sample_cal_id_second" translatable="false">CAL67890</string>
+
+    <!-- layout/item_ecu_comparison.xml -->
+    <string name="sample_ecu_name" translatable="false">ECM-EngineControl</string>
+    <string name="ecu_comparison_calibration_id">Calibration ID</string>
+    <string name="ecu_comparison_was">Was:</string>
+    <string name="ecu_comparison_now">Now:</string>
+    <string name="sample_cal_id_new" translatable="false">2769011200190999</string>
+    <string name="ecu_comparison_calibration_verification_number">Calibration Verification Number</string>
+    <string name="sample_cvn_new" translatable="false">FF123ABC</string>
+
+    <!-- layout/item_thread.xml -->
+    <string name="thread_vehicle">Vehicle</string>
+    <string name="sample_vehicle" translatable="false">2017 NISSAN Frontier</string>
+    <string name="sample_vin" translatable="false">VIN: 1N6AD0EV0HN000000</string>
+    <string name="thread_latest_scan">Latest scan: –</string>
+    <string name="thread_synced_to_copilot">Synced to CoPilot</string>
+    <string name="thread_open">Open</string>
+    <string name="thread_export_json">Export JSON</string>
+    <string name="thread_delete_conversation">Delete conversation</string>
+
+    <!-- menu/menu_custom_pid_manager.xml -->
+    <string name="custom_pid_manager_import_pids">Import PIDs</string>
+    <string name="custom_pid_manager_export_pids">Export PIDs</string>
+
+    <!-- menu/menu_live_data.xml -->
+    <string name="live_data_enable_gps_telemetry">Enable GPS Telemetry</string>
+    <string name="live_data_enable_motion_telemetry">Enable Motion Telemetry</string>
+    <string name="live_data_manage_custom_pids">Manage Custom PIDs</string>
+
+    <!-- menu/menu_scan.xml -->
+    <string name="scan_start_scan">Start Scan</string>
+    <string name="scan_analyze_with_ai">Analyze with AI</string>
+    <string name="scan_share_report">Share Report</string>
+    <string name="scan_ask_copilot">Ask CoPilot</string>
+
+    <!-- layout/motion_tilt_tile.xml -->
+    <string name="motion_tilt_tile_vehicle_tilt_indicator">Vehicle Tilt Indicator</string>
+
+    <!-- layout/obd_item_full_width.xml -->
+    <string name="obd_item_full_width_test_name">Test Name</string>
+
+    <!-- layout/obd_section_header.xml -->
+    <string name="obd_section_header_section_title">Section Title</string>
+
+    <!-- menu/track_mode_menu.xml -->
+    <string name="track_mode_history">History</string>
+</resources>

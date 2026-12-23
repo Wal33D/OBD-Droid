@@ -65,7 +65,7 @@
             android:id="@+id/btn_confirm"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Clear"
+            android:text="@string/clear_codes_clear"
             android:textColor="@android:color/white"
             android:textStyle="bold"
             android:background="@drawable/button_clear_codes"

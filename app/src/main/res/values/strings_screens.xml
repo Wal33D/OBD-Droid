@@ -4,6 +4,11 @@
     <!-- copilot -->
     <string name="copilot_speaking">Speaking...</string>
     <string name="copilot_listening">Listening...</string>
+    <string name="copilot_voice_input">Voice input</string>
+    <string name="copilot_send_message">Send message</string>
+
+    <!-- settings -->
+    <string name="settings_back">Back</string>
 
     <!-- thread -->
     <string name="thread_no_scans_yet">No scans yet</string>
@@ -97,7 +102,10 @@
     <string name="scan_stage_running_format">%1$s...</string>
     <string name="scan_stage_format">Stage %1$d/%2$d: %3$s</string>
     <string name="scan_scanning_in_progress_please_wait">Scanning in progress - please wait</string>
-    <string name="scan_stages_to_complete_format">%1$d stages to complete</string>
+    <plurals name="scan_stages_to_complete">
+        <item quantity="one">%1$d stages to complete</item>
+        <item quantity="other">%1$d stages to complete</item>
+    </plurals>
     <string name="scan_ai_moved_to_copilot">AI diagnostic analysis is now integrated with CoPilot!\n\nOpen CoPilot and ask:\n• \"Analyze my scan results\"\n• \"What do these fault codes mean?\"\n• \"What should I fix first?\"\n\nCoPilot can run scans, analyze results, and provide detailed repair recommendations - all in one conversation!</string>
     <string name="scan_starting_scan">Starting scan...</string>
     <string name="scan_in_progress">Scan in progress...</string>

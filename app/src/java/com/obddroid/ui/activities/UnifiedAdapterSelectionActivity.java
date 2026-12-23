@@ -291,7 +291,8 @@ public class UnifiedAdapterSelectionActivity extends AppCompatActivity implement
 
     @Override
     public void showUsbSummary(int attached, int usable) {
-        usbSummary.setText(getString(R.string.picker_usb_summary, attached, usable));
+        usbSummary.setText(getResources().getQuantityString(
+                R.plurals.picker_usb_summary, attached, attached, usable));
     }
 
     @Override

@@ -109,7 +109,7 @@ public final class SettingsController {
         if (lines.isEmpty()) {
             return texts.get(R.string.appset_none);
         }
-        return texts.get(R.string.appset_lines, lines.size(), join(lines, "; "));
+        return texts.plural(R.plurals.appset_lines, lines.size(), lines.size(), join(lines, "; "));
     }
 
     private String choicesSummary(SettingDefinition d, Set<String> chosen) {
@@ -128,7 +128,8 @@ public final class SettingsController {
         if (choices.isAll(saved)) {
             return texts.get(R.string.appset_values_all);
         }
-        return texts.get(R.string.appset_values_some, choices.selection(saved).size(), choices.allKeys().size());
+        int shown = choices.selection(saved).size();
+        return texts.plural(R.plurals.appset_values_some, shown, shown, choices.allKeys().size());
     }
 
     private String remoteStatusSummary() {

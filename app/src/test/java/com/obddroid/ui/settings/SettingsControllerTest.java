@@ -82,7 +82,7 @@ public class SettingsControllerTest {
         assertEquals(text(R.string.appset_described_value, text(R.string.appset_none), descr),
                 summary("elm_custom_init_cmds"));
         prefs.putString("elm_custom_init_cmds", "ATSH7E0\n\n  ATCAF0 \r\n");
-        assertEquals(text(R.string.appset_described_value, text(R.string.appset_lines, 2, "ATSH7E0; ATCAF0"), descr),
+        assertEquals(text(R.string.appset_described_value, text(R.plurals.appset_lines, 2, "ATSH7E0; ATCAF0"), descr),
                 summary("elm_custom_init_cmds"));
     }
 

@@ -279,7 +279,8 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
             progressBar.setProgress(0);
             progressText.setText(R.string.scan_starting_scan);
             progressPercentage.setText("0%");
-            currentStageText.setText(getString(R.string.scan_stages_to_complete_format, totalStages));
+            currentStageText.setText(getResources().getQuantityString(
+                    R.plurals.scan_stages_to_complete, totalStages, totalStages));
 
             vehicleDetails.setText(R.string.scan_scanning_in_progress_please_wait);
             setMenuItemEnabled(R.id.action_analyze_ai, false);

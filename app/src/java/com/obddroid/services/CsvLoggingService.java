@@ -376,8 +376,9 @@ public class CsvLoggingService extends Service {
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
 
-        String text = getString(
-            R.string.csv_logging_notification_text,
+        String text = getResources().getQuantityString(
+            R.plurals.csv_logging_notification_text,
+            CsvLoggingState.getDataPoints(),
             CsvLoggingState.getDataPoints(),
             CsvLoggingState.getDataRows()
         );

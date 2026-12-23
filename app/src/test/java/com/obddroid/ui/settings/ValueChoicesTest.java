@@ -117,7 +117,7 @@ public class ValueChoicesTest {
                 prefs.getStringSet("remote_telemetry_selected_items", null));
         assertEquals(new LinkedHashSet<>(Arrays.asList(RPM, SPEED, GPS_SPEED)),
                 controller.selectedValues("remote_telemetry_selected_items"));
-        assertEquals(text(R.string.appset_values_some, 3, choices().allKeys().size()),
+        assertEquals(text(R.plurals.appset_values_some, 3, choices().allKeys().size()),
                 controller.summary(controller.find("remote_telemetry_selected_items")));
     }
 

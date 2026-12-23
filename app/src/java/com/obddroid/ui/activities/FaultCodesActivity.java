@@ -328,7 +328,8 @@ public class FaultCodesActivity extends AppCompatActivity {
             }
         }
         int confirmed = count - pending;
-        milStatusSubtitle.setText(getString(R.string.fault_codes_status_summary, confirmed, pending));
+        milStatusSubtitle.setText(getResources().getQuantityString(
+                R.plurals.fault_codes_status_summary, confirmed, confirmed, pending));
 
         adapter.setFaultCodes(codes);
         scanButton.setText(R.string.fault_codes_button_rescan);

@@ -72,7 +72,10 @@
     <string name="fault_codes_scan_failed">Scan failed: %1$s</string>
     <string name="fault_codes_clear_success">Fault codes cleared successfully</string>
     <string name="fault_codes_clear_failed">Failed to clear codes: %1$s</string>
-    <string name="fault_codes_status_summary">%1$d confirmed / %2$d pending</string>
+    <plurals name="fault_codes_status_summary">
+        <item quantity="one">%1$d confirmed / %2$d pending</item>
+        <item quantity="other">%1$d confirmed / %2$d pending</item>
+    </plurals>
     <string name="fault_codes_no_codes">No fault codes</string>
     <string name="fault_codes_engine_ok">Engine running normally</string>
     <string name="fault_codes_clear_button">Clear fault codes</string>
@@ -348,7 +351,10 @@
     <string name="csv_logging_channel_description">Record live OBD measurements to CSV files</string>
     <string name="csv_logging_stop">Stop CSV Logging</string>
     <string name="csv_logging_notification_title">CSV logging active</string>
-    <string name="csv_logging_notification_text">Captured %1$d points across %2$d rows</string>
+    <plurals name="csv_logging_notification_text">
+        <item quantity="one">Captured %1$d points across %2$d rows</item>
+        <item quantity="other">Captured %1$d points across %2$d rows</item>
+    </plurals>
     <string name="csv_logging_finished_text">Log saved as %1$s</string>
     <string name="csv_logging_auto_paused">Logging paused after inactivity. Latest file: %1$s</string>
     <string name="csv_logging_share">Share log</string>

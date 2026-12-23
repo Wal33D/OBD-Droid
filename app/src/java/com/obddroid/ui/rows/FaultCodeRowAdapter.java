@@ -12,6 +12,7 @@ import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.obddroid.R;
+import com.obddroid.ui.adapters.RowUpdates;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -35,9 +36,10 @@ public final class FaultCodeRowAdapter extends RecyclerView.Adapter<FaultCodeRow
     }
 
     public void submit(List<FaultCodeRow> newRows) {
+        int oldCount = rows.size();
         rows.clear();
         rows.addAll(newRows);
-        notifyDataSetChanged();
+        RowUpdates.replaced(this, oldCount);
     }
 
     @Override

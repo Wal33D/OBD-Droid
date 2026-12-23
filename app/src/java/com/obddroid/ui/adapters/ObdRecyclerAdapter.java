@@ -117,11 +117,12 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
     }
 
     public void updateData(List<DecodedValue> pvList) {
+        int oldCount = items.size();
         items.clear();
 
         if (pvList == null || pvList.isEmpty()) {
             DebugLog.d("ObdRecyclerAdapter", "updateData: pvList is null or empty");
-            notifyDataSetChanged();
+            RowUpdates.replaced(this, oldCount);
             return;
         }
 
@@ -293,7 +294,7 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
             fuelSystemItems.size(), oxygenSensorItems.size(), testStatusItems.size(), unidentifiedItems.size(),
             gpsItems.size(), motionItems.size(), items.size()));
 
-        notifyDataSetChanged();
+        RowUpdates.replaced(this, oldCount);
     }
 
     @Override
@@ -438,7 +439,7 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
             selectedPositions.add(position);
         }
 
-        notifyDataSetChanged();
+        RowUpdates.refreshed(this, position);
 
         if (selectionListener != null) {
             selectionListener.onSelectionChanged(selectedPositions.size());
@@ -447,7 +448,7 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
 
     public void clearSelection() {
         selectedPositions.clear();
-        notifyDataSetChanged();
+        RowUpdates.refreshed(this);
     }
 
     public int[] getSelectedPositions() {

@@ -22,6 +22,7 @@ import com.github.anastr.speedviewlib.components.Style;
 import com.obddroid.R;
 import com.obddroid.link.decode.Units;
 import com.obddroid.link.value.ValueKey;
+import com.obddroid.ui.adapters.RowUpdates;
 import com.obddroid.ui.components.VehicleInfoFooter;
 
 import java.util.List;
@@ -107,7 +108,7 @@ public class GaugeDashboardActivity extends ValueScreenActivity {
         super.onResume();
         if (adapter != null) {
             board.refresh(store()); // what changed while paused
-            adapter.notifyDataSetChanged();
+            RowUpdates.refreshed(adapter);
             board.start(store(), mainThread(), index -> adapter.notifyItemChanged(index, GaugeAdapter.MOVE));
         }
     }
@@ -121,7 +122,7 @@ public class GaugeDashboardActivity extends ValueScreenActivity {
     @Override
     public void onUnitSystemChanged(Units.UnitSystem system) {
         if (adapter != null) {
-            adapter.notifyDataSetChanged();
+            RowUpdates.refreshed(adapter);
         }
     }
 

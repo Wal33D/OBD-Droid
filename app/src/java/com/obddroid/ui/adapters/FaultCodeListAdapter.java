@@ -38,12 +38,13 @@ public class FaultCodeListAdapter extends RecyclerView.Adapter<FaultCodeListAdap
     }
 
     public void setFaultCodes(List<FaultCodeService.FaultCodeInfo> codes) {
+        int oldCount = getItemCount();
         if (codes == null) {
             this.faultCodes = new ArrayList<>();
         } else {
             this.faultCodes = new ArrayList<>(codes);
         }
-        notifyDataSetChanged();
+        RowUpdates.replaced(this, oldCount);
     }
 
     @NonNull

@@ -24,6 +24,7 @@ import com.obddroid.features.copilot.data.AgentCoPilotController;
 import com.obddroid.features.copilot.data.AgentThreadManager;
 import com.obddroid.features.copilot.data.AgentThreadManager.ThreadOverview;
 import com.obddroid.scan.ScanResultsManager;
+import com.obddroid.ui.adapters.RowUpdates;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -152,9 +153,10 @@ public class ThreadManagerActivity extends AppCompatActivity {
                 }
 
                 runOnUiThread(() -> {
+                    int oldCount = threads.size();
                     threads.clear();
                     threads.addAll(loadedThreads);
-                    adapter.notifyDataSetChanged();
+                    RowUpdates.replaced(adapter, oldCount);
                     updateUI();
                 });
 
@@ -211,8 +213,11 @@ public class ThreadManagerActivity extends AppCompatActivity {
                 threadManager.deleteThread(thread.vin);
 
                 runOnUiThread(() -> {
-                    threads.remove(thread);
-                    adapter.notifyDataSetChanged();
+                    int position = threads.indexOf(thread);
+                    if (position >= 0) {
+                        threads.remove(position);
+                        adapter.notifyItemRemoved(position);
+                    }
                     updateUI();
                     Toast.makeText(this, "Conversation deleted", Toast.LENGTH_SHORT).show();
                 });
@@ -270,8 +275,9 @@ public class ThreadManagerActivity extends AppCompatActivity {
 
                 runOnUiThread(() -> {
                     if (allDeleted) {
+                        int oldCount = threads.size();
                         threads.clear();
-                        adapter.notifyDataSetChanged();
+                        RowUpdates.replaced(adapter, oldCount);
                         updateUI();
                         Toast.makeText(this, "All conversations deleted", Toast.LENGTH_SHORT).show();
                     } else {

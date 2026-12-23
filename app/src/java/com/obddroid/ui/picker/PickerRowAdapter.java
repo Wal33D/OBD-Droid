@@ -10,6 +10,7 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.obddroid.R;
+import com.obddroid.ui.adapters.RowUpdates;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -31,9 +32,10 @@ public final class PickerRowAdapter extends RecyclerView.Adapter<PickerRowAdapte
 
     /** Replaces every row. */
     public void submit(List<PickerRow> newRows) {
+        int oldCount = rows.size();
         rows.clear();
         rows.addAll(newRows);
-        notifyDataSetChanged();
+        RowUpdates.replaced(this, oldCount);
     }
 
     @Override

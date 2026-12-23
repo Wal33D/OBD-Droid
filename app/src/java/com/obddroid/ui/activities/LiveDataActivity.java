@@ -40,6 +40,7 @@ import com.obddroid.link.value.ValueStore;
 import com.obddroid.telemetry.GpsTelemetryManager;
 import com.obddroid.telemetry.SensorTelemetryManager;
 import com.obddroid.ui.adapters.ObdRecyclerAdapter;
+import com.obddroid.ui.adapters.RowUpdates;
 import com.obddroid.ui.model.ValueKeys;
 import com.obddroid.ui.components.VehicleInfoFooter;
 import com.obddroid.utils.ReportFileWriter;
@@ -134,7 +135,7 @@ public class LiveDataActivity extends AppCompatActivity {
         public void run() {
             if (recyclerAdapter != null && recyclerAdapter.getItemCount() > 0) {
                 // Just refresh the displayed values, don't rebuild the entire list
-                recyclerAdapter.notifyDataSetChanged();
+                RowUpdates.refreshed(recyclerAdapter);
             }
             updateHandler.postDelayed(this, UPDATE_INTERVAL);
         }

@@ -71,7 +71,8 @@
                 android:textSize="16sp"
                 android:padding="12dp"
                 android:background="@android:drawable/edit_text"
-                android:layout_marginBottom="16dp"/>
+                android:layout_marginBottom="16dp"
+                android:importantForAutofill="no"/>
 
             <!-- Gallons Added Input -->
             <TextView
@@ -91,7 +92,8 @@
                 android:textSize="16sp"
                 android:padding="12dp"
                 android:background="@android:drawable/edit_text"
-                android:layout_marginBottom="20dp"/>
+                android:layout_marginBottom="20dp"
+                android:importantForAutofill="no"/>
 
             <!-- Calculation Results (initially hidden) -->
             <LinearLayout

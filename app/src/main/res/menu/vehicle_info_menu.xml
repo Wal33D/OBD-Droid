@@ -7,7 +7,7 @@
         android:icon="@drawable/ic_more_vert_24"
         android:title="@string/menu_more"
         app:contentDescription="@string/menu_more_description"
-        app:showAsAction="always">
+        app:showAsAction="ifRoom">
 
         <menu>
             <item

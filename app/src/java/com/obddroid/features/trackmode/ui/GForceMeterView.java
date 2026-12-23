@@ -41,6 +41,7 @@ public class GForceMeterView extends View {
     private float maxDotX, maxDotY;
 
     // Trail history
+    private final Path trailPath = new Path();
     private Queue<GForcePoint> trailPoints = new LinkedList<>();
 
     // Colors
@@ -155,7 +156,7 @@ public class GForceMeterView extends View {
 
         // Draw trail
         if (!trailPoints.isEmpty()) {
-            Path trailPath = new Path();
+            trailPath.rewind();
             boolean first = true;
             for (GForcePoint point : trailPoints) {
                 if (first) {

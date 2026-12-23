@@ -45,7 +45,7 @@ public final class LinkService {
 
     private final List<ObdLink.Listener> listeners = new CopyOnWriteArrayList<>();
 
-    private Context context;
+    private Context appContext;
     private Executor mainThread;
     private AbstractObdLink active;
     private volatile ConnectionMedium medium = ConnectionMedium.BLUETOOTH;
@@ -108,9 +108,9 @@ public final class LinkService {
     }
 
     /** Called once from the Application; the link itself is created on first use. */
-    public synchronized void init(Context appContext) {
-        if (context == null) {
-            context = appContext.getApplicationContext();
+    public synchronized void init(Context context) {
+        if (appContext == null) {
+            appContext = context.getApplicationContext();
             Handler main = new Handler(Looper.getMainLooper());
             mainThread = main::post;
         }
@@ -133,10 +133,10 @@ public final class LinkService {
 
     /** The engine the setting asks for now. */
     public ProtocolEngine selectedEngine() {
-        if (context == null) {
+        if (appContext == null) {
             return ProtocolEngine.NEW;
         }
-        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(appContext);
         return ProtocolEngine.fromPreference(prefs.getString(ProtocolEngine.PREF_KEY, null), BuildConfig.DEBUG);
     }
 
@@ -145,7 +145,7 @@ public final class LinkService {
      * connection, no demo), it is replaced by one on the selected engine.
      */
     public synchronized ObdLink link() {
-        if (context == null) {
+        if (appContext == null) {
             throw new IllegalStateException("LinkService.init was not called");
         }
         ProtocolEngine wanted = selectedEngine();
@@ -186,7 +186,7 @@ public final class LinkService {
                 store.register(v.definition());
             }
             customValues = copy;
-            link = context != null ? (AbstractObdLink) link() : active;
+            link = appContext != null ? (AbstractObdLink) link() : active;
         }
         if (link != null) {
             link.setCustomValues(copy);
@@ -233,21 +233,21 @@ public final class LinkService {
         AbstractObdLink link;
         // BuildConfig.DEBUG is false in release, so R8 drops the legacy branch there.
         if (BuildConfig.DEBUG && engine == ProtocolEngine.LEGACY) {
-            link = new LegacyEngineLink(context, mainThread, values);
+            link = new LegacyEngineLink(appContext, mainThread, values);
         } else {
-            link = new NewEngineLink(context, mainThread, values, new NewEngineLink.Messages() {
+            link = new NewEngineLink(appContext, mainThread, values, new NewEngineLink.Messages() {
                 @Override
                 public String unableToConnect() {
-                    return context.getString(R.string.unabletoconnect);
+                    return appContext.getString(R.string.unabletoconnect);
                 }
 
                 @Override
                 public String connectionLost() {
-                    return context.getString(R.string.connectionlost);
+                    return appContext.getString(R.string.connectionlost);
                 }
             });
             ((NewEngineLink) link).setOptions(() -> LinkSettings.fromPreferences(
-                    PreferenceManager.getDefaultSharedPreferences(context)));
+                    PreferenceManager.getDefaultSharedPreferences(appContext)));
         }
         link.addListener(forwarder);
         if (!customValues.isEmpty()) {

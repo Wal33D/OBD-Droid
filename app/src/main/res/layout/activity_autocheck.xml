@@ -208,7 +208,8 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:orientation="horizontal"
-                            android:padding="10dp">
+                            android:padding="10dp"
+                            android:baselineAligned="false">
 
                             <!-- Left Column: 2 rows -->
                             <LinearLayout
@@ -217,6 +218,7 @@
                                 android:layout_weight="1"
                                 android:orientation="vertical"
                                 android:gravity="center"
+                                android:paddingStart="0dp"
                                 android:paddingEnd="6dp">
 
                                 <!-- Row 1: Score Circle + Range -->
@@ -283,7 +285,8 @@
                                 android:layout_weight="1"
                                 android:orientation="vertical"
                                 android:gravity="center"
-                                android:paddingStart="6dp">
+                                android:paddingStart="6dp"
+                                android:paddingEnd="0dp">
 
                                 <!-- Row 1: Vehicle Name -->
                                 <TextView
@@ -366,7 +369,8 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:orientation="horizontal"
-                                android:layout_marginBottom="12dp">
+                                android:layout_marginBottom="12dp"
+                                android:baselineAligned="false">
 
                                 <!-- Vehicle Comparison -->
                                 <LinearLayout

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- One fault code with its kind (ui-spec 3.8, obd-7ba.18). -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:layout_marginTop="4dp" android:layout_marginEnd="12dp" android:layout_marginBottom="4dp" android:background="@color/obddroid_row_surface" android:minHeight="64dp" android:orientation="horizontal" android:padding="12dp">
+<!-- Overdraw is ignored: this is a list row with its own surface colour, not a window. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" tools:ignore="Overdraw" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:layout_marginTop="4dp" android:layout_marginEnd="12dp" android:layout_marginBottom="4dp" android:background="@color/obddroid_row_surface" android:minHeight="64dp" android:orientation="horizontal" android:padding="12dp">
     <ImageView android:id="@+id/row_dtc_icon" android:layout_width="28dp" android:layout_height="28dp" android:layout_gravity="center_vertical" android:importantForAccessibility="no" />
     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_gravity="center_vertical" android:layout_marginStart="16dp" android:layout_weight="1" android:orientation="vertical">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">

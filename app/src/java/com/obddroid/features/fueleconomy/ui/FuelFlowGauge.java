@@ -26,6 +26,8 @@ public class FuelFlowGauge extends View {
     private Paint arrowPaint;        // Arrow indicators
 
     private float currentValue = 2.3f;  // Current fuel flow value
+    private final RectF trackRect = new RectF();
+    private final RectF fillRect = new RectF();
     private static final float MAX_VALUE = 4f;
     private static final int TICK_COUNT = 5;  // 0, 1, 2, 3, 4
 
@@ -102,12 +104,12 @@ public class FuelFlowGauge extends View {
         float gaugeTop = topPadding;
 
         // Draw background track with rounded corners
-        RectF trackRect = new RectF(leftPadding, gaugeTop, leftPadding + gaugeWidth, gaugeTop + gaugeHeight);
+        trackRect.set(leftPadding, gaugeTop, leftPadding + gaugeWidth, gaugeTop + gaugeHeight);
         canvas.drawRoundRect(trackRect, gaugeHeight / 2f, gaugeHeight / 2f, trackPaint);
 
         // Draw filled portion
         float fillWidth = (currentValue / MAX_VALUE) * gaugeWidth;
-        RectF fillRect = new RectF(leftPadding, gaugeTop, leftPadding + fillWidth, gaugeTop + gaugeHeight);
+        fillRect.set(leftPadding, gaugeTop, leftPadding + fillWidth, gaugeTop + gaugeHeight);
         canvas.drawRoundRect(fillRect, gaugeHeight / 2f, gaugeHeight / 2f, fillPaint);
 
         // Draw tick marks and scale numbers

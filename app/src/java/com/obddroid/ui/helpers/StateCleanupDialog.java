@@ -7,6 +7,7 @@ import android.os.Looper;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.Window;
+import android.widget.FrameLayout;
 import android.widget.TextView;
 
 import com.obddroid.R;
@@ -58,7 +59,8 @@ public class StateCleanupDialog {
         Dialog dialog = new Dialog(context);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
-        View view = LayoutInflater.from(context).inflate(R.layout.dialog_state_cleanup, null);
+        View view = LayoutInflater.from(context).inflate(
+                R.layout.dialog_state_cleanup, new FrameLayout(context), false);
         dialog.setContentView(view);
         dialog.setCancelable(false); // Don't allow dismissal during cleanup
 
@@ -172,7 +174,8 @@ public class StateCleanupDialog {
         Dialog dialog = new Dialog(context);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
-        View view = LayoutInflater.from(context).inflate(R.layout.dialog_state_cleanup, null);
+        View view = LayoutInflater.from(context).inflate(
+                R.layout.dialog_state_cleanup, new FrameLayout(context), false);
         dialog.setContentView(view);
         dialog.setCancelable(false);
 

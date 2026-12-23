@@ -18,7 +18,8 @@
             android:layout_width="40dp"
             android:layout_height="40dp"
             android:src="@drawable/ic_emissions"
-            app:tint="@color/colorPrimary"/>
+            app:tint="@color/colorPrimary"
+            android:importantForAccessibility="no"/>
 
         <LinearLayout
             android:layout_width="0dp"
@@ -78,7 +79,8 @@
                 android:layout_width="32dp"
                 android:layout_height="32dp"
                 android:src="@drawable/ic_pdf_24"
-                android:scaleType="fitCenter"/>
+                android:scaleType="fitCenter"
+                android:importantForAccessibility="no"/>
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -108,7 +110,8 @@
                 android:layout_width="20dp"
                 android:layout_height="20dp"
                 android:src="@drawable/ic_chevron_right"
-                app:tint="#BDBDBD"/>
+                app:tint="#BDBDBD"
+                android:importantForAccessibility="no"/>
         </LinearLayout>
 
         <!-- CSV Option -->
@@ -128,7 +131,8 @@
                 android:layout_width="32dp"
                 android:layout_height="32dp"
                 android:src="@drawable/ic_csv_24"
-                android:scaleType="fitCenter"/>
+                android:scaleType="fitCenter"
+                android:importantForAccessibility="no"/>
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -158,7 +162,8 @@
                 android:layout_width="20dp"
                 android:layout_height="20dp"
                 android:src="@drawable/ic_chevron_right"
-                app:tint="#BDBDBD"/>
+                app:tint="#BDBDBD"
+                android:importantForAccessibility="no"/>
         </LinearLayout>
 
         <!-- JSON Option -->
@@ -178,7 +183,8 @@
                 android:layout_width="32dp"
                 android:layout_height="32dp"
                 android:src="@drawable/ic_json_24"
-                android:scaleType="fitCenter"/>
+                android:scaleType="fitCenter"
+                android:importantForAccessibility="no"/>
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -208,7 +214,8 @@
                 android:layout_width="20dp"
                 android:layout_height="20dp"
                 android:src="@drawable/ic_chevron_right"
-                app:tint="#BDBDBD"/>
+                app:tint="#BDBDBD"
+                android:importantForAccessibility="no"/>
         </LinearLayout>
     </LinearLayout>
 

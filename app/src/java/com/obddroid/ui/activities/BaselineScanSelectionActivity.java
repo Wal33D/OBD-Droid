@@ -13,6 +13,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.content.res.AppCompatResources;
 import androidx.cardview.widget.CardView;
 
 import com.obddroid.R;
@@ -201,7 +202,7 @@ public class BaselineScanSelectionActivity extends AppCompatActivity {
             // Get the ripple effect from theme
             android.util.TypedValue outValue = new android.util.TypedValue();
             getTheme().resolveAttribute(android.R.attr.selectableItemBackground, outValue, true);
-            card.setForeground(getDrawable(outValue.resourceId));
+            card.setForeground(AppCompatResources.getDrawable(this, outValue.resourceId));
 
             // Create text view inside card
             TextView scanItem = new TextView(this);

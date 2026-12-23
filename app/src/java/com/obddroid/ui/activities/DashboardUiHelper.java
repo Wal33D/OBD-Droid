@@ -1,5 +1,6 @@
 package com.obddroid.ui.activities;
 
+import android.annotation.SuppressLint;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.view.View;
@@ -80,6 +81,7 @@ final class DashboardUiHelper {
         }
     }
 
+    @SuppressLint("ClickableViewAccessibility") // only animates: it returns false, so the card still handles the click
     private static void addCardPressAnimation(View card) {
         card.setOnTouchListener((v, event) -> {
             switch (event.getAction()) {

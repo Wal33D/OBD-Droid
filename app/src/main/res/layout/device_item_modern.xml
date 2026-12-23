@@ -17,7 +17,8 @@
         android:src="@android:drawable/stat_sys_data_bluetooth"
         app:tint="#2196F3"
         android:layout_marginEnd="16dp"
-        android:layout_gravity="center_vertical"/>
+        android:layout_gravity="center_vertical"
+        android:importantForAccessibility="no"/>
 
     <!-- Device Info -->
     <LinearLayout

@@ -26,7 +26,8 @@
                 android:layout_width="40dp"
                 android:layout_height="40dp"
                 android:src="@drawable/ic_snowflake_24"
-                app:tint="@color/fault_success"/>
+                app:tint="@color/fault_success"
+                android:importantForAccessibility="no"/>
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -165,7 +166,8 @@
                     android:layout_height="72dp"
                     android:src="@drawable/ic_snowflake_24"
                     app:tint="@color/text_secondary_dark"
-                    android:alpha="0.3"/>
+                    android:alpha="0.3"
+                    android:importantForAccessibility="no"/>
 
                 <TextView
                     android:layout_width="wrap_content"

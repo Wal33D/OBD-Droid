@@ -22,7 +22,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:hint="@string/add_custom_pid_name_e_g_boost_pressure"
-            android:inputType="textCapWords" />
+            android:inputType="textCapWords"
+            android:importantForAutofill="no" />
 
         <EditText
             android:id="@+id/et_pid_hex"
@@ -30,21 +31,24 @@
             android:layout_height="wrap_content"
             android:hint="@string/add_custom_pid_pid_hex_e_g_221634"
             android:inputType="textNoSuggestions"
-            android:digits="0123456789ABCDEFabcdef" />
+            android:digits="0123456789ABCDEFabcdef"
+            android:importantForAutofill="no" />
 
         <EditText
             android:id="@+id/et_formula"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:hint="@string/add_custom_pid_formula_e_g_a_256_b_10"
-            android:inputType="textNoSuggestions" />
+            android:inputType="textNoSuggestions"
+            android:importantForAutofill="no" />
 
         <EditText
             android:id="@+id/et_units"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:hint="@string/add_custom_pid_units_e_g_kpa_c_psi"
-            android:inputType="text" />
+            android:inputType="text"
+            android:importantForAutofill="no" />
 
         <TextView
             android:layout_width="match_parent"
@@ -60,21 +64,24 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:hint="@string/add_custom_pid_make_e_g_subaru_leave_empty_for"
-            android:inputType="textCapWords" />
+            android:inputType="textCapWords"
+            android:importantForAutofill="no" />
 
         <EditText
             android:id="@+id/et_model"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:hint="@string/add_custom_pid_model_e_g_wrx_sti_optional"
-            android:inputType="textCapWords" />
+            android:inputType="textCapWords"
+            android:importantForAutofill="no" />
 
         <EditText
             android:id="@+id/et_years"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:hint="@string/add_custom_pid_years_e_g_2008_2021_or_2020"
-            android:inputType="text" />
+            android:inputType="text"
+            android:importantForAutofill="no" />
 
         <TextView
             android:layout_width="match_parent"
@@ -92,7 +99,8 @@
             android:hint="@string/add_custom_pid_description_optional"
             android:inputType="textMultiLine"
             android:minLines="2"
-            android:gravity="top" />
+            android:gravity="top"
+            android:importantForAutofill="no" />
 
         <TextView
             android:layout_width="match_parent"

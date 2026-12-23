@@ -165,7 +165,8 @@
                     app:fabSize="mini"
                     app:backgroundTint="@color/colorPrimary"
                     app:srcCompat="@android:drawable/ic_btn_speak_now"
-                    app:tint="@android:color/white" />
+                    app:tint="@android:color/white"
+                    android:contentDescription="@string/copilot_voice_input" />
 
                 <com.google.android.material.textfield.TextInputLayout
                     android:layout_width="0dp"
@@ -198,7 +199,8 @@
                     app:fabSize="mini"
                     app:backgroundTint="@color/colorPrimary"
                     app:srcCompat="@android:drawable/ic_menu_send"
-                    app:tint="@android:color/white" />
+                    app:tint="@android:color/white"
+                    android:contentDescription="@string/copilot_send_message" />
 
             </LinearLayout>
 

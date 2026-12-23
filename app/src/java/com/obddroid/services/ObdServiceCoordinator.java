@@ -159,7 +159,7 @@ public class ObdServiceCoordinator {
         workerThread.start();
 
         // Start the stuck owner monitor
-        monitorExecutor.scheduleAtFixedRate(
+        monitorExecutor.scheduleWithFixedDelay(
             this::monitorTimeout,
             MONITOR_INTERVAL_MS,
             MONITOR_INTERVAL_MS,

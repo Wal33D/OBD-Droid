@@ -73,7 +73,8 @@
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="horizontal">
+                        android:orientation="horizontal"
+                        android:baselineAligned="false">
 
                         <!-- Current Lap -->
                         <LinearLayout
@@ -234,7 +235,7 @@
                         android:paddingBottom="1dp"
                         android:text="@string/common_openstreetmap_contributors"
                         android:textColor="#FF333333"
-                        android:textSize="9sp"
+                        android:textSize="11sp"
                         android:visibility="gone" />
 
                     <!-- Overlay with track position info -->
@@ -394,7 +395,8 @@
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="horizontal">
+                        android:orientation="horizontal"
+                        android:baselineAligned="false">
 
                         <!-- Speed -->
                         <LinearLayout

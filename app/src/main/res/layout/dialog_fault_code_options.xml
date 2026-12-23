@@ -26,7 +26,8 @@
                 android:layout_width="48dp"
                 android:layout_height="48dp"
                 android:src="@drawable/ic_warning_24"
-                app:tint="@color/fault_warning"/>
+                app:tint="@color/fault_warning"
+                android:importantForAccessibility="no"/>
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -96,7 +97,8 @@
                     android:layout_width="28dp"
                     android:layout_height="28dp"
                     android:src="@drawable/ic_snowflake_24"
-                    app:tint="@color/fault_success"/>
+                    app:tint="@color/fault_success"
+                    android:importantForAccessibility="no"/>
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -127,7 +129,8 @@
                     android:layout_width="20dp"
                     android:layout_height="20dp"
                     android:src="@drawable/ic_chevron_right"
-                    app:tint="@color/text_secondary_dark"/>
+                    app:tint="@color/text_secondary_dark"
+                    android:importantForAccessibility="no"/>
             </LinearLayout>
 
             <!-- Search Online Option -->
@@ -147,7 +150,8 @@
                     android:layout_width="28dp"
                     android:layout_height="28dp"
                     android:src="@drawable/ic_search_24"
-                    app:tint="@color/fault_success"/>
+                    app:tint="@color/fault_success"
+                    android:importantForAccessibility="no"/>
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -177,7 +181,8 @@
                     android:layout_width="20dp"
                     android:layout_height="20dp"
                     android:src="@drawable/ic_chevron_right"
-                    app:tint="@color/text_secondary_dark"/>
+                    app:tint="@color/text_secondary_dark"
+                    android:importantForAccessibility="no"/>
             </LinearLayout>
 
             <!-- Watch Nonda Video Option -->
@@ -197,7 +202,8 @@
                     android:layout_width="28dp"
                     android:layout_height="28dp"
                     android:src="@drawable/ic_youtube_24"
-                    app:tint="@color/fault_error"/>
+                    app:tint="@color/fault_error"
+                    android:importantForAccessibility="no"/>
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -228,7 +234,8 @@
                     android:layout_width="20dp"
                     android:layout_height="20dp"
                     android:src="@drawable/ic_chevron_right"
-                    app:tint="@color/text_secondary_dark"/>
+                    app:tint="@color/text_secondary_dark"
+                    android:importantForAccessibility="no"/>
             </LinearLayout>
 
             <!-- Ask AI Option -->
@@ -248,7 +255,8 @@
                     android:layout_width="28dp"
                     android:layout_height="28dp"
                     android:src="@drawable/ic_ai_24"
-                    app:tint="@color/colorAccent"/>
+                    app:tint="@color/colorAccent"
+                    android:importantForAccessibility="no"/>
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -279,7 +287,8 @@
                     android:layout_width="20dp"
                     android:layout_height="20dp"
                     android:src="@drawable/ic_chevron_right"
-                    app:tint="@color/text_secondary_dark"/>
+                    app:tint="@color/text_secondary_dark"
+                    android:importantForAccessibility="no"/>
             </LinearLayout>
 
             <!-- Copy Code Option -->
@@ -299,7 +308,8 @@
                     android:layout_width="28dp"
                     android:layout_height="28dp"
                     android:src="@drawable/ic_copy_24"
-                    app:tint="@color/fault_success"/>
+                    app:tint="@color/fault_success"
+                    android:importantForAccessibility="no"/>
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -329,7 +339,8 @@
                     android:layout_width="20dp"
                     android:layout_height="20dp"
                     android:src="@drawable/ic_chevron_right"
-                    app:tint="@color/text_secondary_dark"/>
+                    app:tint="@color/text_secondary_dark"
+                    android:importantForAccessibility="no"/>
             </LinearLayout>
         </LinearLayout>
 

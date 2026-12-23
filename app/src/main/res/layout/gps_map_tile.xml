@@ -38,7 +38,7 @@
             android:paddingBottom="1dp"
             android:text="@string/common_openstreetmap_contributors"
             android:textColor="#FF333333"
-            android:textSize="9sp"
+            android:textSize="11sp"
             android:visibility="gone" />
     </FrameLayout>
 

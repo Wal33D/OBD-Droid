@@ -113,12 +113,10 @@ final class DashboardCards {
     }
 
     /**
-     * Test Control may start once the ECU answered or was selected; the menu's service items do not
-     * accept ECU_SELECTED, the card does.
+     * Test Control may start once the ECU answered or was selected, also after a live data screen
+     * stopped polling; the menu's service items do not accept ECU_SELECTED, the card does.
      */
     static boolean testControlAllowed(VehicleStatus status) {
-        return status == VehicleStatus.ECUS_DETECTED
-                || status == VehicleStatus.CONNECTED
-                || status == VehicleStatus.ECU_SELECTED;
+        return status != null && status.isVehicleConnected();
     }
 }

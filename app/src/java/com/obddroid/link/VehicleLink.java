@@ -182,7 +182,8 @@ public final class VehicleLink {
 
     /**
      * Opens the transport and runs initialisation (spec 4.2) on the I/O thread. A connection
-     * already open is closed first.
+     * already open is closed first. An earlier {@link #stopPolling()} does not carry over: the new
+     * connection reports the vehicle's own state.
      *
      * @param adapterId names the adapter for the supported-PID cache when the vehicle has no VIN
      *     (Bluetooth address, host and port); null uses the adapter's identity line
@@ -190,6 +191,7 @@ public final class VehicleLink {
     public LinkCall<InitResult> connect(TransportOpener opener, LinkOptions options, String adapterId) {
         return enqueue("connect", () -> {
             closeClient();
+            pollingStopped = false;
             setLinkState(LinkState.CONNECTING);
             Transport transport;
             try {

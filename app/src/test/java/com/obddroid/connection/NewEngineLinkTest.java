@@ -6,6 +6,7 @@ import static org.junit.Assert.assertTrue;
 
 import com.obddroid.link.LinkOptions;
 import com.obddroid.link.ObdResult;
+import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.decode.Dtc;
 import com.obddroid.link.decode.PidTable;
 import com.obddroid.link.elm.ElmProtocol;
@@ -31,6 +32,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 
 /**
  * The new engine behind the app's link interface: the demo source, a refused socket, a fake adapter.
@@ -174,11 +176,82 @@ public class NewEngineLinkTest {
         assertTrue("sent: " + received, received.contains("ATSP0"));
     }
 
-    /**
-     * A minimal ELM327 on the first connection: a banner for ATZ, OK for other AT commands,
-     * NO DATA for requests. Records every command it receives.
-     */
+    @Test
+    public void closingALiveDataScreenLeavesTheVehicleReachable() throws Exception {
+        List<String> received = new CopyOnWriteArrayList<>();
+        try (ServerSocket server = new ServerSocket(0)) {
+            startVehicle(server, received);
+            link.connectNetwork("127.0.0.1", server.getLocalPort());
+            awaitStatus("VEHICLE_CONNECTED");
+
+            link.startLiveData();
+            await("a polled request", received, () -> received.contains("010C"));
+            link.stopActivity();
+            awaitStatus("STOPPED");
+            assertTrue(VehicleStatus.of(lastStatus()).isVehicleConnected());
+
+            CountDownLatch done = new CountDownLatch(1);
+            AtomicReference<ObdResult<List<DecodedValue>>> rpm = new AtomicReference<>();
+            link.readCurrent(new int[]{0x0C}, r -> {
+                rpm.set(r);
+                done.countDown();
+            });
+            assertTrue(done.await(WAIT_MS, TimeUnit.MILLISECONDS));
+            assertTrue(rpm.get().toString(), rpm.get().isOk());
+            assertEquals(ConnectionState.CONNECTED, link.state());
+            link.disconnect();
+        }
+    }
+
+    @Test
+    public void reconnectingAfterALiveDataScreenStartsClean() throws Exception {
+        List<String> received = new CopyOnWriteArrayList<>();
+        try (ServerSocket first = new ServerSocket(0); ServerSocket second = new ServerSocket(0)) {
+            startVehicle(first, received);
+            startVehicle(second, received);
+            link.connectNetwork("127.0.0.1", first.getLocalPort());
+            awaitStatus("VEHICLE_CONNECTED");
+            link.stopActivity();
+            awaitStatus("STOPPED");
+            link.disconnect();
+            awaitStatus("DISCONNECTED");
+            statuses.clear();
+
+            link.connectNetwork("127.0.0.1", second.getLocalPort());
+            awaitStatus("VEHICLE_CONNECTED");
+            assertFalse("statuses: " + statuses, statuses.contains("STOPPED"));
+            link.disconnect();
+        }
+    }
+
+    private String lastStatus() {
+        return statuses.get(statuses.size() - 1);
+    }
+
+    /** Starts {@link #fakeElm} with an engine ECU behind it that supports PID 0C only. */
+    private void startVehicle(ServerSocket server, List<String> received) {
+        Thread adapter = new Thread(() -> fakeElm(server, received, command -> {
+            if (command.equals("ATDPN")) {
+                return "A6";
+            }
+            if (command.startsWith("0100")) {
+                return "41 00 00 10 00 00";
+            }
+            return command.startsWith("010C") ? "41 0C 1A F8" : null;
+        }), "fake-elm");
+        adapter.setDaemon(true);
+        adapter.start();
+    }
+
     private void fakeElm(ServerSocket server, List<String> received) {
+        fakeElm(server, received, command -> null);
+    }
+
+    /**
+     * A minimal ELM327 on the first connection: what {@code vehicle} answers, else a banner for
+     * ATZ, OK for other AT commands, NO DATA for requests. Records every command it receives.
+     */
+    private void fakeElm(ServerSocket server, List<String> received, Function<String, String> vehicle) {
         try (Socket s = server.accept()) {
             InputStream in = s.getInputStream();
             OutputStream out = s.getOutputStream();
@@ -197,8 +270,11 @@ public class NewEngineLinkTest {
                     continue;
                 }
                 record(received, command);
+                String answer = vehicle.apply(command);
                 String reply;
-                if (command.equals("ATZ") || command.equals("ATWS")) {
+                if (answer != null) {
+                    reply = answer + "\r\r>";
+                } else if (command.equals("ATZ") || command.equals("ATWS")) {
                     reply = "\r\rELM327 v1.5\r\r>";
                 } else if (command.startsWith("AT")) {
                     reply = "OK\r\r>";

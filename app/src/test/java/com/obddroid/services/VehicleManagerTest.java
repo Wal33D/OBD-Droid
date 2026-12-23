@@ -87,4 +87,16 @@ public class VehicleManagerTest {
         vm.setECUConnectionState(VehicleStatus.NO_DATA);
         assertFalse(vm.isECUConnected());
     }
+
+    @Test
+    public void stoppingPollingKeepsTheSelectedEcu() {
+        vm.setECUConnectionState(VehicleStatus.CONNECTED);
+        vm.setECUSelected(true);
+
+        vm.setECUConnectionState(VehicleStatus.STOPPED);
+        assertTrue(vm.isECUConnected());
+
+        vm.setECUConnectionState(VehicleStatus.CONNECTED);
+        assertTrue(vm.isECUConnected());
+    }
 }

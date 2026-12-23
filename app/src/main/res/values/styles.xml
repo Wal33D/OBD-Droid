@@ -47,7 +47,7 @@
 
 
 
-    <style name="PreferenceThemeOverlay" parent="@style/PreferenceThemeOverlay">
+    <style name="PreferenceThemeOverlay" parent="">
         <item name="preferenceCategoryTitleTextAppearance">@style/PreferenceCategoryTextAppearance</item>
         <item name="android:textColorPrimary">#212121</item>
         <item name="android:textColorSecondary">#757575</item>

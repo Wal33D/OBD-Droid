@@ -1,5 +1,6 @@
 package com.obddroid.utils;
 
+import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.security.keystore.KeyGenParameterSpec;
@@ -394,8 +395,9 @@ public class SecurePreferences
 
     /**
      * The pre-Keystore scheme: AES/ECB under SHA-256(packageName + "_obddroid_2024")[0..16].
-     * Kept to read old values for migration, and to store on API 21-22.
+     * Kept to read old values for migration, and to store where the Keystore is broken.
      */
+    @SuppressLint("GetInstance") // stored values are in ECB; naming another mode here would lose them
     static final class LegacyCipher implements ByteCipher
     {
         private static final String TRANSFORMATION = "AES";

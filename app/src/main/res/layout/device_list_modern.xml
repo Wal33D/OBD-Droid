@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:orientation="vertical"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -51,7 +52,7 @@
                 android:background="?android:attr/selectableItemBackgroundBorderless"
                 android:padding="8dp"
                 android:contentDescription="Demo Mode"
-                android:tint="@android:color/white"
+                app:tint="@android:color/white"
                 android:layout_gravity="center_vertical"
                 android:layout_marginEnd="8dp"/>
 
@@ -63,7 +64,7 @@
                 android:background="?android:attr/selectableItemBackgroundBorderless"
                 android:padding="8dp"
                 android:contentDescription="Open Bluetooth Settings"
-                android:tint="@android:color/white"
+                app:tint="@android:color/white"
                 android:layout_gravity="center_vertical"/>
         </LinearLayout>
 
@@ -100,7 +101,7 @@
                 android:layout_width="96dp"
                 android:layout_height="96dp"
                 android:src="@android:drawable/stat_sys_data_bluetooth"
-                android:tint="?android:attr/textColorTertiary"
+                app:tint="?android:attr/textColorTertiary"
                 android:layout_marginBottom="16dp"/>
 
             <TextView

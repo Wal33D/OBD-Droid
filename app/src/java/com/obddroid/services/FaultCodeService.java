@@ -9,6 +9,7 @@ import com.obddroid.link.ClearResult;
 import com.obddroid.link.ObdError;
 import com.obddroid.link.ObdResult;
 import com.obddroid.link.decode.Dtc;
+import com.obddroid.utils.Futures;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -142,7 +143,7 @@ public class FaultCodeService {
      */
     public CompletableFuture<Boolean> clearFaultCodes() {
         if (!LinkService.get().isVehicleReachable()) {
-            return CompletableFuture.failedFuture(new IllegalStateException("No vehicle connection"));
+            return Futures.failed(new IllegalStateException("No vehicle connection"));
         }
         return CompletableFuture.supplyAsync(() -> {
             ObdResult<ClearResult> r = await(cb -> LinkService.get().link()
@@ -162,7 +163,7 @@ public class FaultCodeService {
     private CompletableFuture<List<FaultCodeInfo>> startScan(EnumSet<CodeType> types) {
         if (!LinkService.get().isVehicleReachable()) {
             log.warning("Cannot scan: no vehicle connection (" + LinkService.get().vehicleStatus() + ")");
-            return CompletableFuture.failedFuture(new IllegalStateException(
+            return Futures.failed(new IllegalStateException(
                     "Connection not ready for scanning. Status: " + LinkService.get().vehicleStatus()));
         }
 
@@ -170,7 +171,7 @@ public class FaultCodeService {
             log.warning("Scan already in progress - returning existing future");
             return currentScan != null
                 ? currentScan
-                : CompletableFuture.failedFuture(new IllegalStateException("Scan already in progress"));
+                : Futures.failed(new IllegalStateException("Scan already in progress"));
         }
 
         CompletableFuture<List<FaultCodeInfo>> future = CompletableFuture.supplyAsync(() -> executeScan(types), scanExecutor);
@@ -180,7 +181,7 @@ public class FaultCodeService {
     }
 
     private List<FaultCodeInfo> executeScan(EnumSet<CodeType> types) {
-        log.info(() -> "Starting fault code scan for " + types);
+        log.info("Starting fault code scan for " + types);
         List<FaultCodeInfo> results = new ArrayList<>();
         for (CodeType type : types) {
             ObdResult<List<Dtc>> r = await(cb -> LinkService.get().link().readDtcs(type.kind(), cb));
@@ -206,7 +207,7 @@ public class FaultCodeService {
         results.sort(Comparator
             .comparing((FaultCodeInfo code) -> getTypePriority(code.type))
             .thenComparing(code -> code.code));
-        log.info(() -> "Scan complete. Found " + results.size() + " codes.");
+        log.info("Scan complete. Found " + results.size() + " codes.");
         return results;
     }
 

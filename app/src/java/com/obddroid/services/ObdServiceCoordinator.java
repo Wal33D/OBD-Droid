@@ -10,6 +10,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
@@ -133,11 +134,9 @@ public class ObdServiceCoordinator {
                     // Automatically gets highest priority item from queue!
                     CoordinatedRequest<?> request = requestQueue.take();
 
-                    log.fine(() -> String.format(
-                        "Worker picked up: %s (queue size: %d)",
-                        request.toString(),
-                        requestQueue.size()
-                    ));
+                    if (log.isLoggable(Level.FINE)) {
+                        log.fine("Worker picked up: " + request + " (queue size: " + requestQueue.size() + ")");
+                    }
 
                     // Process the request (acquires lock, executes, releases)
                     processRequest(request);

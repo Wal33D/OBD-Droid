@@ -212,7 +212,7 @@ public class FaultCodesActivity extends AppCompatActivity {
             showFaultCodes(currentCodes);
         }
 
-        log.info(() -> "Verification complete. " + currentCodes.size() + " codes remain");
+        log.info("Verification complete. " + currentCodes.size() + " codes remain");
     }
 
     private void handleScanError(Throwable error) {

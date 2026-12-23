@@ -26,7 +26,7 @@
                 android:layout_width="48dp"
                 android:layout_height="48dp"
                 android:src="@drawable/ic_warning_24"
-                android:tint="@color/fault_warning"/>
+                app:tint="@color/fault_warning"/>
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -96,7 +96,7 @@
                     android:layout_width="28dp"
                     android:layout_height="28dp"
                     android:src="@drawable/ic_snowflake_24"
-                    android:tint="@color/fault_success"/>
+                    app:tint="@color/fault_success"/>
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -127,7 +127,7 @@
                     android:layout_width="20dp"
                     android:layout_height="20dp"
                     android:src="@drawable/ic_chevron_right"
-                    android:tint="@color/text_secondary_dark"/>
+                    app:tint="@color/text_secondary_dark"/>
             </LinearLayout>
 
             <!-- Search Online Option -->
@@ -147,7 +147,7 @@
                     android:layout_width="28dp"
                     android:layout_height="28dp"
                     android:src="@drawable/ic_search_24"
-                    android:tint="@color/fault_success"/>
+                    app:tint="@color/fault_success"/>
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -177,7 +177,7 @@
                     android:layout_width="20dp"
                     android:layout_height="20dp"
                     android:src="@drawable/ic_chevron_right"
-                    android:tint="@color/text_secondary_dark"/>
+                    app:tint="@color/text_secondary_dark"/>
             </LinearLayout>
 
             <!-- Watch Nonda Video Option -->
@@ -197,7 +197,7 @@
                     android:layout_width="28dp"
                     android:layout_height="28dp"
                     android:src="@drawable/ic_youtube_24"
-                    android:tint="@color/fault_error"/>
+                    app:tint="@color/fault_error"/>
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -228,7 +228,7 @@
                     android:layout_width="20dp"
                     android:layout_height="20dp"
                     android:src="@drawable/ic_chevron_right"
-                    android:tint="@color/text_secondary_dark"/>
+                    app:tint="@color/text_secondary_dark"/>
             </LinearLayout>
 
             <!-- Ask AI Option -->
@@ -248,7 +248,7 @@
                     android:layout_width="28dp"
                     android:layout_height="28dp"
                     android:src="@drawable/ic_ai_24"
-                    android:tint="@color/colorAccent"/>
+                    app:tint="@color/colorAccent"/>
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -279,7 +279,7 @@
                     android:layout_width="20dp"
                     android:layout_height="20dp"
                     android:src="@drawable/ic_chevron_right"
-                    android:tint="@color/text_secondary_dark"/>
+                    app:tint="@color/text_secondary_dark"/>
             </LinearLayout>
 
             <!-- Copy Code Option -->
@@ -299,7 +299,7 @@
                     android:layout_width="28dp"
                     android:layout_height="28dp"
                     android:src="@drawable/ic_copy_24"
-                    android:tint="@color/fault_success"/>
+                    app:tint="@color/fault_success"/>
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -329,7 +329,7 @@
                     android:layout_width="20dp"
                     android:layout_height="20dp"
                     android:src="@drawable/ic_chevron_right"
-                    android:tint="@color/text_secondary_dark"/>
+                    app:tint="@color/text_secondary_dark"/>
             </LinearLayout>
         </LinearLayout>
 

@@ -9,6 +9,7 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
+import androidx.annotation.RequiresApi;
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
@@ -32,6 +33,7 @@ public class PermissionManager {
     public static final int PERMISSION_REQUEST_LOCATION = 104;
 
     // Bluetooth permissions for Android 12+ (API 31+)
+    @RequiresApi(Build.VERSION_CODES.S)
     private static final String[] BLUETOOTH_PERMISSIONS_S = new String[]{
         Manifest.permission.BLUETOOTH_CONNECT,
         Manifest.permission.BLUETOOTH_SCAN

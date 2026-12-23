@@ -34,6 +34,7 @@ public final class BluetoothSppTransport {
      * The runtime permissions a connection needs on this Android release (spec 3.1):
      * {@code BLUETOOTH_CONNECT} and {@code BLUETOOTH_SCAN} from Android 12, location before.
      */
+    @SuppressLint("InlinedApi") // sdkInt guards them; it is a parameter so tests can cover every release
     public static String[] requiredPermissions(int sdkInt) {
         if (sdkInt >= Build.VERSION_CODES.S) {
             return new String[] {Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN};

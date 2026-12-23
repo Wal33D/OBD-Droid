@@ -153,7 +153,12 @@ public class DeviceAdapter extends BaseAdapter {
 
     private void setupBluetoothView(ViewHolder holder, BluetoothDevice device, int position) {
         // Get device name and nickname
-        String deviceName = device.getName();
+        String deviceName = null;
+        try {
+            deviceName = device.getName();
+        } catch (SecurityException e) {
+            // Android 12+: the Bluetooth permission was taken back while the list was open
+        }
         if (deviceName == null || deviceName.isEmpty()) {
             deviceName = "Unknown Device";
         }

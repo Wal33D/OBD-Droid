@@ -34,7 +34,7 @@
                 android:layout_width="28dp"
                 android:layout_height="28dp"
                 android:src="@android:drawable/ic_menu_info_details"
-                android:tint="#4CAF50"
+                app:tint="#4CAF50"
                 android:layout_marginEnd="12dp"/>
 
             <LinearLayout

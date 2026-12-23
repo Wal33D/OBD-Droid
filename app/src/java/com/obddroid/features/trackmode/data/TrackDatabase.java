@@ -456,38 +456,38 @@ public class TrackDatabase extends SQLiteOpenHelper {
      */
     private Track cursorToTrack(Cursor cursor) {
         Track track = new Track();
-        track.setId(cursor.getLong(cursor.getColumnIndex(TRACK_ID)));
-        track.setName(cursor.getString(cursor.getColumnIndex(TRACK_NAME)));
-        track.setCountry(cursor.getString(cursor.getColumnIndex(TRACK_COUNTRY)));
-        track.setLength(cursor.getDouble(cursor.getColumnIndex(TRACK_LENGTH)));
+        track.setId(cursor.getLong(cursor.getColumnIndexOrThrow(TRACK_ID)));
+        track.setName(cursor.getString(cursor.getColumnIndexOrThrow(TRACK_NAME)));
+        track.setCountry(cursor.getString(cursor.getColumnIndexOrThrow(TRACK_COUNTRY)));
+        track.setLength(cursor.getDouble(cursor.getColumnIndexOrThrow(TRACK_LENGTH)));
 
-        String finishLineJson = cursor.getString(cursor.getColumnIndex(TRACK_FINISH_LINE));
+        String finishLineJson = cursor.getString(cursor.getColumnIndexOrThrow(TRACK_FINISH_LINE));
         if (finishLineJson != null) {
             track.setFinishLine(gson.fromJson(finishLineJson, Track.TrackPoint.class));
         }
 
-        String finishLineEndJson = cursor.getString(cursor.getColumnIndex(TRACK_FINISH_LINE_END));
+        String finishLineEndJson = cursor.getString(cursor.getColumnIndexOrThrow(TRACK_FINISH_LINE_END));
         if (finishLineEndJson != null) {
             track.setFinishLineEnd(gson.fromJson(finishLineEndJson, Track.TrackPoint.class));
         }
 
-        String boundaryJson = cursor.getString(cursor.getColumnIndex(TRACK_BOUNDARY));
+        String boundaryJson = cursor.getString(cursor.getColumnIndexOrThrow(TRACK_BOUNDARY));
         if (boundaryJson != null) {
             Type listType = new TypeToken<List<Track.TrackPoint>>(){}.getType();
             track.setTrackBoundary(gson.fromJson(boundaryJson, listType));
         }
 
-        String sectorsJson = cursor.getString(cursor.getColumnIndex(TRACK_SECTORS));
+        String sectorsJson = cursor.getString(cursor.getColumnIndexOrThrow(TRACK_SECTORS));
         if (sectorsJson != null) {
             Type listType = new TypeToken<List<Track.SectorLine>>(){}.getType();
             track.setSectors(gson.fromJson(sectorsJson, listType));
         }
 
-        track.setBestLapTime(cursor.getLong(cursor.getColumnIndex(TRACK_BEST_LAP)));
-        track.setBestLapHolder(cursor.getString(cursor.getColumnIndex(TRACK_BEST_LAP_HOLDER)));
-        track.setCreatedAt(cursor.getLong(cursor.getColumnIndex(TRACK_CREATED_AT)));
-        track.setLastUsedAt(cursor.getLong(cursor.getColumnIndex(TRACK_LAST_USED)));
-        track.setUserCreated(cursor.getInt(cursor.getColumnIndex(TRACK_IS_USER_CREATED)) == 1);
+        track.setBestLapTime(cursor.getLong(cursor.getColumnIndexOrThrow(TRACK_BEST_LAP)));
+        track.setBestLapHolder(cursor.getString(cursor.getColumnIndexOrThrow(TRACK_BEST_LAP_HOLDER)));
+        track.setCreatedAt(cursor.getLong(cursor.getColumnIndexOrThrow(TRACK_CREATED_AT)));
+        track.setLastUsedAt(cursor.getLong(cursor.getColumnIndexOrThrow(TRACK_LAST_USED)));
+        track.setUserCreated(cursor.getInt(cursor.getColumnIndexOrThrow(TRACK_IS_USER_CREATED)) == 1);
 
         return track;
     }
@@ -497,32 +497,32 @@ public class TrackDatabase extends SQLiteOpenHelper {
      */
     private LapTime cursorToLap(Cursor cursor) {
         LapTime lap = new LapTime();
-        lap.setId(cursor.getLong(cursor.getColumnIndex(LAP_ID)));
-        lap.setSessionId(cursor.getLong(cursor.getColumnIndex(LAP_SESSION_ID)));
-        lap.setTrackId(cursor.getLong(cursor.getColumnIndex(LAP_TRACK_ID)));
-        lap.setLapNumber(cursor.getInt(cursor.getColumnIndex(LAP_NUMBER)));
-        lap.setLapTime(cursor.getLong(cursor.getColumnIndex(LAP_TIME)));
-        lap.setStartTime(cursor.getLong(cursor.getColumnIndex(LAP_START_TIME)));
-        lap.setEndTime(cursor.getLong(cursor.getColumnIndex(LAP_END_TIME)));
+        lap.setId(cursor.getLong(cursor.getColumnIndexOrThrow(LAP_ID)));
+        lap.setSessionId(cursor.getLong(cursor.getColumnIndexOrThrow(LAP_SESSION_ID)));
+        lap.setTrackId(cursor.getLong(cursor.getColumnIndexOrThrow(LAP_TRACK_ID)));
+        lap.setLapNumber(cursor.getInt(cursor.getColumnIndexOrThrow(LAP_NUMBER)));
+        lap.setLapTime(cursor.getLong(cursor.getColumnIndexOrThrow(LAP_TIME)));
+        lap.setStartTime(cursor.getLong(cursor.getColumnIndexOrThrow(LAP_START_TIME)));
+        lap.setEndTime(cursor.getLong(cursor.getColumnIndexOrThrow(LAP_END_TIME)));
 
-        String sectorTimesJson = cursor.getString(cursor.getColumnIndex(LAP_SECTOR_TIMES));
+        String sectorTimesJson = cursor.getString(cursor.getColumnIndexOrThrow(LAP_SECTOR_TIMES));
         if (sectorTimesJson != null) {
             Type listType = new TypeToken<List<Long>>(){}.getType();
             lap.setSectorTimes(gson.fromJson(sectorTimesJson, listType));
         }
 
-        lap.setValid(cursor.getInt(cursor.getColumnIndex(LAP_IS_VALID)) == 1);
-        lap.setPurpleLap(cursor.getInt(cursor.getColumnIndex(LAP_IS_PURPLE)) == 1);
-        lap.setMaxSpeed(cursor.getFloat(cursor.getColumnIndex(LAP_MAX_SPEED)));
-        lap.setAvgSpeed(cursor.getFloat(cursor.getColumnIndex(LAP_AVG_SPEED)));
-        lap.setMaxRpm(cursor.getFloat(cursor.getColumnIndex(LAP_MAX_RPM)));
-        lap.setMaxGForce(cursor.getFloat(cursor.getColumnIndex(LAP_MAX_G_FORCE)));
-        lap.setMaxBraking(cursor.getFloat(cursor.getColumnIndex(LAP_MAX_BRAKING)));
-        lap.setMaxThrottle(cursor.getFloat(cursor.getColumnIndex(LAP_MAX_THROTTLE)));
-        lap.setTotalDistance(cursor.getDouble(cursor.getColumnIndex(LAP_DISTANCE)));
+        lap.setValid(cursor.getInt(cursor.getColumnIndexOrThrow(LAP_IS_VALID)) == 1);
+        lap.setPurpleLap(cursor.getInt(cursor.getColumnIndexOrThrow(LAP_IS_PURPLE)) == 1);
+        lap.setMaxSpeed(cursor.getFloat(cursor.getColumnIndexOrThrow(LAP_MAX_SPEED)));
+        lap.setAvgSpeed(cursor.getFloat(cursor.getColumnIndexOrThrow(LAP_AVG_SPEED)));
+        lap.setMaxRpm(cursor.getFloat(cursor.getColumnIndexOrThrow(LAP_MAX_RPM)));
+        lap.setMaxGForce(cursor.getFloat(cursor.getColumnIndexOrThrow(LAP_MAX_G_FORCE)));
+        lap.setMaxBraking(cursor.getFloat(cursor.getColumnIndexOrThrow(LAP_MAX_BRAKING)));
+        lap.setMaxThrottle(cursor.getFloat(cursor.getColumnIndexOrThrow(LAP_MAX_THROTTLE)));
+        lap.setTotalDistance(cursor.getDouble(cursor.getColumnIndexOrThrow(LAP_DISTANCE)));
 
         // Load telemetry if needed (might want to lazy load this)
-        String telemetryJson = cursor.getString(cursor.getColumnIndex(LAP_TELEMETRY));
+        String telemetryJson = cursor.getString(cursor.getColumnIndexOrThrow(LAP_TELEMETRY));
         if (telemetryJson != null) {
             Type listType = new TypeToken<List<LapTime.TelemetryPoint>>(){}.getType();
             lap.setTelemetryPoints(gson.fromJson(telemetryJson, listType));

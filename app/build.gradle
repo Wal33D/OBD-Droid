@@ -9,7 +9,7 @@ android {
     compileSdk 36
     defaultConfig {
         applicationId 'com.obddroid'
-        minSdk 21
+        minSdk 24
         targetSdk 36
         // versionCode is carried over from AndrOBD 2.6.16 (docs/rewrite/PROVENANCE.md). It must only go up:
         // raise it with every release build. versionName is semantic (MAJOR.MINOR.PATCH); About and the logs show it.

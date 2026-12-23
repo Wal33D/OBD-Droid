@@ -1,7 +1,6 @@
 package com.obddroid.features.fueleconomy.ui;
 
 import android.graphics.Color;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -130,10 +129,8 @@ public class FuelEconomyActivity extends AppCompatActivity {
         log.info("=== FuelEconomyActivity onCreate() ===");
 
         // Set status bar and navigation bar colors to match footer (dark grey #212121)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().setStatusBarColor(Color.parseColor("#212121"));
-            getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
-        }
+        getWindow().setStatusBarColor(Color.parseColor("#212121"));
+        getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
 
         if (getSupportActionBar() != null) {
             getSupportActionBar().setTitle("Fuel Economy");

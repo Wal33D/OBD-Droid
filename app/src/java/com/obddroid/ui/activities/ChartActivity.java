@@ -2,7 +2,6 @@ package com.obddroid.ui.activities;
 
 import android.graphics.Color;
 import android.graphics.DashPathEffect;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -117,10 +116,8 @@ public class ChartActivity extends AppCompatActivity {
         setTheme(R.style.AppTheme);
 
         // Set status bar and navigation bar colors
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().setStatusBarColor(Color.parseColor("#212121"));
-            getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
-        }
+        getWindow().setStatusBarColor(Color.parseColor("#212121"));
+        getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
 
         // Apply fullscreen based on preference
         if (MainActivity.prefs.getBoolean(MainActivity.PREF_FULLSCREEN, false)) {
@@ -131,9 +128,7 @@ public class ChartActivity extends AppCompatActivity {
                 windowInsetsController.setSystemBarsBehavior(
                     WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                getWindow().addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
-            }
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
         }
 
         // Keep screen on for vehicle diagnostics

@@ -14,7 +14,6 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.os.Build;
 import android.os.Bundle;
 import androidx.preference.PreferenceManager;
 import android.provider.Settings;
@@ -99,20 +98,16 @@ public class BtDeviceListActivity extends AppCompatActivity
 				windowInsetsController.hide(WindowInsetsCompat.Type.systemBars());
 				windowInsetsController.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
 			}
-			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-				getWindow().addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
-			}
+			getWindow().addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
 		}
 
 		// Set window background color
 		getWindow().getDecorView().setBackgroundColor(Color.WHITE);
 
 		// Set status bar color to match the header
-		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-			getWindow().setStatusBarColor(Color.parseColor("#212121"));
-			// Also set navigation bar to match if supported
-			getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
-		}
+		getWindow().setStatusBarColor(Color.parseColor("#212121"));
+		// Also set navigation bar to match if supported
+		getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
 
 		// Set result CANCELED in case the user backs out
 		setResult(Activity.RESULT_CANCELED);

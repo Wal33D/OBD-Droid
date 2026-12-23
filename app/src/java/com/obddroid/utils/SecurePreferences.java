@@ -2,13 +2,11 @@ package com.obddroid.utils;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.os.Build;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
 
 import androidx.annotation.Nullable;
-import androidx.annotation.RequiresApi;
 import androidx.annotation.VisibleForTesting;
 import androidx.preference.PreferenceManager;
 
@@ -37,7 +35,7 @@ import javax.crypto.spec.SecretKeySpec;
  * the class is used, and plaintext copies the settings screen used to leave in the default
  * preferences are moved in and deleted.
  *
- * <p>Android 5.x (API 21-22) has no Keystore-backed AES, so there the legacy format stays in use.
+ * <p>Where a device's Keystore is broken, the legacy format stays in use.
  * The prefs file is excluded from backup and device transfer (res/xml/backup_rules.xml and
  * res/xml/data_extraction_rules.xml): a Keystore ciphertext cannot be decrypted on another device.
  */
@@ -314,14 +312,10 @@ public class SecurePreferences
         }
     };
 
-    /** Returns the Keystore cipher, or null where the Keystore cannot hold an AES key. */
+    /** Returns the Keystore cipher, or null where the device's Keystore does not work. */
     @Nullable
     private static ByteCipher createKeystoreCipher()
     {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M)
-        {
-            return null;
-        }
         try
         {
             synchronized (LOCK)
@@ -337,7 +331,6 @@ public class SecurePreferences
         }
     }
 
-    @RequiresApi(Build.VERSION_CODES.M)
     private static SecretKey loadOrCreateKey() throws GeneralSecurityException, IOException
     {
         KeyStore keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER);

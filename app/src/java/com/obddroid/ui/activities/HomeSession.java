@@ -1,6 +1,7 @@
 package com.obddroid.ui.activities;
 
 import com.obddroid.connection.VehicleStatus;
+import com.obddroid.services.VehicleManager;
 import com.obddroid.ui.model.OperatingMode;
 
 /**
@@ -12,14 +13,22 @@ import com.obddroid.ui.model.OperatingMode;
  */
 final class HomeSession {
 
-    private static final HomeSession PROCESS = new HomeSession();
+    private static final HomeSession PROCESS =
+            new HomeSession(() -> VehicleManager.getInstance().clearVehicle());
 
     final MainConnectionState connection = new MainConnectionState();
+
+    /** Drops the VIN, the decoded vehicle and the Service 09 answers of the last connection. */
+    private final Runnable forgetVehicle;
 
     private OperatingMode mode = OperatingMode.OFFLINE;
     private VehicleStatus vehicleStatus = VehicleStatus.NONE;
     private boolean linkLost;
     private boolean vehicleInfoRequested;
+
+    HomeSession(Runnable forgetVehicle) {
+        this.forgetVehicle = forgetVehicle;
+    }
 
     /** The process-wide session. */
     static HomeSession get() {
@@ -65,13 +74,18 @@ final class HomeSession {
         return true;
     }
 
-    /** A new connection starts: forget the vehicle status, the ECU and the lost mark. */
+    /**
+     * A new connection starts: forget the vehicle, its status, the ECU and the lost mark. After a
+     * lost link the last vehicle stays known until here; the adapter may be in another car now, so
+     * the VIN has to be read again.
+     */
     void startConnection(OperatingMode newMode) {
         mode = newMode;
         vehicleStatus = VehicleStatus.NONE;
         linkLost = false;
         vehicleInfoRequested = false;
         connection.resetEcu();
+        forgetVehicle.run();
     }
 
     /** The connection ended; {@code lost} when the user did not ask for it. */

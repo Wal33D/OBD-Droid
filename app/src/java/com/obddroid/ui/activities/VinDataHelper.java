@@ -62,7 +62,8 @@ final class VinDataHelper
 
     /**
      * Requests the VIN and the other Service 09 data in the background, unless the VIN and the
-     * Service 09 data are both already known. Call on the main thread.
+     * Service 09 data are both already known on this connection (a new connection starts by
+     * forgetting them, see {@link HomeSession#startConnection}). Call on the main thread.
      */
     static void triggerVinRetrieval()
     {

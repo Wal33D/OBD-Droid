@@ -5,6 +5,7 @@ import androidx.appcompat.app.AlertDialog;
 import com.obddroid.connection.LinkService;
 import com.obddroid.connection.VehicleStatus;
 
+import java.util.Locale;
 import java.util.logging.Logger;
 
 /**
@@ -52,7 +53,7 @@ final class UnsupportedModeHelper {
      * @param currentService the OBD service MainActivity shows (0 for none)
      */
     void onStateChanged(VehicleStatus newState, VehicleStatus ecuConnectionState, int currentService) {
-        log.info(String.format(
+        log.info(String.format(Locale.ROOT,
             "detectConnectionCycles: service=%s (%d), newState=%s, lastState=%s",
             serviceName(currentService),
             currentService,
@@ -107,7 +108,7 @@ final class UnsupportedModeHelper {
             if (serviceWhenCycleStarted == currentService) {
                 connectionCycleCount++;
                 lastCycleTimestamp = currentTime;
-                log.info(String.format(
+                log.info(String.format(Locale.ROOT,
                     "Connection cycle detected for service %s: count=%d",
                     serviceName(currentService),
                     connectionCycleCount
@@ -206,7 +207,7 @@ final class UnsupportedModeHelper {
         unsupportedModeDialog = builder.create();
         unsupportedModeDialog.show();
 
-        log.info(String.format(
+        log.info(String.format(Locale.ROOT,
             "Showed unsupported mode dialog for %s after %d cycles",
             serviceName,
             connectionCycleCount

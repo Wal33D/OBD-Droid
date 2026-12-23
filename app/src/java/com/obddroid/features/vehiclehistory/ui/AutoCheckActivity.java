@@ -21,6 +21,8 @@ import com.obddroid.ui.components.VehicleInfoFooter;
 import com.obddroid.utils.SnackbarHelper;
 import com.obddroid.utils.SystemBarColors;
 
+import java.util.Locale;
+
 /**
  * Vehicle history (AutoCheck) for the connected vehicle's VIN.
  * <p>
@@ -182,7 +184,7 @@ public class AutoCheckActivity extends AppCompatActivity {
             return;
         }
 
-        String vin = currentVin.toUpperCase();
+        String vin = currentVin.toUpperCase(Locale.ROOT);
 
         errorCard.setVisibility(View.GONE);
         reportContainer.setVisibility(View.GONE);

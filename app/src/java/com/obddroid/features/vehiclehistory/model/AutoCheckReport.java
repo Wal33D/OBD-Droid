@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * AutoCheck Vehicle History Report Data Model
@@ -460,14 +461,14 @@ public class AutoCheckReport {
     public String getScoreSummary() {
         if (score == null) return "N/A";
         if (scoreRange != null) {
-            return String.format("%d (%d-%d)", score, scoreRange.low, scoreRange.high);
+            return String.format(Locale.getDefault(), "%d (%d-%d)", score, scoreRange.low, scoreRange.high);
         }
         return String.valueOf(score);
     }
 
     @Override
     public String toString() {
-        return String.format("AutoCheck Report: %s (VIN: %s, Score: %s, Owners: %d)",
+        return String.format(Locale.ROOT, "AutoCheck Report: %s (VIN: %s, Score: %s, Owners: %d)",
                 getVehicleName(), vin, getScoreSummary(), owners != null ? owners : 0);
     }
 

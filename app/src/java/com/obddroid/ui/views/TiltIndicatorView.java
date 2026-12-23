@@ -11,6 +11,8 @@ import android.util.AttributeSet;
 import android.view.View;
 import com.obddroid.utils.DebugLog;
 
+import java.util.Locale;
+
 /**
  * Custom view that displays a tilt indicator (inclinometer) for vehicle motion
  * Shows a ball that moves based on X/Y acceleration to indicate vehicle tilt
@@ -125,7 +127,7 @@ public class TiltIndicatorView extends View implements SensorEventListener {
         offsetX = accelX;
         offsetY = accelY;
         invalidate();
-        DebugLog.d("TiltIndicatorView", String.format("Recalibrated: offsetX=%f, offsetY=%f", offsetX, offsetY));
+        DebugLog.d("TiltIndicatorView", String.format(Locale.ROOT, "Recalibrated: offsetX=%f, offsetY=%f", offsetX, offsetY));
     }
 
     /**

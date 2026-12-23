@@ -1,5 +1,6 @@
 package com.obddroid.features.emissions.data;
 
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -51,12 +52,12 @@ public class EmissionsCalculator {
          */
         public String getSubtext() {
             if (isReady) {
-                return String.format("%d of %d monitors complete • Passes EPA standards",
+                return String.format(Locale.getDefault(), "%d of %d monitors complete • Passes EPA standards",
                     readyCount, availableCount);
             } else if (!hasData) {
                 return "Connect to vehicle to retrieve emissions monitor status";
             } else {
-                return String.format("%d of %d monitors complete • %d monitor(s) need drive cycle",
+                return String.format(Locale.getDefault(), "%d of %d monitors complete • %d monitor(s) need drive cycle",
                     readyCount, availableCount, notReadyCount);
             }
         }

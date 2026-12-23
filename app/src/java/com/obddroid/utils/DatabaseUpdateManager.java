@@ -149,7 +149,7 @@ public class DatabaseUpdateManager {
         long now = System.currentTimeMillis();
         long timeSinceUpdate = now - lastUpdate;
 
-        DebugLog.d(TAG, String.format("Last update: %d days ago",
+        DebugLog.d(TAG, String.format(Locale.ROOT, "Last update: %d days ago",
             timeSinceUpdate / (24 * 60 * 60 * 1000)));
 
         return timeSinceUpdate >= UPDATE_INTERVAL_MS;
@@ -288,7 +288,7 @@ public class DatabaseUpdateManager {
 
             output.flush();
 
-            DebugLog.d(TAG, String.format("Downloaded %d bytes", total));
+            DebugLog.d(TAG, String.format(Locale.ROOT, "Downloaded %d bytes", total));
             return toHex(input.getMessageDigest().digest());
 
         } finally {
@@ -311,7 +311,7 @@ public class DatabaseUpdateManager {
                 fos.write(buffer, 0, len);
             }
 
-            DebugLog.d(TAG, String.format("Extracted to %d bytes", outputFile.length()));
+            DebugLog.d(TAG, String.format(Locale.ROOT, "Extracted to %d bytes", outputFile.length()));
         }
     }
 

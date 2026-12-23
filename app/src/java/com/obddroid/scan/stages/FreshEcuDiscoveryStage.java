@@ -8,6 +8,7 @@ import com.obddroid.services.EcuDiscoveryService;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
@@ -110,7 +111,7 @@ public final class FreshEcuDiscoveryStage implements ScanStage {
 
             String message = discoveryData.isEmpty() ?
                 "No ECUs found (vehicle may not support Mode 9)" :
-                String.format("Discovered %d ECU(s) with Mode 9", discoveryData.size());
+                String.format(Locale.getDefault(), "Discovered %d ECU(s) with Mode 9", discoveryData.size());
 
             log.info("SCAN: " + message);
 

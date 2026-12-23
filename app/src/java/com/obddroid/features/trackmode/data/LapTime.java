@@ -5,6 +5,7 @@ import androidx.annotation.NonNull;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Represents a single lap with timing and telemetry data
@@ -174,7 +175,7 @@ public class LapTime implements Serializable, Comparable<LapTime> {
         long seconds = (milliseconds % 60000) / 1000;
         long millis = milliseconds % 1000;
 
-        return String.format("%02d:%02d.%03d", minutes, seconds, millis);
+        return String.format(Locale.getDefault(), "%02d:%02d.%03d", minutes, seconds, millis);
     }
 
     /**

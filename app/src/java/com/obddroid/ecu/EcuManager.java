@@ -8,6 +8,7 @@ import com.obddroid.link.value.ValueStore;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -205,7 +206,7 @@ public class EcuManager {
                 return;
             }
 
-            String descLower = description.toLowerCase();
+            String descLower = description.toLowerCase(Locale.ROOT);
             String valueStr = valueText.trim();
 
             log.fine("EcuManager: Processing Mode 9 data: " + description + " = " + valueStr);

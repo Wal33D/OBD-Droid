@@ -2,6 +2,7 @@ package com.obddroid.ecu;
 
 import androidx.annotation.NonNull;
 import java.io.Serializable;
+import java.util.Locale;
 
 /**
  * Represents an Electronic Control Unit (ECU) in the vehicle.
@@ -96,7 +97,7 @@ public class EcuInfo implements Serializable {
      */
     public String getEcuType() {
         String addr = getAddressHex();
-        String n = (name != null) ? name.toUpperCase() : "";
+        String n = (name != null) ? name.toUpperCase(Locale.ROOT) : "";
 
         // Priority 1: Check name for specific keywords (more reliable than address)
         if (n.contains("TCM") || n.contains("TRANSMISSION")) {
@@ -139,7 +140,7 @@ public class EcuInfo implements Serializable {
     @NonNull
     @Override
     public String toString() {
-        return String.format("ECU[addr=%s, name=%s, cal=%s, responses=%d]",
+        return String.format(Locale.ROOT, "ECU[addr=%s, name=%s, cal=%s, responses=%d]",
             getAddressHex(), name, calibrationId, responseCount);
     }
 }

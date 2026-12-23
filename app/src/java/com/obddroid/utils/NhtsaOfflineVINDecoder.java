@@ -10,6 +10,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.Locale;
 import android.database.SQLException;
 
 /**
@@ -594,7 +595,7 @@ public class NhtsaOfflineVINDecoder {
     private String extractMakeFromManufacturer(String manufacturer) {
         if (manufacturer == null) return null;
 
-        String lower = manufacturer.toLowerCase();
+        String lower = manufacturer.toLowerCase(Locale.ROOT);
 
         // Common patterns
         if (lower.contains("mercedes") || lower.contains("benz")) {
@@ -718,7 +719,7 @@ public class NhtsaOfflineVINDecoder {
         }
 
         // Capitalize properly
-        if (result.equals(manufacturer.toUpperCase()) || result.equals(manufacturer.toLowerCase())) {
+        if (result.equals(manufacturer.toUpperCase(Locale.ROOT)) || result.equals(manufacturer.toLowerCase(Locale.ROOT))) {
             // Convert "MERCEDES-BENZ" or "mercedes-benz" to "Mercedes-Benz"
             String[] words = result.split("[\\s-]");
             StringBuilder sb = new StringBuilder();
@@ -726,7 +727,7 @@ public class NhtsaOfflineVINDecoder {
                 if (words[i].length() > 0) {
                     if (i > 0) sb.append(result.contains("-") ? "-" : " ");
                     sb.append(Character.toUpperCase(words[i].charAt(0)));
-                    sb.append(words[i].substring(1).toLowerCase());
+                    sb.append(words[i].substring(1).toLowerCase(Locale.ROOT));
                 }
             }
             result = sb.toString();

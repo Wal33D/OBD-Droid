@@ -1,5 +1,7 @@
 package com.obddroid.features.fueleconomy.ui;
 
+import java.util.Locale;
+
 /**
  * The fuel economy screen's plain-Java rules: reading numbers back from its text views for the report,
  * the time-to-empty text, the calibration VE and the info dialog text. No views, so they can be unit tested.
@@ -52,9 +54,9 @@ final class FuelEconomyFormat {
         if (hoursToEmpty < 10f) {
             int hours = (int) hoursToEmpty;
             int minutes = (int) ((hoursToEmpty - hours) * 60);
-            return String.format("%d:%02d", hours, minutes);
+            return String.format(Locale.getDefault(), "%d:%02d", hours, minutes);
         }
-        return String.format("%.1f", hoursToEmpty);
+        return String.format(Locale.getDefault(), "%.1f", hoursToEmpty);
     }
 
     /** VE scaled by actual/app MPG, kept within 50-130 %. */

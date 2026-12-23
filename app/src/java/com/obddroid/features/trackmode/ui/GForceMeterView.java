@@ -10,6 +10,7 @@ import android.util.AttributeSet;
 import android.view.View;
 import androidx.annotation.Nullable;
 import java.util.LinkedList;
+import java.util.Locale;
 import java.util.Queue;
 
 /**
@@ -134,7 +135,7 @@ public class GForceMeterView extends View {
             canvas.drawCircle(centerX, centerY, r, gridPaint);
 
             // Draw G-force labels
-            String label = String.format("%.1fG", g);
+            String label = String.format(Locale.getDefault(), "%.1fG", g);
             canvas.drawText(label, centerX, centerY - r - 5, textPaint);
         }
 
@@ -208,14 +209,14 @@ public class GForceMeterView extends View {
         // Draw current G-force text
         textPaint.setTextSize(36);
         textPaint.setColor(dotPaint.getColor());
-        String gText = String.format("%.2fG", magnitude);
+        String gText = String.format(Locale.getDefault(), "%.2fG", magnitude);
         canvas.drawText(gText, centerX, centerY + radius + 70, textPaint);
 
         // Draw max G-force text
         if (maxGForce > 0) {
             textPaint.setTextSize(24);
             textPaint.setColor(colorMax);
-            String maxText = String.format("Max: %.2fG", maxGForce);
+            String maxText = String.format(Locale.getDefault(), "Max: %.2fG", maxGForce);
             canvas.drawText(maxText, centerX, centerY + radius + 100, textPaint);
         }
     }

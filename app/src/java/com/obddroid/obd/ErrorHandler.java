@@ -1,5 +1,6 @@
 package com.obddroid.obd;
 
+import java.util.Locale;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Logger;
@@ -278,7 +279,7 @@ public class ErrorHandler {
      * Get error statistics
      */
     public String getStatistics() {
-        return String.format("Errors: Total=%d, Recovered=%d, Critical=%d, Recovery Rate=%.1f%%",
+        return String.format(Locale.ROOT, "Errors: Total=%d, Recovered=%d, Critical=%d, Recovery Rate=%.1f%%",
                 totalErrors.get(),
                 recoveredErrors.get(),
                 criticalErrors.get(),

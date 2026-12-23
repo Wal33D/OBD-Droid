@@ -11,6 +11,8 @@ import com.obddroid.R;
 
 import androidx.core.content.ContextCompat;
 
+import java.util.Locale;
+
 /**
  * Custom view that displays a fuel economy bar chart with three time periods:
  * - 0-5 minutes (recent, accent blue)
@@ -134,7 +136,7 @@ public class FuelEconomyChart extends View {
             canvas.drawLine(leftPadding, y, width - rightPadding, y, gridPaint);
 
             // Y-axis label
-            canvas.drawText(String.format("%.0f", value), leftPadding - 10f, y + 8f, textPaint);
+            canvas.drawText(String.format(Locale.getDefault(), "%.0f", value), leftPadding - 10f, y + 8f, textPaint);
         }
 
         // Draw baseline reference line at y=20

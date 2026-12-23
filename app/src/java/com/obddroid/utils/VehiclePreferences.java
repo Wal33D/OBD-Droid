@@ -4,6 +4,8 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.util.Log;
 
+import java.util.Locale;
+
 /**
  * Vehicle-specific preferences manager
  *
@@ -335,7 +337,7 @@ public class VehiclePreferences {
             return false;
         }
 
-        vin = vin.trim().toUpperCase();
+        vin = vin.trim().toUpperCase(Locale.ROOT);
 
         // VIN should be exactly 17 characters
         if (vin.length() != 17) {
@@ -364,7 +366,7 @@ public class VehiclePreferences {
         if (vin == null) {
             return "";
         }
-        return vin.trim().toUpperCase();
+        return vin.trim().toUpperCase(Locale.ROOT);
     }
 
     /**

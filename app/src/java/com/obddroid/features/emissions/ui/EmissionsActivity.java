@@ -881,7 +881,7 @@ public class EmissionsActivity extends AppCompatActivity {
             StringBuilder perfText = new StringBuilder();
 
             // Line 1: Percentage and ratio
-            perfText.append(String.format(
+            perfText.append(String.format(Locale.getDefault(),
                 "%s (%,d / %,d)",
                 monitor.getPercentageDisplay(),
                 monitor.completions,
@@ -911,12 +911,12 @@ public class EmissionsActivity extends AppCompatActivity {
             statusText.setText("⚠ Not Ready");
 
             if (monitor.completions == 0 && monitor.conditions > 0) {
-                performanceText.setText(String.format(
+                performanceText.setText(String.format(Locale.getDefault(),
                     "0%% • %,d conditions encountered, 0 completions",
                     monitor.conditions
                 ));
             } else {
-                performanceText.setText(String.format(
+                performanceText.setText(String.format(Locale.getDefault(),
                     "%s • %,d completions / %,d conditions (needs more driving)",
                     monitor.getPercentageDisplay(),
                     monitor.completions,

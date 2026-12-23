@@ -482,7 +482,7 @@ public class TrackModeActivity extends AppCompatActivity implements
                     currentSession.getSessionType().getDisplayName(),
                     currentSession.getFormattedDuration()));
 
-            tvLapCount.setText(String.format("Lap %d/%d",
+            tvLapCount.setText(String.format(Locale.getDefault(), "Lap %d/%d",
                     currentSession.getTotalLaps() + 1,
                     currentSession.getValidLaps()));
         } else {
@@ -497,7 +497,7 @@ public class TrackModeActivity extends AppCompatActivity implements
     private void showSessionSummary() {
         if (currentSession == null) return;
 
-        String summary = String.format(
+        String summary = String.format(Locale.getDefault(),
                 "Session Complete!\n\n" +
                 "Type: %s\n" +
                 "Duration: %s\n" +
@@ -529,7 +529,7 @@ public class TrackModeActivity extends AppCompatActivity implements
     @Override
     public void onLapStarted(int lapNumber) {
         runOnUiThread(() -> {
-            tvLapCount.setText(String.format("Lap %d", lapNumber));
+            tvLapCount.setText(String.format(Locale.getDefault(), "Lap %d", lapNumber));
             sectorSplits.clear();
             SnackbarHelper.showInfo(this,
                     "Lap " + lapNumber + " started");
@@ -604,7 +604,7 @@ public class TrackModeActivity extends AppCompatActivity implements
 
         for (int i = 0; i < sectorSplits.size(); i++) {
             TextView sectorView = new TextView(this);
-            sectorView.setText(String.format("S%d: %s", i + 1,
+            sectorView.setText(String.format(Locale.getDefault(), "S%d: %s", i + 1,
                     LapTime.formatTime(sectorSplits.get(i))));
             sectorView.setTextColor(Color.WHITE);
             sectorView.setPadding(16, 8, 16, 8);

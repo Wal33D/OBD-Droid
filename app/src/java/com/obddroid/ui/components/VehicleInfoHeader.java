@@ -16,6 +16,8 @@ import android.widget.TextView;
 import com.automotivelogolibrary.AutomotiveLogoLibraryAndroid;
 import com.obddroid.utils.VehicleData;
 
+import java.util.Locale;
+
 /**
  * The always-visible row of {@link VehicleInfoFooter}: manufacturer logo (or a letter), the vehicle line,
  * the status line, the expand arrow and the status dot. It builds its views and shows each state; the
@@ -161,7 +163,7 @@ final class VehicleInfoHeader {
             manufacturerIcon.setVisibility(View.GONE);
             iconContainer.setBackground(null);
         } else if (make != null && !make.isEmpty()) {
-            manufacturerIcon.setText(make.substring(0, 1).toUpperCase());
+            manufacturerIcon.setText(make.substring(0, 1).toUpperCase(Locale.ROOT));
             manufacturerIcon.setTextColor(Color.parseColor(VehicleInfoFormat.CYAN));
             manufacturerIcon.setVisibility(View.VISIBLE);
             manufacturerLogo.setVisibility(View.GONE);

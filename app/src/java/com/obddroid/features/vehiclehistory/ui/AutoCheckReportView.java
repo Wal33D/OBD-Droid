@@ -15,6 +15,8 @@ import androidx.cardview.widget.CardView;
 import com.obddroid.R;
 import com.obddroid.features.vehiclehistory.model.AutoCheckReport;
 
+import java.util.Locale;
+
 /**
  * The report part of the vehicle history screen (activity_autocheck): hero score, score analysis, stats
  * grid, safety, recalls and the history timeline, bound from the layout and filled from one report. The
@@ -141,7 +143,7 @@ final class AutoCheckReportView {
             scoreInterpretation.setTextColor(Color.parseColor(band.color));
 
             if (report.getScoreRange() != null) {
-                scoreRange.setText(String.format("Range: %d - %d",
+                scoreRange.setText(String.format(Locale.getDefault(), "Range: %d - %d",
                     report.getScoreRange().low, report.getScoreRange().high));
             } else {
                 scoreRange.setText("Score: " + score);
@@ -236,7 +238,7 @@ final class AutoCheckReportView {
         statOwners.setText(AutoCheckReportFormat.owners(report.getOwners(), report.getUsage()));
 
         if (report.getLastOdometer() != null) {
-            statOdometer.setText(String.format("%,d", report.getLastOdometer()));
+            statOdometer.setText(String.format(Locale.getDefault(), "%,d", report.getLastOdometer()));
         } else {
             statOdometer.setText("N/A");
         }
@@ -252,7 +254,7 @@ final class AutoCheckReportView {
 
     private void showSafety(AutoCheckReport report) {
         if (report.getTitleBrand() != null) {
-            titleBrandValue.setText(report.getTitleBrand().toUpperCase());
+            titleBrandValue.setText(report.getTitleBrand().toUpperCase(Locale.ROOT));
             titleBrandValue.setBackgroundResource(report.hasCleanTitle()
                 ? R.drawable.status_badge_success : R.drawable.status_badge_error);
         } else {
@@ -405,7 +407,7 @@ final class AutoCheckReportView {
 
         int totalEvents = report.getHistoryEvents().size();
         int displayCount = Math.min(15, totalEvents);
-        timelineSummary.setText(String.format("%d total events (showing %d most recent)",
+        timelineSummary.setText(String.format(Locale.getDefault(), "%d total events (showing %d most recent)",
             totalEvents, displayCount));
 
         for (int i = 0; i < displayCount; i++) {

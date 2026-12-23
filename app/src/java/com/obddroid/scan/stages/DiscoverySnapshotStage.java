@@ -7,6 +7,8 @@ import com.obddroid.scan.StageResult;
 import org.json.JSONObject;
 import org.json.JSONException;
 
+import java.util.Locale;
+
 /**
  * Stage 1: Capture current discovery session state (adapter, ECUs, addresses)
  */
@@ -46,7 +48,7 @@ public final class DiscoverySnapshotStage implements ScanStage {
             data.put("vehicle", context.getVehicleMetadata());
 
             int ecuCount = context.getDiscoveryManager().getDiscoveredAddressesSnapshot().size();
-            String message = String.format("Captured %d ECU(s)", ecuCount);
+            String message = String.format(Locale.getDefault(), "Captured %d ECU(s)", ecuCount);
 
             // Store ECU count for other stages
             context.putSharedData("ecuCount", ecuCount);

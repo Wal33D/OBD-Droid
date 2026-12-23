@@ -81,7 +81,7 @@ public final class LiveDataStage implements ScanStage {
             data.put("timestamp", System.currentTimeMillis());
 
             String message = capturedCount > 0 ?
-                String.format("Captured %d live data PID(s)", capturedCount) :
+                String.format(Locale.getDefault(), "Captured %d live data PID(s)", capturedCount) :
                 "No live data available";
 
             log.info("SCAN: Live data stage complete - " + message);

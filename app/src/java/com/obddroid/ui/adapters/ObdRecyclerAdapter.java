@@ -142,7 +142,7 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         for (DecodedValue pv : new ArrayList<>(pvList)) {
             String key = String.format(Locale.US, "%02X", pv.pid());
             String desc = labelOf(pv);
-            String descUpper = desc.toUpperCase();
+            String descUpper = desc.toUpperCase(Locale.ROOT);
 
             // Categorize based on key or description
             // IMPORTANT: Check for test/monitor/system status FIRST before other categories
@@ -287,7 +287,7 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         }
 
         // Log categorization summary
-        DebugLog.d("ObdRecyclerAdapter", String.format(
+        DebugLog.d("ObdRecyclerAdapter", String.format(Locale.ROOT,
             "updateData summary: total=%d, diagnostic=%d, obd=%d, temp=%d, pressure=%d, fuel=%d, o2=%d, test=%d, unidentified=%d, gps=%d, motion=%d, finalItems=%d",
             pvList.size(), diagnosticItems.size(), obdItems.size(), temperatureItems.size(), pressureItems.size(),
             fuelSystemItems.size(), oxygenSensorItems.size(), testStatusItems.size(), unidentifiedItems.size(),
@@ -340,7 +340,7 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
     @Override
     public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
         ListItem item = items.get(position);
-        DebugLog.d("ObdRecyclerAdapter", String.format("onBindViewHolder pos=%d, isHeader=%s, isMap=%s, holder=%s",
+        DebugLog.d("ObdRecyclerAdapter", String.format(Locale.ROOT, "onBindViewHolder pos=%d, isHeader=%s, isMap=%s, holder=%s",
             position, item.isHeader, item.isMap, holder.getClass().getSimpleName()));
 
         if (holder instanceof HeaderViewHolder) {
@@ -578,7 +578,7 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
                 return;
             }
 
-            DebugLog.d("ObdRecyclerAdapter", String.format("Loading map for coords: lat=%f, lon=%f (distance changed: %f)",
+            DebugLog.d("ObdRecyclerAdapter", String.format(Locale.ROOT, "Loading map for coords: lat=%f, lon=%f (distance changed: %f)",
                 latitude, longitude, distanceChanged));
 
             // Update tracking variables
@@ -601,7 +601,7 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
      */
     private void openExternalMap(double latitude, double longitude) {
         try {
-            android.net.Uri geoUri = android.net.Uri.parse(String.format("geo:%f,%f?z=15", latitude, longitude));
+            android.net.Uri geoUri = android.net.Uri.parse(String.format(Locale.ROOT, "geo:%f,%f?z=15", latitude, longitude));
             android.content.Intent mapIntent = new android.content.Intent(android.content.Intent.ACTION_VIEW, geoUri);
             context.startActivity(mapIntent);
         } catch (android.content.ActivityNotFoundException | SecurityException e) {

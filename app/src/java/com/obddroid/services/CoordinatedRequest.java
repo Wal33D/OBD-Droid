@@ -1,5 +1,6 @@
 package com.obddroid.services;
 
+import java.util.Locale;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicLong;
@@ -173,7 +174,7 @@ public class CoordinatedRequest<T> implements Comparable<CoordinatedRequest<?>> 
 
     @Override
     public String toString() {
-        return String.format(
+        return String.format(Locale.ROOT,
             "Request#%d[owner=%s, priority=%s, waitTime=%dms, completed=%b]",
             requestId,
             owner,
@@ -188,7 +189,7 @@ public class CoordinatedRequest<T> implements Comparable<CoordinatedRequest<?>> 
      * @return Multi-line debug string
      */
     public String toDebugString() {
-        return String.format(
+        return String.format(Locale.ROOT,
             "CoordinatedRequest #%d\n" +
             "  Owner: %s\n" +
             "  Priority: %s (%d)\n" +

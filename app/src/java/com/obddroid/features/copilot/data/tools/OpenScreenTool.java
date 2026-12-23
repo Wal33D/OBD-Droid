@@ -14,6 +14,8 @@ import com.obddroid.ui.activities.SettingsActivity;
 
 import org.json.JSONObject;
 
+import java.util.Locale;
+
 /**
  * Tool handler for open_screen.
  * Navigates to a specific screen in the OBD-Droid app.
@@ -43,7 +45,7 @@ public class OpenScreenTool implements AgentTool {
         Intent intent;
         String screenName;
 
-        switch (screen.toLowerCase()) {
+        switch (screen.toLowerCase(Locale.ROOT)) {
             case "emissions":
                 intent = new Intent(context, EmissionsActivity.class);
                 screenName = "Emissions Monitor";

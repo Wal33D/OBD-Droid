@@ -106,7 +106,7 @@ public final class VehicleInfoStage implements ScanStage {
             data.put("timestamp", System.currentTimeMillis());
 
             String message = capturedCount > 0 ?
-                String.format("Captured %d vehicle info item(s)", capturedCount) :
+                String.format(Locale.getDefault(), "Captured %d vehicle info item(s)", capturedCount) :
                 "No vehicle info available";
 
             if (vin != null && !vin.isEmpty()) {

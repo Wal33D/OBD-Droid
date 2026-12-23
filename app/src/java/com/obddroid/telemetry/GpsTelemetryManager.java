@@ -22,6 +22,7 @@ import com.obddroid.link.value.ValueStore;
 import com.obddroid.utils.DebugLog;
 
 import java.util.EnumMap;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -108,7 +109,7 @@ public class GpsTelemetryManager implements LocationListenerCompat {
 
             // Use custom CSV label if available, otherwise fall back to string resource
             String description;
-            TelemetryFieldLoader.FieldDefinition customField = customFields.get(field.mnemonic.toLowerCase());
+            TelemetryFieldLoader.FieldDefinition customField = customFields.get(field.mnemonic.toLowerCase(Locale.ROOT));
             if (customField != null) {
                 description = customField.label;
                 DebugLog.d(TAG, "Using custom label for " + field.mnemonic + ": " + description);

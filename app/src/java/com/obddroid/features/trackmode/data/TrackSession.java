@@ -5,6 +5,7 @@ import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Represents a complete track session with multiple laps
@@ -273,9 +274,9 @@ public class TrackSession implements Serializable {
         long seconds = (duration % 60000) / 1000;
 
         if (hours > 0) {
-            return String.format("%d:%02d:%02d", hours, minutes, seconds);
+            return String.format(Locale.getDefault(), "%d:%02d:%02d", hours, minutes, seconds);
         } else {
-            return String.format("%02d:%02d", minutes, seconds);
+            return String.format(Locale.getDefault(), "%02d:%02d", minutes, seconds);
         }
     }
 

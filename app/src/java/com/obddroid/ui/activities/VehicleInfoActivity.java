@@ -181,7 +181,7 @@ public class VehicleInfoActivity extends AppCompatActivity {
         if (!TextUtils.isEmpty(data.model)) title.append(data.model);
 
         if (vehicleTitle != null) {
-            vehicleTitle.setText(title.toString().trim().toUpperCase());
+            vehicleTitle.setText(title.toString().trim().toUpperCase(Locale.ROOT));
         }
 
         // Build subtitle
@@ -204,7 +204,7 @@ public class VehicleInfoActivity extends AppCompatActivity {
             return R.drawable.ic_vehicle_default;
         }
 
-        String bodyClassLower = bodyClass.toLowerCase();
+        String bodyClassLower = bodyClass.toLowerCase(Locale.ROOT);
 
         // SUV / Crossover
         if (bodyClassLower.contains("suv") ||
@@ -413,15 +413,15 @@ public class VehicleInfoActivity extends AppCompatActivity {
         // Build plant location string
         StringBuilder plantLocation = new StringBuilder();
         if (!TextUtils.isEmpty(data.plantCity)) {
-            plantLocation.append(data.plantCity.toUpperCase());
+            plantLocation.append(data.plantCity.toUpperCase(Locale.ROOT));
         }
         if (!TextUtils.isEmpty(data.plantState)) {
             if (plantLocation.length() > 0) plantLocation.append(", ");
-            plantLocation.append(data.plantState.toUpperCase());
+            plantLocation.append(data.plantState.toUpperCase(Locale.ROOT));
         }
         if (!TextUtils.isEmpty(data.plantCountry)) {
             if (plantLocation.length() > 0) plantLocation.append(", ");
-            String country = data.plantCountry.toUpperCase();
+            String country = data.plantCountry.toUpperCase(Locale.ROOT);
             if (country.contains("UNITED STATES")) {
                 country = "UNITED STATES (USA)";
             }

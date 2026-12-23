@@ -18,6 +18,7 @@ import com.obddroid.R;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Unified adapter for both Bluetooth and USB device lists
@@ -240,7 +241,7 @@ public class DeviceAdapter extends BaseAdapter {
             return false;
         }
 
-        String nameLower = deviceName.toLowerCase();
+        String nameLower = deviceName.toLowerCase(Locale.ROOT);
 
         // Check for common OBD adapter name patterns
         return nameLower.contains("obd") ||

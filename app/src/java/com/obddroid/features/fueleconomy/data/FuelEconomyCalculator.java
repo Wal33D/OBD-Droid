@@ -1,6 +1,7 @@
 package com.obddroid.features.fueleconomy.data;
 
 import java.util.ArrayList;
+import java.util.Locale;
 import java.util.logging.Logger;
 
 /**
@@ -86,13 +87,13 @@ public class FuelEconomyCalculator {
             final float MAX_FUEL_RATE = 5.0f;
 
             if (fuelGallonsPerHour < MIN_FUEL_RATE || fuelGallonsPerHour > MAX_FUEL_RATE) {
-                log.warning(String.format("MAP calc: Fuel rate %.3f gal/h out of range, clamping",
+                log.warning(String.format(Locale.ROOT, "MAP calc: Fuel rate %.3f gal/h out of range, clamping",
                         fuelGallonsPerHour));
             }
 
             fuelGallonsPerHour = Math.max(MIN_FUEL_RATE, Math.min(fuelGallonsPerHour, MAX_FUEL_RATE));
 
-            log.info(String.format("MAP Speed-Density: RPM=%.0f, MAP=%.1f kPa, IAT=%.1f°C, " +
+            log.info(String.format(Locale.ROOT, "MAP Speed-Density: RPM=%.0f, MAP=%.1f kPa, IAT=%.1f°C, " +
                     "Load=%.1f%%, Disp=%.1fL, VE=%.1f%%, Fuel=%.3f gal/h",
                     rpm, mapKpa, iatCelsius, loadPercent, displacementL,
                     volumetricEfficiency, fuelGallonsPerHour));
@@ -186,7 +187,7 @@ public class FuelEconomyCalculator {
         // Cap VE at realistic maximum
         baseVE = Math.min(baseVE, 110.0f);
 
-        log.fine(String.format("Estimated VE: %.1f%% (Load: %.1f%%, RPM: %.0f)",
+        log.fine(String.format(Locale.ROOT, "Estimated VE: %.1f%% (Load: %.1f%%, RPM: %.0f)",
                 baseVE, loadPercent, rpm));
 
         return baseVE;
@@ -283,7 +284,7 @@ public class FuelEconomyCalculator {
         // Clamp to realistic range
         newVE = Math.max(50f, Math.min(newVE, 130f));
 
-        log.info(String.format("VE Calibration: %.1f%% → %.1f%% (Actual MPG: %.1f, App MPG: %.1f)",
+        log.info(String.format(Locale.ROOT, "VE Calibration: %.1f%% → %.1f%% (Actual MPG: %.1f, App MPG: %.1f)",
                 currentVE, newVE, actualMPG, appMPG));
 
         return newVE;

@@ -51,7 +51,7 @@ final class FuelEconomyViews {
     }
 
     void showFuelLevel(float percent) {
-        fuelLevelValue.setText(String.format("%.1f", percent));
+        fuelLevelValue.setText(String.format(Locale.getDefault(), "%.1f", percent));
     }
 
     /** The fuel level on screen; throws NumberFormatException before the first reading. */
@@ -60,7 +60,7 @@ final class FuelEconomyViews {
     }
 
     void showFuelFlow(float galH) {
-        fuelFlowValue.setText(String.format("%.1f", galH));
+        fuelFlowValue.setText(String.format(Locale.getDefault(), "%.1f", galH));
         fuelFlowGauge.setValue(galH);
     }
 
@@ -70,11 +70,11 @@ final class FuelEconomyViews {
     }
 
     void showInstantMpg(float mpg) {
-        instantMpgValue.setText(String.format("%.1f", mpg));
+        instantMpgValue.setText(String.format(Locale.getDefault(), "%.1f", mpg));
     }
 
     void showAverageMpg(float mpg) {
-        averageMpgValue.setText(String.format("%.1f", mpg));
+        averageMpgValue.setText(String.format(Locale.getDefault(), "%.1f", mpg));
     }
 
     /** The average MPG on screen; throws NumberFormatException when it is not a number. */
@@ -83,11 +83,11 @@ final class FuelEconomyViews {
     }
 
     void showRange(float miles) {
-        rangeValue.setText(String.format("%.0f", miles));
+        rangeValue.setText(String.format(Locale.getDefault(), "%.0f", miles));
     }
 
     void showThrottle(float percent) {
-        throttlePositionValue.setText(String.format("%.0f", percent));
+        throttlePositionValue.setText(String.format(Locale.getDefault(), "%.0f", percent));
     }
 
     void showTimeToEmpty(String text) {

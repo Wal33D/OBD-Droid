@@ -325,10 +325,10 @@ public class TrackModeActivity extends AppCompatActivity implements
         long delta = lapTimingManager.getDeltaTime();
         if (delta > 0) {
             tvDeltaTime.setTextColor(Color.RED);
-            tvDeltaTime.setText("+" + LapTime.formatTime(Math.abs(delta)));
+            tvDeltaTime.setText(getString(R.string.track_mode_delta_slower, LapTime.formatTime(Math.abs(delta))));
         } else if (delta < 0) {
             tvDeltaTime.setTextColor(Color.GREEN);
-            tvDeltaTime.setText("-" + LapTime.formatTime(Math.abs(delta)));
+            tvDeltaTime.setText(getString(R.string.track_mode_delta_faster, LapTime.formatTime(Math.abs(delta))));
         } else {
             tvDeltaTime.setTextColor(Color.WHITE);
             tvDeltaTime.setText("--:--.---");
@@ -486,8 +486,8 @@ public class TrackModeActivity extends AppCompatActivity implements
                     currentSession.getTotalLaps() + 1,
                     currentSession.getValidLaps()));
         } else {
-            tvSessionInfo.setText("No active session");
-            tvLapCount.setText("Lap 0/0");
+            tvSessionInfo.setText(R.string.track_mode_no_active_session);
+            tvLapCount.setText(R.string.track_mode_lap_0_0);
         }
     }
 

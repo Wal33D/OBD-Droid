@@ -172,11 +172,10 @@ public class ThreadManagerActivity extends AppCompatActivity {
 
         // Update count text
         if (count == 0) {
-            threadCountText.setText("No conversations");
-        } else if (count == 1) {
-            threadCountText.setText("1 conversation");
+            threadCountText.setText(R.string.thread_manager_no_conversations);
         } else {
-            threadCountText.setText(count + " conversations");
+            threadCountText.setText(getResources().getQuantityString(
+                    R.plurals.thread_manager_conversations, count, count));
         }
 
         // Show/hide empty state

@@ -116,7 +116,7 @@ public class AutoCheckActivity extends AppCompatActivity {
             reportContainer.setVisibility(View.GONE);
             errorCard.setVisibility(View.GONE);
             loadingContainer.setVisibility(View.VISIBLE);
-            loadingText.setText("Refreshing vehicle history...");
+            loadingText.setText(R.string.autocheck_refreshing_vehicle_history);
 
             fetchVehicleHistory();
             return true;
@@ -156,11 +156,11 @@ public class AutoCheckActivity extends AppCompatActivity {
 
             if (currentVin == null || currentVin.isEmpty()) {
                 checkHistoryButton.setEnabled(false);
-                checkHistoryButton.setText("No VIN Available");
+                checkHistoryButton.setText(R.string.autocheck_no_vin_available);
             }
         } catch (Exception e) {
             checkHistoryButton.setEnabled(false);
-            checkHistoryButton.setText("VIN Not Available");
+            checkHistoryButton.setText(R.string.autocheck_vin_not_available);
         }
     }
 
@@ -271,14 +271,14 @@ public class AutoCheckActivity extends AppCompatActivity {
         try {
             if (cache.has(currentVin)) {
                 loadingContainer.setVisibility(View.VISIBLE);
-                loadingText.setText("Loading cached report...");
+                loadingText.setText(R.string.autocheck_loading_cached_report);
 
                 AutoCheckReport report = cache.load(currentVin);
                 if (report != null) {
                     displayReport(report);
 
                     loadingContainer.setVisibility(View.GONE);
-                    loadingText.setText("Loading vehicle history...");
+                    loadingText.setText(R.string.autocheck_loading_vehicle_history);
 
                     String pdfPath = cache.findPdf(currentVin);
                     if (pdfPath != null) {
@@ -287,13 +287,13 @@ public class AutoCheckActivity extends AppCompatActivity {
                     }
                 } else {
                     loadingContainer.setVisibility(View.GONE);
-                    loadingText.setText("Loading vehicle history...");
+                    loadingText.setText(R.string.autocheck_loading_vehicle_history);
                 }
             }
         } catch (Exception e) {
             // If the cache cannot be read, the user can fetch a new report
             loadingContainer.setVisibility(View.GONE);
-            loadingText.setText("Loading vehicle history...");
+            loadingText.setText(R.string.autocheck_loading_vehicle_history);
             Log.w(TAG, "Could not load cached report", e);
         }
     }

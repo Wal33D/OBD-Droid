@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Text the code puts into views, by screen. -->
+<resources>
+    <!-- copilot -->
+    <string name="copilot_speaking">Speaking...</string>
+    <string name="copilot_listening">Listening...</string>
+
+    <!-- thread -->
+    <string name="thread_no_scans_yet">No scans yet</string>
+    <string name="thread_vin_format">VIN: %1$s</string>
+
+    <!-- thread_manager -->
+    <string name="thread_manager_no_conversations">No conversations</string>
+    <plurals name="thread_manager_conversations">
+        <item quantity="one">%1$d conversation</item>
+        <item quantity="other">%1$d conversations</item>
+    </plurals>
+
+    <!-- emissions -->
+    <string name="emissions_not_ready">⚠ Not Ready</string>
+    <string name="emissions_drive_cycle_needed">Drive cycle needed</string>
+    <string name="emissions_no_data">No Data</string>
+    <string name="emissions_not_equipped">Not Equipped</string>
+    <string name="emissions_last_updated_format">Last updated: %1$s</string>
+
+    <!-- fuel_economy -->
+    <string name="fuel_economy_vehicle_moving_calculating_mpg">Vehicle Moving - Calculating MPG</string>
+
+    <!-- recalls -->
+    <string name="recalls_reported_format">Reported: %1$s</string>
+    <string name="recalls_component_format">Component: %1$s</string>
+    <string name="recalls_campaign_format">Campaign #%1$s</string>
+    <string name="recalls_looking_up_recalls_for_format">Looking up recalls for %1$s...</string>
+    <string name="recalls_searching_for_recalls">Searching for recalls...</string>
+    <string name="recalls_connect_to_a_vehicle_to_check_for">Connect to a vehicle to check for safety recalls</string>
+
+    <!-- track_mode -->
+    <string name="track_mode_delta_faster">-%1$s</string>
+    <string name="track_mode_delta_slower">+%1$s</string>
+
+    <!-- autocheck -->
+    <string name="autocheck_loading_vehicle_history">Loading vehicle history...</string>
+    <string name="autocheck_loading_cached_report">Loading cached report...</string>
+    <string name="autocheck_vin_not_available">VIN Not Available</string>
+    <string name="autocheck_no_vin_available">No VIN Available</string>
+    <string name="autocheck_refreshing_vehicle_history">Refreshing vehicle history...</string>
+    <string name="autocheck_owner_format">Owner #%1$d</string>
+    <string name="autocheck_label_format">"%1$s: "</string>
+    <plurals name="autocheck_events_during_ownership">
+        <item quantity="one">• %1$d event during ownership</item>
+        <item quantity="other">• %1$d events during ownership</item>
+    </plurals>
+    <string name="autocheck_status_format">Status: %1$s</string>
+    <string name="autocheck_no">✓ No</string>
+    <string name="autocheck_yes">✗ Yes</string>
+    <string name="autocheck_unknown">Unknown</string>
+    <string name="autocheck_no_rollback">✓ No Rollback</string>
+    <string name="autocheck_rollback_detected">✗ Rollback Detected</string>
+    <string name="autocheck_unknown_caps">UNKNOWN</string>
+    <string name="autocheck_bullet_format">• %1$s</string>
+    <string name="autocheck_score_not_available">Score Not Available</string>
+    <string name="autocheck_score_format">Score: %1$d</string>
+
+    <!-- baseline_scan -->
+    <string name="baseline_scan_ecus_format">%1$s (%2$d ECUs)</string>
+    <string name="baseline_scan_no_saved_scans_available">No saved scans available</string>
+
+    <!-- ecu_comparison -->
+    <string name="ecu_comparison_removed_from_vehicle">(Removed from vehicle)</string>
+    <string name="ecu_comparison_not_in_baseline_scan">(Not in baseline scan)</string>
+
+    <!-- fault_code -->
+    <string name="fault_code_with_description_format">%1$s - %2$s</string>
+    <string name="fault_code_connect_to_vehicle_first">Connect to vehicle first</string>
+    <string name="fault_code_permanent_code">Permanent Code</string>
+    <string name="fault_code_pending_code">Pending Code</string>
+
+    <!-- fault_codes -->
+    <string name="fault_codes_verifying">Verifying...</string>
+
+    <!-- live_data -->
+    <string name="live_data_save_live_data_report">Save Live Data Report</string>
+
+    <!-- scan -->
+    <string name="scan_failed_please_try_again">Scan failed - please try again</string>
+    <string name="scan_error_format">Error: %1$s</string>
+    <string name="scan_scan_failed">Scan Failed</string>
+    <string name="scan_cancelled_partial_data_may_be">Scan cancelled - partial data may be available</string>
+    <string name="scan_was_cancelled_by_user">Scan was cancelled by user</string>
+    <string name="scan_scan_cancelled">Scan Cancelled</string>
+    <string name="scan_completed_successfully">Scan completed successfully</string>
+    <string name="scan_duration_seconds_format">Duration: %1$s seconds</string>
+    <string name="scan_scan_complete">Scan Complete!</string>
+    <string name="scan_percent_done">100%</string>
+    <string name="scan_all_stages_completed">All stages completed</string>
+    <string name="scan_percent_format">%1$d%%</string>
+    <string name="scan_stage_running_format">%1$s...</string>
+    <string name="scan_stage_format">Stage %1$d/%2$d: %3$s</string>
+    <string name="scan_scanning_in_progress_please_wait">Scanning in progress - please wait</string>
+    <string name="scan_stages_to_complete_format">%1$d stages to complete</string>
+    <string name="scan_ai_moved_to_copilot">AI diagnostic analysis is now integrated with CoPilot!\n\nOpen CoPilot and ask:\n• \"Analyze my scan results\"\n• \"What do these fault codes mean?\"\n• \"What should I fix first?\"\n\nCoPilot can run scans, analyze results, and provide detailed repair recommendations - all in one conversation!</string>
+    <string name="scan_starting_scan">Starting scan...</string>
+    <string name="scan_in_progress">Scan in progress...</string>
+    <string name="scan_ready_for_comprehensive_diagnostic">Ready for comprehensive diagnostic scan</string>
+    <string name="scan_vin_ready_for_comprehensive_format">VIN: %1$s\nReady for comprehensive diagnostic scan</string>
+
+    <!-- vehicle_info -->
+    <string name="vehicle_info_save_vehicle_information">Save Vehicle Information</string>
+
+    <!-- device -->
+    <string name="device_not_a_compatible_serial_adapter">Not a compatible serial adapter</string>
+    <string name="device_compatible_obd_adapter_format">Compatible OBD adapter • %1$s</string>
+    <string name="device_tap_to_connect">Tap to connect</string>
+    <string name="device_tap_to_connect_format">%1$s • Tap to connect</string>
+    <string name="device_recently_used_tap_to_reconnect">Recently used • Tap to reconnect</string>
+    <string name="device_last_used_format">%1$s ★</string>
+
+    <!-- vehicle_header -->
+    <string name="vehicle_header_please_reconnect">Please reconnect</string>
+    <string name="vehicle_header_error_reading_vehicle_data">Error reading vehicle data</string>
+    <string name="vehicle_header_unable_to_decode_vehicle_details">Unable to decode vehicle details</string>
+    <string name="vehicle_header_vin_format">VIN: %1$s</string>
+    <string name="vehicle_header_waiting_for_obd_connection">Waiting for OBD connection...</string>
+    <string name="vehicle_header_no_vehicle_connected">No Vehicle Connected</string>
+
+    <!-- cleanup -->
+    <string name="cleanup_step_6_of_6">Step 6 of 6</string>
+    <string name="cleanup_validating_cleanup">Validating cleanup...</string>
+    <string name="cleanup_step_5_of_6">Step 5 of 6</string>
+    <string name="cleanup_clearing_application_state">Clearing application state...</string>
+    <string name="cleanup_step_4_of_6">Step 4 of 6</string>
+    <string name="cleanup_skipping_adapter_reset">Skipping adapter reset...</string>
+    <string name="cleanup_step_3_of_6">Step 3 of 6</string>
+    <string name="cleanup_clearing_ecu_addresses">Clearing ECU addresses...</string>
+    <string name="cleanup_step_2_of_6">Step 2 of 6</string>
+    <string name="cleanup_clearing_data_collections">Clearing data collections...</string>
+    <string name="cleanup_step_1_of_6">Step 1 of 6</string>
+    <string name="cleanup_stopping_service">Stopping service...</string>
+    <string name="cleanup_cleaning_up_state">Cleaning Up State</string>
+    <string name="cleanup_resetting_adapter">Resetting Adapter</string>
+    <string name="cleanup_preparing">Preparing...</string>
+    <string name="cleanup_clearing_obd_data">Clearing OBD data...</string>
+    <string name="cleanup_resetting_adapter_to_defaults">Resetting adapter to defaults...</string>
+    <string name="cleanup_performing_full_elm327_reset">Performing full ELM327 reset...</string>
+</resources>

@@ -774,7 +774,7 @@ public class EmissionsActivity extends AppCompatActivity {
     private void updateTimestamp() {
         SimpleDateFormat sdf = new SimpleDateFormat("h:mm a", Locale.US);
         String currentTime = sdf.format(new Date());
-        lastUpdatedText.setText("Last updated: " + currentTime);
+        lastUpdatedText.setText(getString(R.string.emissions_last_updated_format, currentTime));
     }
 
     private void rebuildMonitorCards() {
@@ -851,7 +851,7 @@ public class EmissionsActivity extends AppCompatActivity {
         // Set status
         if (!monitor.isAvailable) {
             statusIndicator.setBackgroundColor(COLOR_UNKNOWN);
-            statusText.setText("Not Equipped");
+            statusText.setText(R.string.emissions_not_equipped);
             performanceText.setVisibility(View.GONE);
             performanceBar.setVisibility(View.GONE);
         } else if (!dataManager.hasIumpr()) {
@@ -861,20 +861,20 @@ public class EmissionsActivity extends AppCompatActivity {
             if (monitor.isReady) {
                 performanceText.setVisibility(View.GONE);
             } else {
-                performanceText.setText("Drive cycle needed");
+                performanceText.setText(R.string.emissions_drive_cycle_needed);
             }
             performanceBar.setVisibility(View.GONE);
         } else if (monitor.conditions == 0) {
             // Supported, but no in-use performance counts for this monitor
             statusIndicator.setBackgroundColor(COLOR_UNKNOWN);
-            statusText.setText("No Data");
-            performanceText.setText("Drive cycle needed");
+            statusText.setText(R.string.emissions_no_data);
+            performanceText.setText(R.string.emissions_drive_cycle_needed);
             performanceBar.setVisibility(View.GONE);
         } else if (monitor.isReady) {
             statusIndicator.setBackgroundColor(COLOR_READY);
 
             // Clean, simple status text
-            statusText.setText("✓ Ready");
+            statusText.setText(R.string.emissions_monitor_card_ready);
 
             // Build performance text with quality indicator on separate lines
             String iumprQuality = monitor.getIUMPRQuality();
@@ -908,7 +908,7 @@ public class EmissionsActivity extends AppCompatActivity {
             performanceBar.setBackgroundColor(COLOR_READY);
         } else {
             statusIndicator.setBackgroundColor(COLOR_NOT_READY);
-            statusText.setText("⚠ Not Ready");
+            statusText.setText(R.string.emissions_not_ready);
 
             if (monitor.completions == 0 && monitor.conditions > 0) {
                 performanceText.setText(String.format(Locale.getDefault(),

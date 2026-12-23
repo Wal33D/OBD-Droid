@@ -142,7 +142,7 @@ public class FaultCodesActivity extends AppCompatActivity {
 
         // Show appropriate message during verification
         if (isVerificationScan) {
-            scanButton.setText("Verifying...");
+            scanButton.setText(R.string.fault_codes_verifying);
             SnackbarHelper.showInfo(this, "Checking if codes are cleared...",
                 SnackbarHelper.Duration.SHORT);
         }

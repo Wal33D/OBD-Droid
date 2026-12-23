@@ -146,12 +146,12 @@ final class AutoCheckReportView {
                 scoreRange.setText(String.format(Locale.getDefault(), "Range: %d - %d",
                     report.getScoreRange().low, report.getScoreRange().high));
             } else {
-                scoreRange.setText("Score: " + score);
+                scoreRange.setText(scoreRange.getContext().getString(R.string.autocheck_score_format, score));
             }
         } else {
             autoCheckScore.setText("N/A");
             scoreRange.setVisibility(View.GONE);
-            scoreInterpretation.setText("Score Not Available");
+            scoreInterpretation.setText(R.string.autocheck_score_not_available);
             scoreInterpretation.setTextColor(Color.parseColor(AutoCheckReportFormat.GREY));
         }
 
@@ -222,7 +222,7 @@ final class AutoCheckReportView {
         list.removeAllViews();
         for (String factor : factors) {
             TextView factorView = new TextView(context);
-            factorView.setText("• " + factor);
+            factorView.setText(factorView.getContext().getString(R.string.autocheck_bullet_format, factor));
             factorView.setTextSize(14);
             factorView.setTextColor(Color.parseColor("#FFFFFF"));
             factorView.setPadding(0, 0, 0, dpToPx(8));
@@ -258,7 +258,7 @@ final class AutoCheckReportView {
             titleBrandValue.setBackgroundResource(report.hasCleanTitle()
                 ? R.drawable.status_badge_success : R.drawable.status_badge_error);
         } else {
-            titleBrandValue.setText("UNKNOWN");
+            titleBrandValue.setText(R.string.autocheck_unknown_caps);
             titleBrandValue.setBackgroundResource(R.drawable.status_badge_warning);
         }
 
@@ -267,7 +267,7 @@ final class AutoCheckReportView {
             accidentValue.setTextColor(Color.parseColor(report.hasAccidents()
                 ? AutoCheckReportFormat.RED : AutoCheckReportFormat.GREEN));
         } else {
-            accidentValue.setText("Unknown");
+            accidentValue.setText(R.string.autocheck_unknown);
             accidentValue.setTextColor(Color.parseColor(AutoCheckReportFormat.GREY));
         }
 
@@ -276,10 +276,10 @@ final class AutoCheckReportView {
 
         // No rollback unless AutoCheck says so
         if (Boolean.TRUE.equals(report.getOdometerRollback())) {
-            rollbackValue.setText("✗ Rollback Detected");
+            rollbackValue.setText(R.string.autocheck_rollback_detected);
             rollbackValue.setTextColor(Color.parseColor(AutoCheckReportFormat.RED));
         } else {
-            rollbackValue.setText("✓ No Rollback");
+            rollbackValue.setText(R.string.autocheck_no_rollback);
             rollbackValue.setTextColor(Color.parseColor(AutoCheckReportFormat.GREEN));
         }
     }
@@ -287,13 +287,13 @@ final class AutoCheckReportView {
     /** "✗ Yes" in red, "✓ No" in green, "Unknown" in grey. */
     private static void showYesIsBad(TextView textView, Boolean value) {
         if (value == null) {
-            textView.setText("Unknown");
+            textView.setText(R.string.autocheck_unknown);
             textView.setTextColor(Color.parseColor(AutoCheckReportFormat.GREY));
         } else if (value) {
-            textView.setText("✗ Yes");
+            textView.setText(R.string.autocheck_yes);
             textView.setTextColor(Color.parseColor(AutoCheckReportFormat.RED));
         } else {
-            textView.setText("✓ No");
+            textView.setText(R.string.autocheck_no);
             textView.setTextColor(Color.parseColor(AutoCheckReportFormat.GREEN));
         }
     }
@@ -379,7 +379,7 @@ final class AutoCheckReportView {
 
         if (recall.status != null && !recall.status.isEmpty()) {
             TextView statusText = new TextView(context);
-            statusText.setText("Status: " + recall.status);
+            statusText.setText(statusText.getContext().getString(R.string.autocheck_status_format, recall.status));
             statusText.setTextSize(11);
             statusText.setTextColor(Color.parseColor(AutoCheckReportFormat.AMBER));
             statusText.setTypeface(null, Typeface.ITALIC);

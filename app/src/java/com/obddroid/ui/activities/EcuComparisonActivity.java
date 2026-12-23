@@ -115,7 +115,7 @@ public class EcuComparisonActivity extends AppCompatActivity {
         if (isCurrentFromImport && currentImportFilename != null) {
             currentDate.setText(currentImportFilename); // Already formatted timestamp from filename
         } else {
-            currentDate.setText("Live Data");
+            currentDate.setText(R.string.common_live_data);
         }
 
         // Populate comparison
@@ -170,7 +170,7 @@ public class EcuComparisonActivity extends AppCompatActivity {
 
         // Set dialog title
         TextView dialogTitle = dialog.findViewById(R.id.dialog_title);
-        dialogTitle.setText("Save Report");
+        dialogTitle.setText(R.string.common_save_report);
 
         // CSV option
         View csvOption = dialog.findViewById(R.id.option_export_csv);
@@ -509,7 +509,7 @@ public class EcuComparisonActivity extends AppCompatActivity {
         if (isCurrentFromImport && currentImportFilename != null) {
             currentTimestamp.setText(currentImportFilename); // Already formatted timestamp
         } else {
-            currentTimestamp.setText("Live Data");
+            currentTimestamp.setText(R.string.common_live_data);
         }
 
         // Set status
@@ -535,7 +535,7 @@ public class EcuComparisonActivity extends AppCompatActivity {
             baselineCalId.setText(baseCalId != null ? baseCalId : "N/A");
             baselineCvn.setText(baseCvn != null ? baseCvn : "N/A");
         } else {
-            baselineCalId.setText("(Not in baseline scan)");
+            baselineCalId.setText(R.string.ecu_comparison_not_in_baseline_scan);
             baselineCvn.setText("N/A");
         }
 
@@ -549,7 +549,7 @@ public class EcuComparisonActivity extends AppCompatActivity {
             currentCalId.setText(currCalId != null ? currCalId : "N/A");
             currentCvn.setText(currCvn != null ? currCvn : "N/A");
         } else {
-            currentCalId.setText("(Removed from vehicle)");
+            currentCalId.setText(R.string.ecu_comparison_removed_from_vehicle);
             currentCvn.setText("N/A");
         }
 

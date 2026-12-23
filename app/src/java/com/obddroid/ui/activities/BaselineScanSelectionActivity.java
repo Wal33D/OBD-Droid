@@ -169,7 +169,7 @@ public class BaselineScanSelectionActivity extends AppCompatActivity {
 
         if (scans == null || scans.isEmpty()) {
             TextView emptyText = new TextView(this);
-            emptyText.setText("No saved scans available");
+            emptyText.setText(R.string.baseline_scan_no_saved_scans_available);
             emptyText.setTextSize(16);
             emptyText.setPadding(32, 32, 32, 32);
             emptyText.setGravity(android.view.Gravity.CENTER);
@@ -205,7 +205,7 @@ public class BaselineScanSelectionActivity extends AppCompatActivity {
 
             // Create text view inside card
             TextView scanItem = new TextView(this);
-            scanItem.setText(sdf.format(scan.getDate()) + " (" + scan.getEcus().size() + " ECUs)");
+            scanItem.setText(getString(R.string.baseline_scan_ecus_format, sdf.format(scan.getDate()), scan.getEcus().size()));
             scanItem.setTextSize(15);
             scanItem.setTextColor(Color.parseColor("#FFFFFF"));
             scanItem.setPadding(dpToPx(16), dpToPx(16), dpToPx(16), dpToPx(16));

@@ -74,13 +74,13 @@ final class FaultCodeUiHelper
         // Set code type and icon based on pending status
         if (faultCode.isPending)
         {
-            codeType.setText("Pending Code");
+            codeType.setText(R.string.fault_code_pending_code);
             statusIcon.setImageResource(android.R.drawable.ic_menu_recent_history);
             statusIcon.setColorFilter(Color.parseColor("#FF9800"));
         }
         else
         {
-            codeType.setText("Confirmed Code");
+            codeType.setText(R.string.common_confirmed_code);
             statusIcon.setImageResource(android.R.drawable.ic_menu_myplaces);
             statusIcon.setColorFilter(Color.parseColor("#F57C00"));
         }
@@ -203,17 +203,17 @@ final class FaultCodeUiHelper
         switch (type)
         {
             case PENDING:
-                codeType.setText("Pending Code");
+                codeType.setText(R.string.fault_code_pending_code);
                 statusIcon.setImageResource(android.R.drawable.ic_menu_recent_history);
                 statusIcon.setColorFilter(Color.parseColor("#FF9800"));
                 break;
             case PERMANENT:
-                codeType.setText("Permanent Code");
+                codeType.setText(R.string.fault_code_permanent_code);
                 statusIcon.setImageResource(android.R.drawable.ic_dialog_alert);
                 statusIcon.setColorFilter(Color.parseColor("#F44336"));
                 break;
             default:
-                codeType.setText("Confirmed Code");
+                codeType.setText(R.string.common_confirmed_code);
                 statusIcon.setImageResource(android.R.drawable.ic_menu_myplaces);
                 statusIcon.setColorFilter(Color.parseColor("#F57C00"));
                 break;
@@ -243,7 +243,7 @@ final class FaultCodeUiHelper
         {
             if (freezeStatus != null)
             {
-                freezeStatus.setText("Connect to vehicle first");
+                freezeStatus.setText(R.string.fault_code_connect_to_vehicle_first);
             }
             freezeFrameOption.setAlpha(0.5f);
             freezeFrameOption.setEnabled(false);
@@ -327,7 +327,7 @@ final class FaultCodeUiHelper
             View dialogView = inflater.inflate(R.layout.dialog_freeze_frame_data, null);
 
             TextView codeText = dialogView.findViewById(R.id.freeze_frame_code);
-            codeText.setText(code + " - " + description);
+            codeText.setText(codeText.getContext().getString(R.string.fault_code_with_description_format, code, description));
 
             View loadingContainer = dialogView.findViewById(R.id.loading_container);
             View dataContainer = dialogView.findViewById(R.id.data_container);

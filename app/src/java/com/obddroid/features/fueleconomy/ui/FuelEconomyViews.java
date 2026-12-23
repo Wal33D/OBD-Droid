@@ -97,12 +97,12 @@ final class FuelEconomyViews {
     /** Stopped (below 1 mph, MPG paused) or moving, with the speed and a coloured dot. */
     void showVehicleStatus(float speedMph) {
         if (speedMph < 1.0f) {
-            vehicleStatusText.setText("Vehicle Stopped - MPG calculation paused");
-            vehicleSpeedValue.setText("0 mph");
+            vehicleStatusText.setText(R.string.fuel_economy_vehicle_stopped_mpg_calculation);
+            vehicleSpeedValue.setText(R.string.fuel_economy_0_mph);
             vehicleStatusIndicator.setBackgroundTintList(
                 ColorStateList.valueOf(ContextCompat.getColor(activity, R.color.fault_warning)));
         } else {
-            vehicleStatusText.setText("Vehicle Moving - Calculating MPG");
+            vehicleStatusText.setText(R.string.fuel_economy_vehicle_moving_calculating_mpg);
             vehicleSpeedValue.setText(String.format(Locale.US, "%.0f mph", speedMph));
             vehicleStatusIndicator.setBackgroundTintList(
                 ColorStateList.valueOf(ContextCompat.getColor(activity, R.color.fault_success)));

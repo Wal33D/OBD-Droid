@@ -213,9 +213,9 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
 
         String vin = vehicleManager.getCurrentVIN();
         if (vin != null && !vin.isEmpty()) {
-            vehicleDetails.setText("VIN: " + vin + "\nReady for comprehensive diagnostic scan");
+            vehicleDetails.setText(getString(R.string.scan_vin_ready_for_comprehensive_format, vin));
         } else {
-            vehicleDetails.setText("Ready for comprehensive diagnostic scan");
+            vehicleDetails.setText(R.string.scan_ready_for_comprehensive_diagnostic);
         }
     }
 
@@ -260,7 +260,7 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
     }
 
     private void onScanStartInProgress() {
-        progressText.setText("Scan in progress...");
+        progressText.setText(R.string.scan_in_progress);
 
         // Update menu items - hide all during scan
         setMenuItemEnabled(R.id.action_start_scan, false);
@@ -277,11 +277,11 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
 
             progressBar.setMax(totalStages);
             progressBar.setProgress(0);
-            progressText.setText("Starting scan...");
+            progressText.setText(R.string.scan_starting_scan);
             progressPercentage.setText("0%");
-            currentStageText.setText(totalStages + " stages to complete");
+            currentStageText.setText(getString(R.string.scan_stages_to_complete_format, totalStages));
 
-            vehicleDetails.setText("Scanning in progress - please wait");
+            vehicleDetails.setText(R.string.scan_scanning_in_progress_please_wait);
             setMenuItemEnabled(R.id.action_analyze_ai, false);
             setMenuItemEnabled(R.id.action_share_report, false);
             setMenuItemEnabled(R.id.action_ask_copilot, false);
@@ -300,8 +300,8 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
 
             updateStageView(stageIndex, stageName, "in_progress", null);
 
-            currentStageText.setText("Stage " + (stageIndex + 1) + "/" + totalStages + ": " + stageName);
-            progressText.setText(stageName + "...");
+            currentStageText.setText(getString(R.string.scan_stage_format, stageIndex + 1, totalStages, stageName));
+            progressText.setText(getString(R.string.scan_stage_running_format, stageName));
         });
     }
 
@@ -312,7 +312,7 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
 
             int progress = (int) ((completedStages / (float) totalStages) * 100);
             progressBar.setProgress(completedStages);
-            progressPercentage.setText(progress + "%");
+            progressPercentage.setText(getString(R.string.scan_percent_format, progress));
 
             String status = result.isSuccess() ? "success" :
                            result.getStatus() == StageResult.Status.SKIPPED ? "skipped" : "failed";
@@ -320,7 +320,7 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
             updateStageView(stageIndex, null, status, result.getMessage());
 
             if (completedStages == totalStages) {
-                currentStageText.setText("All stages completed");
+                currentStageText.setText(R.string.scan_all_stages_completed);
             }
         });
     }
@@ -334,11 +334,11 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
             ScanResultsManager.getInstance(this).storeScanReport(report);
 
             progressBar.setProgress(totalStages);
-            progressPercentage.setText("100%");
-            progressText.setText("Scan Complete!");
-            currentStageText.setText("Duration: " + (report.getTotalDurationMs() / 1000.0) + " seconds");
+            progressPercentage.setText(R.string.scan_percent_done);
+            progressText.setText(R.string.scan_scan_complete);
+            currentStageText.setText(getString(R.string.scan_duration_seconds_format, String.valueOf(report.getTotalDurationMs() / 1000.0)));
 
-            vehicleDetails.setText("Scan completed successfully");
+            vehicleDetails.setText(R.string.scan_completed_successfully);
 
             // Show results
             resultsCard.setVisibility(View.VISIBLE);
@@ -469,12 +469,7 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
         // Show message directing users to use CoPilot for analysis
         aiAnalysisCard.setVisibility(View.VISIBLE);
         aiAnalysisProgress.setVisibility(View.GONE);
-        aiAnalysisText.setText("AI diagnostic analysis is now integrated with CoPilot!\n\n" +
-            "Open CoPilot and ask:\n" +
-            "• \"Analyze my scan results\"\n" +
-            "• \"What do these fault codes mean?\"\n" +
-            "• \"What should I fix first?\"\n\n" +
-            "CoPilot can run scans, analyze results, and provide detailed repair recommendations - all in one conversation!");
+        aiAnalysisText.setText(R.string.scan_ai_moved_to_copilot);
         
         
 
@@ -488,9 +483,9 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
     @Override
     public void onScanCancelled() {
         runOnUiThread(() -> {
-            progressText.setText("Scan Cancelled");
-            currentStageText.setText("Scan was cancelled by user");
-            vehicleDetails.setText("Scan cancelled - partial data may be available");
+            progressText.setText(R.string.scan_scan_cancelled);
+            currentStageText.setText(R.string.scan_was_cancelled_by_user);
+            vehicleDetails.setText(R.string.scan_cancelled_partial_data_may_be);
 
             
             
@@ -506,9 +501,9 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
     @Override
     public void onScanFailed(Exception error) {
         runOnUiThread(() -> {
-            progressText.setText("Scan Failed");
-            currentStageText.setText("Error: " + error.getMessage());
-            vehicleDetails.setText("Scan failed - please try again");
+            progressText.setText(R.string.scan_scan_failed);
+            currentStageText.setText(getString(R.string.scan_error_format, error.getMessage()));
+            vehicleDetails.setText(R.string.scan_failed_please_try_again);
 
             
             

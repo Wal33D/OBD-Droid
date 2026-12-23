@@ -225,7 +225,7 @@ public class EcuListActivity extends AppCompatActivity implements EcuManager.Ecu
 
         // Set dialog title
         TextView dialogTitle = dialog.findViewById(R.id.dialog_title);
-        dialogTitle.setText("Save Report");
+        dialogTitle.setText(R.string.common_save_report);
 
         // CSV option
         View csvOption = dialog.findViewById(R.id.option_export_csv);
@@ -939,7 +939,7 @@ public class EcuListActivity extends AppCompatActivity implements EcuManager.Ecu
         TextView baselineDate = dialogView.findViewById(R.id.baseline_date);
         TextView currentDate = dialogView.findViewById(R.id.current_date);
         baselineDate.setText(sdf.format(baseline.getDate()));
-        currentDate.setText("Live Data");
+        currentDate.setText(R.string.common_live_data);
 
         // Get comparison list container
         LinearLayout comparisonList = dialogView.findViewById(R.id.comparison_list);

@@ -73,17 +73,17 @@ public class StateCleanupDialog {
 
         // Set initial title based on cleanup level
         if (level == StateManager.CleanupLevel.FULL) {
-            titleView.setText("Resetting Adapter");
-            statusView.setText("Performing full ELM327 reset...");
+            titleView.setText(R.string.cleanup_resetting_adapter);
+            statusView.setText(R.string.cleanup_performing_full_elm327_reset);
         } else if (level == StateManager.CleanupLevel.HARD) {
-            titleView.setText("Cleaning Up State");
-            statusView.setText("Resetting adapter to defaults...");
+            titleView.setText(R.string.cleanup_cleaning_up_state);
+            statusView.setText(R.string.cleanup_resetting_adapter_to_defaults);
         } else {
-            titleView.setText("Cleaning Up State");
-            statusView.setText("Clearing OBD data...");
+            titleView.setText(R.string.cleanup_cleaning_up_state);
+            statusView.setText(R.string.cleanup_clearing_obd_data);
         }
 
-        stepView.setText("Preparing...");
+        stepView.setText(R.string.cleanup_preparing);
 
         // Make dialog background transparent (CardView provides the background)
         if (dialog.getWindow() != null) {
@@ -101,8 +101,8 @@ public class StateCleanupDialog {
 
                 // Update progress: Step 1/6
                 mainHandler.post(() -> {
-                    statusView.setText("Stopping service...");
-                    stepView.setText("Step 1 of 6");
+                    statusView.setText(R.string.cleanup_stopping_service);
+                    stepView.setText(R.string.cleanup_step_1_of_6);
                 });
 
                 // Small delay so user can see the progress
@@ -110,16 +110,16 @@ public class StateCleanupDialog {
 
                 // Update progress: Step 2/6
                 mainHandler.post(() -> {
-                    statusView.setText("Clearing data collections...");
-                    stepView.setText("Step 2 of 6");
+                    statusView.setText(R.string.cleanup_clearing_data_collections);
+                    stepView.setText(R.string.cleanup_step_2_of_6);
                 });
 
                 Thread.sleep(200);
 
                 // Update progress: Step 3/6
                 mainHandler.post(() -> {
-                    statusView.setText("Clearing ECU addresses...");
-                    stepView.setText("Step 3 of 6");
+                    statusView.setText(R.string.cleanup_clearing_ecu_addresses);
+                    stepView.setText(R.string.cleanup_step_3_of_6);
                 });
 
                 Thread.sleep(200);
@@ -129,8 +129,8 @@ public class StateCleanupDialog {
 
                 // Update progress: Validation
                 mainHandler.post(() -> {
-                    statusView.setText("Validating cleanup...");
-                    stepView.setText("Step 6 of 6");
+                    statusView.setText(R.string.cleanup_validating_cleanup);
+                    stepView.setText(R.string.cleanup_step_6_of_6);
                 });
 
                 Thread.sleep(200);
@@ -186,11 +186,11 @@ public class StateCleanupDialog {
 
         // Set title
         if (level == StateManager.CleanupLevel.FULL) {
-            titleView.setText("Resetting Adapter");
+            titleView.setText(R.string.cleanup_resetting_adapter);
         } else if (level == StateManager.CleanupLevel.HARD) {
-            titleView.setText("Cleaning Up State");
+            titleView.setText(R.string.cleanup_cleaning_up_state);
         } else {
-            titleView.setText("Cleaning Up State");
+            titleView.setText(R.string.cleanup_cleaning_up_state);
         }
 
         // Make background transparent
@@ -207,24 +207,24 @@ public class StateCleanupDialog {
             try {
                 // Step 1: Stop service
                 mainHandler.post(() -> {
-                    statusView.setText("Stopping service...");
-                    stepView.setText("Step 1 of 6");
+                    statusView.setText(R.string.cleanup_stopping_service);
+                    stepView.setText(R.string.cleanup_step_1_of_6);
                     if (callback != null) callback.onProgress(1, "Stopping service");
                 });
                 Thread.sleep(300);
 
                 // Step 2: Clear data
                 mainHandler.post(() -> {
-                    statusView.setText("Clearing data collections...");
-                    stepView.setText("Step 2 of 6");
+                    statusView.setText(R.string.cleanup_clearing_data_collections);
+                    stepView.setText(R.string.cleanup_step_2_of_6);
                     if (callback != null) callback.onProgress(2, "Clearing data");
                 });
                 Thread.sleep(300);
 
                 // Step 3: Clear ECU addresses
                 mainHandler.post(() -> {
-                    statusView.setText("Clearing ECU addresses...");
-                    stepView.setText("Step 3 of 6");
+                    statusView.setText(R.string.cleanup_clearing_ecu_addresses);
+                    stepView.setText(R.string.cleanup_step_3_of_6);
                     if (callback != null) callback.onProgress(3, "Clearing ECU addresses");
                 });
                 Thread.sleep(300);
@@ -235,13 +235,13 @@ public class StateCleanupDialog {
                         statusView.setText(level == StateManager.CleanupLevel.FULL
                             ? "Resetting adapter (ATZ)..."
                             : "Resetting adapter (ATD)...");
-                        stepView.setText("Step 4 of 6");
+                        stepView.setText(R.string.cleanup_step_4_of_6);
                         if (callback != null) callback.onProgress(4, "Resetting adapter");
                     });
                 } else {
                     mainHandler.post(() -> {
-                        statusView.setText("Skipping adapter reset...");
-                        stepView.setText("Step 4 of 6");
+                        statusView.setText(R.string.cleanup_skipping_adapter_reset);
+                        stepView.setText(R.string.cleanup_step_4_of_6);
                         if (callback != null) callback.onProgress(4, "Skipping adapter reset");
                     });
                     Thread.sleep(300);
@@ -252,16 +252,16 @@ public class StateCleanupDialog {
 
                 // Step 5: Clear app state
                 mainHandler.post(() -> {
-                    statusView.setText("Clearing application state...");
-                    stepView.setText("Step 5 of 6");
+                    statusView.setText(R.string.cleanup_clearing_application_state);
+                    stepView.setText(R.string.cleanup_step_5_of_6);
                     if (callback != null) callback.onProgress(5, "Clearing app state");
                 });
                 Thread.sleep(300);
 
                 // Step 6: Validate
                 mainHandler.post(() -> {
-                    statusView.setText("Validating cleanup...");
-                    stepView.setText("Step 6 of 6");
+                    statusView.setText(R.string.cleanup_validating_cleanup);
+                    stepView.setText(R.string.cleanup_step_6_of_6);
                     if (callback != null) callback.onProgress(6, "Validating");
                 });
                 Thread.sleep(300);

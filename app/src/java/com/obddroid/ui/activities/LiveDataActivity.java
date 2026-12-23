@@ -612,7 +612,7 @@ public class LiveDataActivity extends AppCompatActivity {
         dialog.setCancelable(true);
 
         TextView dialogTitle = dialog.findViewById(R.id.dialog_title);
-        if (dialogTitle != null) dialogTitle.setText("Save Live Data Report");
+        if (dialogTitle != null) dialogTitle.setText(R.string.live_data_save_live_data_report);
 
         View csvOption = dialog.findViewById(R.id.option_export_csv);
         if (csvOption != null) {

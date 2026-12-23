@@ -214,7 +214,7 @@ final class AutoCheckExtraCards {
         itemLayout.setPadding(0, 8, 0, 8);
 
         TextView labelText = new TextView(context);
-        labelText.setText(label + ": ");
+        labelText.setText(labelText.getContext().getString(R.string.autocheck_label_format, label));
         labelText.setTextSize(14);
         labelText.setTextColor(Color.parseColor("#B0BEC5"));
         itemLayout.addView(labelText);
@@ -237,7 +237,7 @@ final class AutoCheckExtraCards {
         ownerLayout.setPadding(0, 0, 0, isLast ? 0 : spacingMedium);
 
         TextView header = new TextView(context);
-        header.setText("Owner #" + owner.ownerNumber);
+        header.setText(header.getContext().getString(R.string.autocheck_owner_format, owner.ownerNumber));
         header.setTextSize(16);
         header.setTextColor(Color.parseColor("#00ACC1"));
         header.setTypeface(null, Typeface.BOLD);
@@ -256,7 +256,8 @@ final class AutoCheckExtraCards {
 
         if (owner.events != null && !owner.events.isEmpty()) {
             TextView eventsText = new TextView(context);
-            eventsText.setText("• " + owner.events.size() + " event" + (owner.events.size() > 1 ? "s" : "") + " during ownership");
+            eventsText.setText(res.getQuantityString(R.plurals.autocheck_events_during_ownership,
+                    owner.events.size(), owner.events.size()));
             eventsText.setTextSize(13);
             eventsText.setTextColor(Color.parseColor("#90A4AE"));
             eventsText.setPadding(0, 8, 0, 0);

@@ -324,10 +324,10 @@ public class VehicleManager {
             }
         }
 
-        // If ECU disconnected or no longer detected, clear selection state
+        // If ECU disconnected or no longer detected, clear selection state.
+        // STOPPED only ends polling: the ECU still answers, so the selection stays.
         if (state == VehicleStatus.NONE ||
             state == VehicleStatus.DISCONNECTED ||
-            state == VehicleStatus.STOPPED ||
             state == VehicleStatus.NO_DATA) {
             ecuSelected = false;
             vinRetrievalAttempted = false;
@@ -380,7 +380,8 @@ public class VehicleManager {
     public boolean isECUConnected() {
         // Only consider connected if ECU is actually selected
         return ecuSelected && (ecuConnectionState == VehicleStatus.ECUS_DETECTED ||
-                               ecuConnectionState == VehicleStatus.CONNECTED);
+                               ecuConnectionState == VehicleStatus.CONNECTED ||
+                               ecuConnectionState == VehicleStatus.STOPPED);
     }
 
     /**

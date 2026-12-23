@@ -174,6 +174,38 @@ public class VehicleLinkTest {
     }
 
     @Test
+    public void requestsStillReachTheVehicleAfterPollingStops() throws Exception {
+        t.on("010C", "41 0C 1A F8\r\r>");
+        VehicleLink l = connected();
+        CountDownLatch rpm = valuesOf(0x0C, 1);
+        l.poll(PollPlan.builder().add(0x0C).build());
+        assertTrue("no polled values", rpm.await(WAIT, TimeUnit.SECONDS));
+        l.stopPolling().get(WAIT, TimeUnit.SECONDS);
+        assertEquals(LinkState.STOPPED, l.state());
+
+        assertTrue(l.readCurrent(0x0C).get(WAIT, TimeUnit.SECONDS).isOk());
+        assertEquals("a request does not restart polling", LinkState.STOPPED, l.state());
+        assertFalse(t.isClosed());
+    }
+
+    @Test
+    public void reconnectingAfterPollingStoppedStartsClean() throws Exception {
+        VehicleLink l = connected();
+        l.stopPolling().get(WAIT, TimeUnit.SECONDS);
+        l.disconnect().get(WAIT, TimeUnit.SECONDS);
+        assertEquals(LinkState.DISCONNECTED, l.state());
+        states.clear();
+
+        ScriptedTransport t2 = new ScriptedTransport(clock);
+        expectAdapterInit(t2);
+        expectCanVehicle(t2);
+        assertTrue(l.connect(t2, noVin(), null).get(WAIT, TimeUnit.SECONDS).vehicleConnected());
+        assertEquals(LinkState.VEHICLE_CONNECTED, l.state());
+        assertEquals(Arrays.asList("CONNECTING", "ADAPTER_INIT", "ADAPTER_READY", "SEARCHING", "VEHICLE_CONNECTED"),
+                states);
+    }
+
+    @Test
     public void oneShotRequestsRunBetweenPolls() throws Exception {
         t.on("010C", "41 0C 1A F8\r\r>").on("ATRV", "12.6V\r\r>");
         VehicleLink l = connected();

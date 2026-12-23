@@ -146,7 +146,8 @@ public class DashboardCardsTest {
         for (VehicleStatus status : VehicleStatus.values()) {
             boolean expected = status == VehicleStatus.ECUS_DETECTED
                     || status == VehicleStatus.CONNECTED
-                    || status == VehicleStatus.ECU_SELECTED;
+                    || status == VehicleStatus.ECU_SELECTED
+                    || status == VehicleStatus.STOPPED;
             assertEquals(status.name(), expected, DashboardCards.testControlAllowed(status));
         }
         assertFalse(DashboardCards.testControlAllowed(null));

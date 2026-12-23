@@ -18,7 +18,7 @@ public enum LinkState {
     ECU_SELECTED,
     /** The adapter works but no ECU answers. */
     NO_VEHICLE_DATA,
-    /** The user stopped polling; the link stays open. */
+    /** The user stopped polling; the link stays open and the vehicle still answers requests. */
     STOPPED,
     /** Transport error. */
     LINK_LOST

@@ -22,16 +22,16 @@ public enum VehicleStatus {
     CONNECTED,
     /** The vehicle did not answer. */
     NO_DATA,
-    /** Requests stopped; the adapter connection is still open. */
+    /** Polling stopped; the link is still open and the vehicle still takes requests (spec 10). */
     STOPPED,
     /** No adapter connection. */
     DISCONNECTED,
     /** A bus, data or receive error. */
     ERROR;
 
-    /** True while the vehicle answers requests. */
+    /** True while the vehicle answers requests, polled or not. */
     public boolean isVehicleConnected() {
-        return this == CONNECTED || this == ECU_SELECTED || this == ECUS_DETECTED;
+        return this == CONNECTED || this == ECU_SELECTED || this == ECUS_DETECTED || this == STOPPED;
     }
 
     /**

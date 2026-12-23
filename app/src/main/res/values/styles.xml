@@ -45,19 +45,7 @@
         <item name="android:textSize">12sp</item>
     </style>
 
-    <style name="PreferenceDialogTheme" parent="Theme.AppCompat.Light.Dialog.Alert">
-        <item name="colorAccent">#2196F3</item>
-        <item name="android:windowBackground">@android:color/white</item>
-        <item name="android:textColorPrimary">#212121</item>
-        <item name="android:textColorSecondary">#757575</item>
-        <item name="android:windowTitleStyle">@style/DialogTitleStyle</item>
-    </style>
 
-    <style name="DialogTitleStyle" parent="TextAppearance.AppCompat.Title">
-        <item name="android:textSize">20sp</item>
-        <item name="android:textColor">#212121</item>
-        <item name="android:textStyle">bold</item>
-    </style>
 
     <style name="PreferenceThemeOverlay" parent="@style/PreferenceThemeOverlay">
         <item name="preferenceCategoryTitleTextAppearance">@style/PreferenceCategoryTextAppearance</item>
@@ -73,18 +61,7 @@
     </style>
 
     <!-- Design System Text Appearances -->
-    <style name="TextAppearance.HeroTitle" parent="TextAppearance.AppCompat">
-        <item name="android:textSize">@dimen/text_hero_title</item>
-        <item name="android:textStyle">bold</item>
-        <item name="android:textColor">@color/text_primary_dark</item>
-    </style>
 
-    <style name="TextAppearance.SectionHeader" parent="TextAppearance.AppCompat">
-        <item name="android:textSize">@dimen/text_section_header</item>
-        <item name="android:textStyle">bold</item>
-        <item name="android:textColor">@color/text_primary_dark</item>
-        <item name="android:letterSpacing">0.02</item>
-    </style>
 
     <!-- Material Components theme for activities using Material Design components -->
     <style name="AppTheme.MaterialComponents" parent="Theme.MaterialComponents.Light.DarkActionBar">

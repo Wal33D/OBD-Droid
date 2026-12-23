@@ -13,8 +13,6 @@
     <string name="status_viewing_saved">Viewing Saved Data</string>
     <string name="back_again_to_exit">Press back again to close this app</string>
     <string name="safety_recalls">Safety Recalls</string>
-    <string name="vin_hint">Enter 17-character VIN</string>
-    <string name="search_recalls">Search Recalls</string>
     <string name="recalls_open_in_browser">Tap to view details on NHTSA.gov</string>
     <string name="recalls_summary_heading">Summary</string>
     <string name="recalls_remedy_heading">Remedy</string>
@@ -162,7 +160,6 @@
     </string>
     <!--  BtDeviceListActivity -->
     <string name="select_device">Select adapter</string>
-    <string name="title_paired_devices">Paired Devices</string>
     <!-- ExportTask -->
     <string name="send_to">Send to</string>
     <string name="share">share</string>
@@ -170,12 +167,9 @@
     <string name="chart">Chart</string>
     <string name="demo_stopped">Device connection was lost</string>
     <string name="snapshot">snapshot</string>
-    <string name="save">Save Data</string>
-    <string name="load">Load Data</string>
     <string name="saved_data">Saved Data</string>
     <string name="loaded">loaded</string>
     <string name="saved">saved</string>
-    <string name="connected_to">"Connected to "</string>
     <string name="demo">Connected Demo Adapter</string>
     <string name="saving_data">Saving data …</string>
     <string name="loading_data">Loading data …</string>
@@ -352,7 +346,6 @@
     <!-- CSV logging -->
     <string name="csv_logging_title">CSV Data Logging</string>
     <string name="csv_logging_channel_description">Record live OBD measurements to CSV files</string>
-    <string name="csv_logging_start">Start CSV Logging</string>
     <string name="csv_logging_stop">Stop CSV Logging</string>
     <string name="csv_logging_notification_title">CSV logging active</string>
     <string name="csv_logging_notification_text">Captured %1$d points across %2$d rows</string>
@@ -370,7 +363,6 @@
     <string name="gps_field_bearing">GPS Bearing</string>
     <string name="gps_field_speed">GPS Speed</string>
     <string name="gps_telemetry_start">Enable GPS Telemetry</string>
-    <string name="gps_telemetry_stop">Disable GPS Telemetry</string>
     <string name="gps_telemetry_started">GPS telemetry enabled</string>
     <string name="gps_telemetry_stopped">GPS telemetry disabled</string>
     <string name="gps_permission_rationale">Location access is required to record GPS telemetry with your vehicle data.</string>
@@ -379,8 +371,6 @@
     <string name="sensor_field_acc_x">Accel X</string>
     <string name="sensor_field_acc_y">Accel Y</string>
     <string name="sensor_field_acc_z">Accel Z</string>
-    <string name="motion_telemetry_start">Enable Motion Telemetry</string>
-    <string name="motion_telemetry_stop">Disable Motion Telemetry</string>
     <string name="motion_telemetry_started">Motion telemetry enabled</string>
     <string name="motion_telemetry_stopped">Motion telemetry disabled</string>
     <!-- Remote Telemetry -->
@@ -404,8 +394,6 @@
     <string name="remote_telemetry_password_not_configured">Not configured - tap to set</string>
     <string name="remote_telemetry_password_cleared">Remote telemetry password removed</string>
     <string name="remote_telemetry_password_saved">Password saved securely</string>
-    <string name="remote_telemetry_publisher_start">Enable Remote Telemetry</string>
-    <string name="remote_telemetry_publisher_stop">Disable Remote Telemetry</string>
     <string name="remote_telemetry_publisher_started">Remote telemetry enabled</string>
     <string name="remote_telemetry_publisher_stopped">Remote telemetry disabled</string>
     <string name="remote_telemetry_status_title">Remote Telemetry Status</string>

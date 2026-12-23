@@ -39,6 +39,7 @@ import com.obddroid.utils.PermissionManager;
 import com.obddroid.utils.SnackbarHelper;
 import com.obddroid.utils.MapTileConfig;
 import com.obddroid.utils.MapTileHelper;
+import com.obddroid.utils.SystemBarColors;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -98,7 +99,7 @@ public class TrackModeActivity extends AppCompatActivity implements
         setContentView(R.layout.activity_track_mode);
 
         // Set navigation bar color to match footer
-        getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
+        SystemBarColors.setNavigationBar(getWindow(), androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
 
         // Keep screen on during track sessions
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -324,10 +325,10 @@ public class TrackModeActivity extends AppCompatActivity implements
         long delta = lapTimingManager.getDeltaTime();
         if (delta > 0) {
             tvDeltaTime.setTextColor(Color.RED);
-            tvDeltaTime.setText("+" + LapTime.formatTime(Math.abs(delta)));
+            tvDeltaTime.setText(getString(R.string.track_mode_delta_slower, LapTime.formatTime(Math.abs(delta))));
         } else if (delta < 0) {
             tvDeltaTime.setTextColor(Color.GREEN);
-            tvDeltaTime.setText("-" + LapTime.formatTime(Math.abs(delta)));
+            tvDeltaTime.setText(getString(R.string.track_mode_delta_faster, LapTime.formatTime(Math.abs(delta))));
         } else {
             tvDeltaTime.setTextColor(Color.WHITE);
             tvDeltaTime.setText("--:--.---");
@@ -481,12 +482,12 @@ public class TrackModeActivity extends AppCompatActivity implements
                     currentSession.getSessionType().getDisplayName(),
                     currentSession.getFormattedDuration()));
 
-            tvLapCount.setText(String.format("Lap %d/%d",
+            tvLapCount.setText(String.format(Locale.getDefault(), "Lap %d/%d",
                     currentSession.getTotalLaps() + 1,
                     currentSession.getValidLaps()));
         } else {
-            tvSessionInfo.setText("No active session");
-            tvLapCount.setText("Lap 0/0");
+            tvSessionInfo.setText(R.string.track_mode_no_active_session);
+            tvLapCount.setText(R.string.track_mode_lap_0_0);
         }
     }
 
@@ -496,7 +497,7 @@ public class TrackModeActivity extends AppCompatActivity implements
     private void showSessionSummary() {
         if (currentSession == null) return;
 
-        String summary = String.format(
+        String summary = String.format(Locale.getDefault(),
                 "Session Complete!\n\n" +
                 "Type: %s\n" +
                 "Duration: %s\n" +
@@ -528,7 +529,7 @@ public class TrackModeActivity extends AppCompatActivity implements
     @Override
     public void onLapStarted(int lapNumber) {
         runOnUiThread(() -> {
-            tvLapCount.setText(String.format("Lap %d", lapNumber));
+            tvLapCount.setText(String.format(Locale.getDefault(), "Lap %d", lapNumber));
             sectorSplits.clear();
             SnackbarHelper.showInfo(this,
                     "Lap " + lapNumber + " started");
@@ -603,7 +604,7 @@ public class TrackModeActivity extends AppCompatActivity implements
 
         for (int i = 0; i < sectorSplits.size(); i++) {
             TextView sectorView = new TextView(this);
-            sectorView.setText(String.format("S%d: %s", i + 1,
+            sectorView.setText(String.format(Locale.getDefault(), "S%d: %s", i + 1,
                     LapTime.formatTime(sectorSplits.get(i))));
             sectorView.setTextColor(Color.WHITE);
             sectorView.setPadding(16, 8, 16, 8);

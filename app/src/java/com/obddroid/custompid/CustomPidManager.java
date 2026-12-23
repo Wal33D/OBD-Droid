@@ -5,6 +5,7 @@ import android.util.Log;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import com.obddroid.utils.DebugLog;
 
 /**
@@ -120,7 +121,7 @@ public class CustomPidManager {
     public String testFormula(String formula, int[] testBytes) {
         try {
             double result = PidFormulaParser.evaluate(formula, testBytes);
-            return String.format("Result: %.2f", result);
+            return String.format(Locale.getDefault(), "Result: %.2f", result);
         } catch (PidFormulaParser.FormulaException e) {
             return "Error: " + e.getMessage();
         }

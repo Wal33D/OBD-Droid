@@ -35,7 +35,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="🔌"
+                        android:text="@string/ecu_list_icon"
                         android:textSize="20sp"
                         android:layout_marginEnd="10dp"/>
 
@@ -48,7 +48,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="ECU Modules"
+                            android:text="@string/ecu_list_ecu_modules"
                             android:textColor="#1A1A1A"
                             android:textSize="14sp"
                             android:textStyle="bold"
@@ -57,7 +57,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Discover and view all Electronic Control Units (ECUs) in your vehicle"
+                            android:text="@string/ecu_list_discover_and_view_all"
                             android:textColor="#2A2A2A"
                             android:textSize="11sp"
                             android:layout_marginTop="2dp"
@@ -106,14 +106,14 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="🔌"
+                android:text="@string/ecu_list_icon"
                 android:textSize="64sp"
                 android:layout_marginBottom="@dimen/spacing_large" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="No ECUs Found"
+                android:text="@string/ecu_list_no_ecus_found"
                 android:textSize="@dimen/text_section_header"
                 android:textStyle="bold"
                 android:textColor="@color/text_primary_dark"
@@ -122,7 +122,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Connect to your vehicle and tap the scan button to discover ECUs"
+                android:text="@string/ecu_list_connect_to_your_vehicle_and_tap"
                 android:textSize="@dimen/text_caption"
                 android:textColor="@color/text_tertiary_dark"
                 android:textAlignment="center"
@@ -134,7 +134,7 @@
                 android:id="@+id/scan_button"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Scan ECUs"
+                android:text="@string/ecu_list_scan_ecus"
                 android:textSize="@dimen/text_caption"
                 android:textStyle="bold"
                 android:backgroundTint="@color/fault_success"

@@ -13,6 +13,7 @@ import com.obddroid.R;
 import com.obddroid.features.fueleconomy.data.FuelEconomyPreferences;
 import com.obddroid.services.VehicleManager;
 
+import java.util.Locale;
 import java.util.logging.Logger;
 
 /**
@@ -62,7 +63,7 @@ final class FuelCalibrationDialog {
         Button btnCancel = dialogView.findViewById(R.id.btn_cancel);
 
         final float currentVE = (calibratedVE != null) ? calibratedVE : FuelRateModel.DEFAULT_VE;
-        currentVeValue.setText(String.format("%.1f%%", currentVE));
+        currentVeValue.setText(String.format(Locale.getDefault(), "%.1f%%", currentVE));
 
         AlertDialog dialog = new AlertDialog.Builder(activity)
                 .setView(dialogView)
@@ -99,14 +100,14 @@ final class FuelCalibrationDialog {
                 float newVE = FuelEconomyFormat.calibratedVE(currentVE, actualMPG, appMPG);
                 calculatedNewVE[0] = newVE;
 
-                actualMpgValue.setText(String.format("%.1f", actualMPG));
-                appMpgValue.setText(String.format("%.1f", appMPG));
-                newVeValue.setText(String.format("%.1f%%", newVE));
+                actualMpgValue.setText(String.format(Locale.getDefault(), "%.1f", actualMPG));
+                appMpgValue.setText(String.format(Locale.getDefault(), "%.1f", appMPG));
+                newVeValue.setText(String.format(Locale.getDefault(), "%.1f%%", newVE));
 
                 calibrationResults.setVisibility(View.VISIBLE);
                 btnApply.setVisibility(View.VISIBLE);
 
-                log.info(String.format("Calibration calculated: Actual MPG=%.1f, App MPG=%.1f, " +
+                log.info(String.format(Locale.ROOT, "Calibration calculated: Actual MPG=%.1f, App MPG=%.1f, " +
                         "Current VE=%.1f%%, New VE=%.1f%%",
                         actualMPG, appMPG, currentVE, newVE));
 
@@ -127,7 +128,7 @@ final class FuelCalibrationDialog {
 
                 if (preferences.setCalibratedVE(vin, calculatedNewVE[0])) {
                     log.info("Calibration saved successfully: VE=" + calculatedNewVE[0] + "%");
-                    host.showSnackbar(String.format("✅ Calibration saved! VE adjusted to %.1f%%", calculatedNewVE[0]),
+                    host.showSnackbar(String.format(Locale.getDefault(), "✅ Calibration saved! VE adjusted to %.1f%%", calculatedNewVE[0]),
                             Snackbar.LENGTH_LONG);
                     dialog.dismiss();
                 } else {

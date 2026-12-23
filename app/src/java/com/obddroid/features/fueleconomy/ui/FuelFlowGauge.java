@@ -10,6 +10,8 @@ import android.view.View;
 
 import com.obddroid.R;
 
+import androidx.core.content.ContextCompat;
+
 /**
  * Custom horizontal gauge for fuel flow display
  * Shows a scale from 0 to 4 gal/h with a filled progress bar and marker
@@ -24,6 +26,8 @@ public class FuelFlowGauge extends View {
     private Paint arrowPaint;        // Arrow indicators
 
     private float currentValue = 2.3f;  // Current fuel flow value
+    private final RectF trackRect = new RectF();
+    private final RectF fillRect = new RectF();
     private static final float MAX_VALUE = 4f;
     private static final int TICK_COUNT = 5;  // 0, 1, 2, 3, 4
 
@@ -50,17 +54,17 @@ public class FuelFlowGauge extends View {
 
         // Filled progress bar
         fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        fillPaint.setColor(context.getResources().getColor(R.color.colorPrimary));
+        fillPaint.setColor(ContextCompat.getColor(context, R.color.colorPrimary));
         fillPaint.setStyle(Paint.Style.FILL);
 
         // Tick marks
         tickPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        tickPaint.setColor(context.getResources().getColor(R.color.text_secondary));
+        tickPaint.setColor(ContextCompat.getColor(context, R.color.text_secondary));
         tickPaint.setStrokeWidth(2f);
 
         // Scale text
         textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        textPaint.setColor(context.getResources().getColor(R.color.text_secondary));
+        textPaint.setColor(ContextCompat.getColor(context, R.color.text_secondary));
         textPaint.setTextSize(32f);
         textPaint.setTextAlign(Paint.Align.CENTER);
 
@@ -71,7 +75,7 @@ public class FuelFlowGauge extends View {
 
         // Arrows
         arrowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        arrowPaint.setColor(context.getResources().getColor(R.color.text_primary));
+        arrowPaint.setColor(ContextCompat.getColor(context, R.color.text_primary));
         arrowPaint.setStyle(Paint.Style.FILL);
     }
 
@@ -100,12 +104,12 @@ public class FuelFlowGauge extends View {
         float gaugeTop = topPadding;
 
         // Draw background track with rounded corners
-        RectF trackRect = new RectF(leftPadding, gaugeTop, leftPadding + gaugeWidth, gaugeTop + gaugeHeight);
+        trackRect.set(leftPadding, gaugeTop, leftPadding + gaugeWidth, gaugeTop + gaugeHeight);
         canvas.drawRoundRect(trackRect, gaugeHeight / 2f, gaugeHeight / 2f, trackPaint);
 
         // Draw filled portion
         float fillWidth = (currentValue / MAX_VALUE) * gaugeWidth;
-        RectF fillRect = new RectF(leftPadding, gaugeTop, leftPadding + fillWidth, gaugeTop + gaugeHeight);
+        fillRect.set(leftPadding, gaugeTop, leftPadding + fillWidth, gaugeTop + gaugeHeight);
         canvas.drawRoundRect(fillRect, gaugeHeight / 2f, gaugeHeight / 2f, fillPaint);
 
         // Draw tick marks and scale numbers
@@ -163,7 +167,7 @@ public class FuelFlowGauge extends View {
         Paint borderPaint = new Paint(markerPaint);
         borderPaint.setStyle(Paint.Style.STROKE);
         borderPaint.setStrokeWidth(2f);
-        borderPaint.setColor(getResources().getColor(R.color.colorPrimary));
+        borderPaint.setColor(ContextCompat.getColor(getContext(), R.color.colorPrimary));
         canvas.drawPath(diamond, borderPaint);
     }
 }

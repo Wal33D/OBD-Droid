@@ -18,7 +18,7 @@
             android:id="@+id/tv_track_name"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Select Track"
+            android:text="@string/track_mode_select_track"
             android:textColor="#FFFFFF"
             android:textSize="24sp"
             android:textStyle="bold" />
@@ -27,7 +27,7 @@
             android:id="@+id/tv_session_info"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="No active session"
+            android:text="@string/track_mode_no_active_session"
             android:textColor="#AAAAAA"
             android:textSize="14sp"
             android:layout_marginTop="4dp" />
@@ -73,7 +73,8 @@
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="horizontal">
+                        android:orientation="horizontal"
+                        android:baselineAligned="false">
 
                         <!-- Current Lap -->
                         <LinearLayout
@@ -86,7 +87,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="CURRENT"
+                                android:text="@string/track_mode_current"
                                 android:textColor="#888888"
                                 android:textSize="12sp" />
 
@@ -94,7 +95,7 @@
                                 android:id="@+id/tv_current_lap_time"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="--:--.---"
+                                android:text="@string/track_mode_no_time"
                                 android:textColor="#FFFFFF"
                                 android:textSize="20sp"
                                 android:textStyle="bold"
@@ -112,7 +113,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="LAST"
+                                android:text="@string/track_mode_last"
                                 android:textColor="#888888"
                                 android:textSize="12sp" />
 
@@ -120,7 +121,7 @@
                                 android:id="@+id/tv_last_lap_time"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="--:--.---"
+                                android:text="@string/track_mode_no_time"
                                 android:textColor="#FFFFFF"
                                 android:textSize="20sp"
                                 android:textStyle="bold"
@@ -138,7 +139,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="BEST"
+                                android:text="@string/track_mode_best"
                                 android:textColor="#888888"
                                 android:textSize="12sp" />
 
@@ -146,7 +147,7 @@
                                 android:id="@+id/tv_best_lap_time"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="--:--.---"
+                                android:text="@string/track_mode_no_time"
                                 android:textColor="#9B59B6"
                                 android:textSize="20sp"
                                 android:textStyle="bold"
@@ -166,7 +167,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="--:--.---"
+                            android:text="@string/track_mode_no_time"
                             android:textColor="#FFFFFF"
                             android:textSize="24sp"
                             android:textStyle="bold"
@@ -178,7 +179,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="Lap 0/0"
+                            android:text="@string/track_mode_lap_0_0"
                             android:textColor="#FFFFFF"
                             android:textSize="18sp"
                             android:gravity="center" />
@@ -219,7 +220,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
                         android:scaleType="centerCrop"
-                        android:contentDescription="Track Map" />
+                        android:contentDescription="@string/track_mode_track_map" />
 
                     <!-- Map credit (ODbL): set and shown by MapTileHelper.bindAttribution, hidden without a tile source -->
                     <TextView
@@ -232,9 +233,9 @@
                         android:paddingEnd="4dp"
                         android:paddingTop="1dp"
                         android:paddingBottom="1dp"
-                        android:text="© OpenStreetMap contributors"
+                        android:text="@string/common_openstreetmap_contributors"
                         android:textColor="#FF333333"
-                        android:textSize="9sp"
+                        android:textSize="11sp"
                         android:visibility="gone" />
 
                     <!-- Overlay with track position info -->
@@ -251,7 +252,7 @@
                             android:id="@+id/tv_track_position"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Position: Start/Finish"
+                            android:text="@string/track_mode_position_start_finish"
                             android:textColor="@android:color/white"
                             android:textSize="11sp"/>
 
@@ -259,7 +260,7 @@
                             android:id="@+id/tv_track_distance"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Distance: 0.0 km"
+                            android:text="@string/track_mode_distance_0_0_km"
                             android:textColor="@android:color/white"
                             android:textSize="11sp"/>
 
@@ -311,7 +312,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:gravity="center"
-                            android:text="Engine RPM"
+                            android:text="@string/track_mode_engine_rpm"
                             android:textColor="#888888"
                             android:textSize="12sp"
                             android:layout_marginTop="4dp"/>
@@ -356,7 +357,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:gravity="center"
-                            android:text="Speed"
+                            android:text="@string/track_mode_speed"
                             android:textColor="#888888"
                             android:textSize="12sp"
                             android:layout_marginTop="4dp"/>
@@ -384,7 +385,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="TELEMETRY"
+                        android:text="@string/track_mode_telemetry"
                         android:textColor="#888888"
                         android:textSize="14sp"
                         android:textStyle="bold"
@@ -394,7 +395,8 @@
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="horizontal">
+                        android:orientation="horizontal"
+                        android:baselineAligned="false">
 
                         <!-- Speed -->
                         <LinearLayout
@@ -408,7 +410,7 @@
                                 android:id="@+id/tv_speed"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="0"
+                                android:text="@string/layout_zero"
                                 android:textColor="#FFFFFF"
                                 android:textSize="32sp"
                                 android:textStyle="bold" />
@@ -416,7 +418,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="km/h"
+                                android:text="@string/track_mode_km_h"
                                 android:textColor="#888888"
                                 android:textSize="14sp" />
                         </LinearLayout>
@@ -433,7 +435,7 @@
                                 android:id="@+id/tv_rpm"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="0"
+                                android:text="@string/layout_zero"
                                 android:textColor="#FF5722"
                                 android:textSize="32sp"
                                 android:textStyle="bold" />
@@ -441,7 +443,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="RPM"
+                                android:text="@string/track_mode_rpm"
                                 android:textColor="#888888"
                                 android:textSize="14sp" />
                         </LinearLayout>
@@ -458,7 +460,7 @@
                                 android:id="@+id/tv_gear"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="N"
+                                android:text="@string/track_mode_tv_gear"
                                 android:textColor="#4CAF50"
                                 android:textSize="32sp"
                                 android:textStyle="bold" />
@@ -466,7 +468,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="GEAR"
+                                android:text="@string/track_mode_gear"
                                 android:textColor="#888888"
                                 android:textSize="14sp" />
                         </LinearLayout>
@@ -493,7 +495,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Start Session"
+                    android:text="@string/track_mode_start_session"
                     android:backgroundTint="#4CAF50"
                     android:textColor="#FFFFFF"
                     android:layout_marginEnd="8dp" />
@@ -503,7 +505,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="End Session"
+                    android:text="@string/track_mode_end_session"
                     android:backgroundTint="#F44336"
                     android:textColor="#FFFFFF"
                     android:layout_marginStart="8dp" />

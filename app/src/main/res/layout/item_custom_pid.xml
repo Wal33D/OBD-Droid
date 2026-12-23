@@ -15,7 +15,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Boost Pressure"
+            android:text="@string/sample_pid_name"
             android:textSize="16sp"
             android:textStyle="bold" />
 
@@ -23,7 +23,7 @@
             android:id="@+id/pid_hex"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="221634"
+            android:text="@string/sample_pid_hex"
             android:textColor="@android:color/holo_blue_dark"
             android:textSize="14sp" />
     </LinearLayout>
@@ -33,7 +33,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
-        android:text="(A*256+B)/10"
+        android:text="@string/sample_pid_formula"
         android:textColor="@android:color/darker_gray"
         android:textSize="12sp" />
 
@@ -48,7 +48,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Subaru WRX (2008-2021)"
+            android:text="@string/sample_pid_vehicle"
             android:textSize="12sp"
             android:textStyle="italic" />
 
@@ -56,7 +56,7 @@
             android:id="@+id/pid_units"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="kPa"
+            android:text="@string/sample_pid_unit"
             android:textSize="12sp" />
     </LinearLayout>
 

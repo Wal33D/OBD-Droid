@@ -25,12 +25,13 @@
                 android:layout_width="32dp"
                 android:layout_height="32dp"
                 android:src="@android:drawable/ic_menu_sort_by_size"
-                android:tint="@android:color/white"/>
+                app:tint="@android:color/white"
+                android:importantForAccessibility="no"/>
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="ECU Comparison"
+                android:text="@string/ecu_comparison"
                 android:textSize="18sp"
                 android:textStyle="bold"
                 android:textColor="@android:color/white"
@@ -61,7 +62,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Baseline:"
+                    android:text="@string/common_baseline"
                     android:textSize="12sp"
                     android:textColor="#B3E5FC"
                     android:textStyle="bold"
@@ -71,7 +72,7 @@
                     android:id="@+id/baseline_date"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Oct 18, 2025 17:30"
+                    android:text="@string/sample_scan_date"
                     android:textSize="12sp"
                     android:textColor="@android:color/white"/>
             </LinearLayout>
@@ -85,7 +86,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Current:"
+                    android:text="@string/common_current"
                     android:textSize="12sp"
                     android:textColor="#B3E5FC"
                     android:textStyle="bold"
@@ -95,7 +96,7 @@
                     android:id="@+id/current_date"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Live Data"
+                    android:text="@string/common_live_data"
                     android:textSize="12sp"
                     android:textColor="@android:color/white"/>
             </LinearLayout>
@@ -130,7 +131,7 @@
                     android:id="@+id/changed_count"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="0"
+                    android:text="@string/layout_zero"
                     android:textSize="24sp"
                     android:textStyle="bold"
                     android:textColor="#F57C00"/>
@@ -138,7 +139,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Changed"
+                    android:text="@string/common_changed"
                     android:textSize="12sp"
                     android:textColor="#757575"/>
             </LinearLayout>
@@ -159,7 +160,7 @@
                     android:id="@+id/unchanged_count"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="3"
+                    android:text="@string/sample_count"
                     android:textSize="24sp"
                     android:textStyle="bold"
                     android:textColor="#4CAF50"/>
@@ -167,7 +168,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Unchanged"
+                    android:text="@string/common_unchanged"
                     android:textSize="12sp"
                     android:textColor="#757575"/>
             </LinearLayout>
@@ -189,7 +190,7 @@
                 android:id="@+id/btn_export"
                 android:layout_width="wrap_content"
                 android:layout_height="40dp"
-                android:text="Export"
+                android:text="@string/ecu_comparison_export"
                 android:textColor="#1976D2"
                 android:textSize="14sp"
                 android:background="?android:attr/selectableItemBackground"
@@ -201,7 +202,7 @@
                 android:id="@+id/btn_close"
                 android:layout_width="wrap_content"
                 android:layout_height="40dp"
-                android:text="Close"
+                android:text="@string/common_close"
                 android:textColor="#757575"
                 android:textSize="14sp"
                 android:background="?android:attr/selectableItemBackground"

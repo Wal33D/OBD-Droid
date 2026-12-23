@@ -9,14 +9,12 @@
     <color name="primary">#2196F3</color>
     <color name="text_primary">#212121</color>
     <color name="text_secondary">#757575</color>
-    <color name="background_dark_semi">#F5F5F5</color>
 
     <!-- Fault Code Severity Colors -->
     <color name="fault_critical">#C62828</color>
     <color name="fault_error">#EF6C00</color>
     <color name="fault_warning">#FFA726</color>
     <color name="fault_pending">#FFD54F</color>
-    <color name="fault_info">#757575</color>
     <color name="fault_success">#4CAF50</color>
 
     <!-- Dark Theme Colors -->

@@ -30,7 +30,8 @@
             android:layout_height="40dp"
             android:layout_gravity="center_vertical"
             android:layout_marginEnd="16dp"
-            android:src="@drawable/ic_fault_warning" />
+            android:src="@drawable/ic_fault_warning"
+            android:importantForAccessibility="no" />
 
         <!-- Content -->
         <LinearLayout
@@ -50,7 +51,7 @@
                     android:id="@+id/fault_code"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="P0100"
+                    android:text="@string/sample_fault_code_air_flow"
                     android:textSize="18sp"
                     android:textStyle="bold"
                     android:textColor="?android:attr/textColorPrimary"
@@ -61,7 +62,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="12dp"
-                    android:text="ENGINE"
+                    android:text="@string/fault_code_item_engine"
                     android:textSize="10sp"
                     android:textAllCaps="true"
                     android:textStyle="bold"
@@ -75,7 +76,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
-                    android:text="ACTIVE"
+                    android:text="@string/fault_code_item_active"
                     android:textSize="10sp"
                     android:textAllCaps="true"
                     android:textStyle="bold"
@@ -92,7 +93,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:text="Mass or Volume Air Flow Sensor A Circuit"
+                android:text="@string/sample_fault_description_air_flow"
                 android:textSize="14sp"
                 android:textColor="?android:attr/textColorPrimary"
                 android:maxLines="2"
@@ -109,7 +110,7 @@
                     android:id="@+id/fault_system"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="System: Fuel/Air"
+                    android:text="@string/fault_code_item_system_fuel_air"
                     android:textSize="12sp"
                     android:textColor="?android:attr/textColorSecondary"
                     android:maxLines="1" />
@@ -119,7 +120,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="12dp"
-                    android:text="Freeze Frame Available"
+                    android:text="@string/fault_code_item_freeze_frame_available"
                     android:textSize="12sp"
                     android:textColor="#4CAF50"
                     android:textStyle="italic"
@@ -137,7 +138,8 @@
             android:layout_gravity="center_vertical"
             android:layout_marginStart="8dp"
             android:src="@drawable/ic_chevron_right"
-            android:tint="?android:attr/textColorSecondary" />
+            app:tint="?android:attr/textColorSecondary"
+            android:importantForAccessibility="no" />
 
     </LinearLayout>
 

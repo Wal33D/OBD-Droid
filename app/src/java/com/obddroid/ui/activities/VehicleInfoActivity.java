@@ -26,6 +26,7 @@ import com.obddroid.ui.components.VehicleInfoFooter;
 import com.obddroid.utils.HelpDialogUtils;
 import com.obddroid.utils.ReportFileWriter;
 import com.obddroid.utils.SnackbarHelper;
+import com.obddroid.utils.SystemBarColors;
 import com.obddroid.utils.VehicleData;
 
 import java.io.IOException;
@@ -58,7 +59,7 @@ public class VehicleInfoActivity extends AppCompatActivity {
         setContentView(R.layout.activity_vehicle_info);
 
         // Set navigation bar to black
-        getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
+        SystemBarColors.setNavigationBar(getWindow(), androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
 
         // Set up action bar
         if (getSupportActionBar() != null) {
@@ -180,7 +181,7 @@ public class VehicleInfoActivity extends AppCompatActivity {
         if (!TextUtils.isEmpty(data.model)) title.append(data.model);
 
         if (vehicleTitle != null) {
-            vehicleTitle.setText(title.toString().trim().toUpperCase());
+            vehicleTitle.setText(title.toString().trim().toUpperCase(Locale.ROOT));
         }
 
         // Build subtitle
@@ -203,7 +204,7 @@ public class VehicleInfoActivity extends AppCompatActivity {
             return R.drawable.ic_vehicle_default;
         }
 
-        String bodyClassLower = bodyClass.toLowerCase();
+        String bodyClassLower = bodyClass.toLowerCase(Locale.ROOT);
 
         // SUV / Crossover
         if (bodyClassLower.contains("suv") ||
@@ -412,15 +413,15 @@ public class VehicleInfoActivity extends AppCompatActivity {
         // Build plant location string
         StringBuilder plantLocation = new StringBuilder();
         if (!TextUtils.isEmpty(data.plantCity)) {
-            plantLocation.append(data.plantCity.toUpperCase());
+            plantLocation.append(data.plantCity.toUpperCase(Locale.ROOT));
         }
         if (!TextUtils.isEmpty(data.plantState)) {
             if (plantLocation.length() > 0) plantLocation.append(", ");
-            plantLocation.append(data.plantState.toUpperCase());
+            plantLocation.append(data.plantState.toUpperCase(Locale.ROOT));
         }
         if (!TextUtils.isEmpty(data.plantCountry)) {
             if (plantLocation.length() > 0) plantLocation.append(", ");
-            String country = data.plantCountry.toUpperCase();
+            String country = data.plantCountry.toUpperCase(Locale.ROOT);
             if (country.contains("UNITED STATES")) {
                 country = "UNITED STATES (USA)";
             }
@@ -643,7 +644,7 @@ public class VehicleInfoActivity extends AppCompatActivity {
         dialog.setCancelable(true);
 
         TextView dialogTitle = dialog.findViewById(R.id.dialog_title);
-        if (dialogTitle != null) dialogTitle.setText("Save Vehicle Information");
+        if (dialogTitle != null) dialogTitle.setText(R.string.vehicle_info_save_vehicle_information);
 
         View csvOption = dialog.findViewById(R.id.option_export_csv);
         if (csvOption != null) {

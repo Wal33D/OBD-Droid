@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/auto_reconnect_countdown_container"
     android:layout_width="match_parent"
     android:layout_height="56dp"
@@ -38,8 +39,8 @@
             android:layout_width="24dp"
             android:layout_height="24dp"
             android:src="@drawable/ic_dashboard_reconnect"
-            android:contentDescription="Auto-reconnect"
-            android:tint="#4CAF50"/>
+            android:contentDescription="@string/auto_reconnect_countdown_bar_auto_reconnect"
+            app:tint="#4CAF50"/>
 
         <!-- Text content -->
         <LinearLayout
@@ -53,7 +54,7 @@
                 android:id="@+id/countdown_text"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Auto-reconnecting to adapter in 5s..."
+                android:text="@string/auto_reconnect_countdown_bar_auto_reconnecting_to_adapter_in"
                 android:textColor="#FFFFFF"
                 android:textSize="13sp"
                 android:textStyle="bold"/>
@@ -61,7 +62,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Tap to cancel"
+                android:text="@string/auto_reconnect_countdown_bar_tap_to_cancel"
                 android:textColor="#B0B0B0"
                 android:textSize="11sp"
                 android:layout_marginTop="2dp"/>
@@ -74,8 +75,8 @@
             android:layout_height="32dp"
             android:padding="6dp"
             android:src="@android:drawable/ic_menu_close_clear_cancel"
-            android:contentDescription="Cancel auto-reconnect"
-            android:tint="#FFFFFF"
+            android:contentDescription="@string/auto_reconnect_countdown_bar_cancel_auto_reconnect"
+            app:tint="#FFFFFF"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:clickable="true"
             android:focusable="true"/>

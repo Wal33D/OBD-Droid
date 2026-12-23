@@ -339,7 +339,7 @@ public class ValueDisplayEditorTest {
         assertEquals(1.5, german.parse("1.5"), 0); // a keyboard with only a full stop
 
         // Swedish may use U+2212 as its minus sign; an ASCII hyphen still reads as minus.
-        ValueDisplayEditor swedish = open(RPM, RPM_DEF, Units.UnitSystem.METRIC, new Locale("sv", "SE"));
+        ValueDisplayEditor swedish = open(RPM, RPM_DEF, Units.UnitSystem.METRIC, Locale.forLanguageTag("sv-SE"));
         assertEquals(-5, swedish.parse("-5"), 0);
     }
 }

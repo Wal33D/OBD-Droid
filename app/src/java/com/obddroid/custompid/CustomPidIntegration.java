@@ -10,6 +10,7 @@ import com.obddroid.utils.DebugLog;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Integration layer between the Custom PID system and the value store.
@@ -171,7 +172,7 @@ public class CustomPidIntegration {
         int enabled = pidManager.getEnabledPids().size();
         int loaded = customValues.size();
 
-        return String.format("Custom PIDs: %d total, %d enabled, %d loaded",
+        return String.format(Locale.getDefault(), "Custom PIDs: %d total, %d enabled, %d loaded",
                 total, enabled, loaded);
     }
 

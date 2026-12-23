@@ -26,6 +26,7 @@ import com.obddroid.ui.components.VehicleInfoFooter;
 import com.obddroid.features.faultcodes.data.FaultCodeReportExporter;
 import com.obddroid.utils.SnackbarHelper;
 import com.obddroid.utils.HelpDialogUtils;
+import com.obddroid.utils.SystemBarColors;
 
 import org.json.JSONException;
 
@@ -72,7 +73,7 @@ public class FaultCodesActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_fault_codes);
 
-        getWindow().setNavigationBarColor(ContextCompat.getColor(this, R.color.background_secondary));
+        SystemBarColors.setNavigationBar(getWindow(), ContextCompat.getColor(this, R.color.background_secondary));
 
         if (getSupportActionBar() != null) {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
@@ -141,7 +142,7 @@ public class FaultCodesActivity extends AppCompatActivity {
 
         // Show appropriate message during verification
         if (isVerificationScan) {
-            scanButton.setText("Verifying...");
+            scanButton.setText(R.string.fault_codes_verifying);
             SnackbarHelper.showInfo(this, "Checking if codes are cleared...",
                 SnackbarHelper.Duration.SHORT);
         }
@@ -211,7 +212,7 @@ public class FaultCodesActivity extends AppCompatActivity {
             showFaultCodes(currentCodes);
         }
 
-        log.info(() -> "Verification complete. " + currentCodes.size() + " codes remain");
+        log.info("Verification complete. " + currentCodes.size() + " codes remain");
     }
 
     private void handleScanError(Throwable error) {
@@ -327,7 +328,8 @@ public class FaultCodesActivity extends AppCompatActivity {
             }
         }
         int confirmed = count - pending;
-        milStatusSubtitle.setText(getString(R.string.fault_codes_status_summary, confirmed, pending));
+        milStatusSubtitle.setText(getResources().getQuantityString(
+                R.plurals.fault_codes_status_summary, confirmed, confirmed, pending));
 
         adapter.setFaultCodes(codes);
         scanButton.setText(R.string.fault_codes_button_rescan);

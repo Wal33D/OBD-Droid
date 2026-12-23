@@ -24,7 +24,10 @@
     <string name="picker_kind_bluetooth">Bluetooth device</string>
     <string name="picker_kind_usb">USB serial adapter</string>
     <string name="picker_usb_not_serial_row">Not a serial adapter OBD-Droid can drive</string>
-    <string name="picker_usb_summary">%1$d USB device(s), %2$d usable</string>
+    <plurals name="picker_usb_summary">
+        <item quantity="one">%1$d USB device(s), %2$d usable</item>
+        <item quantity="other">%1$d USB device(s), %2$d usable</item>
+    </plurals>
 
     <string name="picker_network_host">Adapter address</string>
     <string name="picker_network_port">Port</string>

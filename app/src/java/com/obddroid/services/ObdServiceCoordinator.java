@@ -2,6 +2,7 @@ package com.obddroid.services;
 
 import android.util.Log;
 
+import java.util.Locale;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.PriorityBlockingQueue;
@@ -10,6 +11,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
@@ -133,11 +135,9 @@ public class ObdServiceCoordinator {
                     // Automatically gets highest priority item from queue!
                     CoordinatedRequest<?> request = requestQueue.take();
 
-                    log.fine(() -> String.format(
-                        "Worker picked up: %s (queue size: %d)",
-                        request.toString(),
-                        requestQueue.size()
-                    ));
+                    if (log.isLoggable(Level.FINE)) {
+                        log.fine("Worker picked up: " + request + " (queue size: " + requestQueue.size() + ")");
+                    }
 
                     // Process the request (acquires lock, executes, releases)
                     processRequest(request);
@@ -159,7 +159,7 @@ public class ObdServiceCoordinator {
         workerThread.start();
 
         // Start the stuck owner monitor
-        monitorExecutor.scheduleAtFixedRate(
+        monitorExecutor.scheduleWithFixedDelay(
             this::monitorTimeout,
             MONITOR_INTERVAL_MS,
             MONITOR_INTERVAL_MS,
@@ -206,7 +206,7 @@ public class ObdServiceCoordinator {
 
         // Check queue size limit
         if (requestQueue.size() >= MAX_QUEUE_SIZE) {
-            String error = String.format(
+            String error = String.format(Locale.ROOT,
                 "Request queue full (%d requests) - adapter overwhelmed! Rejecting request from %s",
                 requestQueue.size(),
                 owner
@@ -220,7 +220,7 @@ public class ObdServiceCoordinator {
         // The queue is sorted, so higher priority requests will be taken first!
         requestQueue.offer(request);
 
-        log.info(String.format(
+        log.info(String.format(Locale.ROOT,
             "→ Queued: %s (queue size: %d)",
             request.toString(),
             requestQueue.size()
@@ -274,7 +274,7 @@ public class ObdServiceCoordinator {
 
             if (!acquired) {
                 long waitTime = System.currentTimeMillis() - startWait;
-                String error = String.format(
+                String error = String.format(Locale.ROOT,
                     "Lock acquisition TIMEOUT after %dms (limit: %dms): %s",
                     waitTime,
                     request.getPriority().getTimeout(),
@@ -295,7 +295,7 @@ public class ObdServiceCoordinator {
             ownerStartTime = System.currentTimeMillis();
             currentRequest = request;
 
-            log.info(String.format(
+            log.info(String.format(Locale.ROOT,
                 "🔒 LOCK ACQUIRED by %s (waited %dms, priority=%s, queue=%d)",
                 request.getOwner(),
                 waitTime,
@@ -311,7 +311,7 @@ public class ObdServiceCoordinator {
                 totalRequestsProcessed++;
 
                 long holdTime = System.currentTimeMillis() - ownerStartTime;
-                log.info(String.format(
+                log.info(String.format(Locale.ROOT,
                     "✓ COMPLETED: %s (held lock for %dms)",
                     request.getOwner(),
                     holdTime
@@ -366,7 +366,7 @@ public class ObdServiceCoordinator {
 
                 if (holdTime > MAX_HOLD_TIME_MS) {
                     // CRITICAL: Owner has held lock too long!
-                    log.severe(String.format(
+                    log.severe(String.format(Locale.ROOT,
                         "⚠️ STUCK OWNER DETECTED: %s held lock for %dms (max: %dms) - FORCE UNLOCKING!",
                         currentOwner,
                         holdTime,
@@ -447,11 +447,11 @@ public class ObdServiceCoordinator {
         sb.append("═══════════════════════════════════════════════════════\n");
         sb.append(String.format("  Locked: %b\n", isLocked()));
         sb.append(String.format("  Current Owner: %s\n", currentOwner != null ? currentOwner : "none"));
-        sb.append(String.format("  Hold Time: %dms\n", getCurrentHoldTime()));
-        sb.append(String.format("  Queue Size: %d\n", getQueueSize()));
-        sb.append(String.format("  Total Processed: %d\n", totalRequestsProcessed));
-        sb.append(String.format("  Total Failed: %d\n", totalRequestsFailed));
-        sb.append(String.format("  Avg Wait Time: %dms\n",
+        sb.append(String.format(Locale.ROOT, "  Hold Time: %dms\n", getCurrentHoldTime()));
+        sb.append(String.format(Locale.ROOT, "  Queue Size: %d\n", getQueueSize()));
+        sb.append(String.format(Locale.ROOT, "  Total Processed: %d\n", totalRequestsProcessed));
+        sb.append(String.format(Locale.ROOT, "  Total Failed: %d\n", totalRequestsFailed));
+        sb.append(String.format(Locale.ROOT, "  Avg Wait Time: %dms\n",
             totalRequestsProcessed > 0 ? totalWaitTimeMs / totalRequestsProcessed : 0));
         sb.append(String.format("  Worker Running: %b\n", workerThread.isAlive()));
         sb.append("═══════════════════════════════════════════════════════");

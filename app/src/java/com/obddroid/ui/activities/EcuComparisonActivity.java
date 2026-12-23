@@ -21,10 +21,12 @@ import com.obddroid.ecu.EcuInfo;
 import com.obddroid.ecu.EcuScan;
 import com.obddroid.services.VehicleManager;
 import com.obddroid.utils.ReportFileWriter;
+import com.obddroid.utils.SystemBarColors;
 
 import java.io.IOException;
 import java.io.Serializable;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -61,7 +63,7 @@ public class EcuComparisonActivity extends AppCompatActivity {
         setContentView(R.layout.activity_ecu_comparison);
 
         // Set navigation bar color to match footer
-        getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));  // #212121
+        SystemBarColors.setNavigationBar(getWindow(), androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));  // #212121
 
         // Set up action bar with back button
         if (getSupportActionBar() != null) {
@@ -91,8 +93,11 @@ public class EcuComparisonActivity extends AppCompatActivity {
         this.baselineScan = getSerializableExtraCompat(EXTRA_BASELINE_SCAN, EcuScan.class);
         Serializable currentEcusSerializable = getSerializableExtraCompat(EXTRA_CURRENT_ECUS);
         if (currentEcusSerializable instanceof List) {
-            //noinspection unchecked
-            this.currentEcus = (List<EcuInfo>) currentEcusSerializable;
+            List<EcuInfo> ecus = new ArrayList<>();
+            for (Object ecu : (List<?>) currentEcusSerializable) {
+                ecus.add((EcuInfo) ecu);
+            }
+            this.currentEcus = ecus;
         }
         this.isCurrentFromImport = getIntent().getBooleanExtra(EXTRA_IS_FROM_IMPORT, false);
         this.currentImportFilename = getIntent().getStringExtra(EXTRA_IMPORT_FILENAME);
@@ -110,7 +115,7 @@ public class EcuComparisonActivity extends AppCompatActivity {
         if (isCurrentFromImport && currentImportFilename != null) {
             currentDate.setText(currentImportFilename); // Already formatted timestamp from filename
         } else {
-            currentDate.setText("Live Data");
+            currentDate.setText(R.string.common_live_data);
         }
 
         // Populate comparison
@@ -165,7 +170,7 @@ public class EcuComparisonActivity extends AppCompatActivity {
 
         // Set dialog title
         TextView dialogTitle = dialog.findViewById(R.id.dialog_title);
-        dialogTitle.setText("Save Report");
+        dialogTitle.setText(R.string.common_save_report);
 
         // CSV option
         View csvOption = dialog.findViewById(R.id.option_export_csv);
@@ -504,7 +509,7 @@ public class EcuComparisonActivity extends AppCompatActivity {
         if (isCurrentFromImport && currentImportFilename != null) {
             currentTimestamp.setText(currentImportFilename); // Already formatted timestamp
         } else {
-            currentTimestamp.setText("Live Data");
+            currentTimestamp.setText(R.string.common_live_data);
         }
 
         // Set status
@@ -530,7 +535,7 @@ public class EcuComparisonActivity extends AppCompatActivity {
             baselineCalId.setText(baseCalId != null ? baseCalId : "N/A");
             baselineCvn.setText(baseCvn != null ? baseCvn : "N/A");
         } else {
-            baselineCalId.setText("(Not in baseline scan)");
+            baselineCalId.setText(R.string.ecu_comparison_not_in_baseline_scan);
             baselineCvn.setText("N/A");
         }
 
@@ -544,7 +549,7 @@ public class EcuComparisonActivity extends AppCompatActivity {
             currentCalId.setText(currCalId != null ? currCalId : "N/A");
             currentCvn.setText(currCvn != null ? currCvn : "N/A");
         } else {
-            currentCalId.setText("(Removed from vehicle)");
+            currentCalId.setText(R.string.ecu_comparison_removed_from_vehicle);
             currentCvn.setText("N/A");
         }
 

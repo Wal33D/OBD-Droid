@@ -14,7 +14,10 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import com.automotivelogolibrary.AutomotiveLogoLibraryAndroid;
+import com.obddroid.R;
 import com.obddroid.utils.VehicleData;
+
+import java.util.Locale;
 
 /**
  * The always-visible row of {@link VehicleInfoFooter}: manufacturer logo (or a letter), the vehicle line,
@@ -82,14 +85,14 @@ final class VehicleInfoHeader {
         vehicleInfo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         vehicleInfo.setTextColor(Color.parseColor("#FFFFFF"));
         vehicleInfo.setTypeface(Typeface.DEFAULT_BOLD);
-        vehicleInfo.setText("No Vehicle Connected");
+        vehicleInfo.setText(R.string.vehicle_header_no_vehicle_connected);
         vehicleInfo.setSingleLine(true);
         vehicleInfo.setEllipsize(TextUtils.TruncateAt.END);
 
         connectionStatus = new TextView(context);
         connectionStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         connectionStatus.setTextColor(Color.parseColor(VehicleInfoFormat.GREY));
-        connectionStatus.setText("Waiting for OBD connection...");
+        connectionStatus.setText(R.string.vehicle_header_waiting_for_obd_connection);
         connectionStatus.setSingleLine(true);
 
         infoContainer.addView(vehicleInfo);
@@ -127,7 +130,7 @@ final class VehicleInfoHeader {
 
     /** VIN read, NHTSA decode started: "VIN: ..." with an orange status. */
     void showVin(String vin) {
-        vehicleInfo.setText("VIN: " + vin);
+        vehicleInfo.setText(vehicleInfo.getContext().getString(R.string.vehicle_header_vin_format, vin));
         showDecoding();
     }
 
@@ -143,8 +146,8 @@ final class VehicleInfoHeader {
 
     /** A VIN without decoded details. The dot keeps its colour. */
     void showUndecodedVin(String vin) {
-        vehicleInfo.setText("VIN: " + vin);
-        connectionStatus.setText("Unable to decode vehicle details");
+        vehicleInfo.setText(vehicleInfo.getContext().getString(R.string.vehicle_header_vin_format, vin));
+        connectionStatus.setText(R.string.vehicle_header_unable_to_decode_vehicle_details);
         connectionStatus.setTextColor(Color.parseColor(VehicleInfoFormat.GREY));
         expandIndicator.setVisibility(View.VISIBLE);
     }
@@ -161,7 +164,7 @@ final class VehicleInfoHeader {
             manufacturerIcon.setVisibility(View.GONE);
             iconContainer.setBackground(null);
         } else if (make != null && !make.isEmpty()) {
-            manufacturerIcon.setText(make.substring(0, 1).toUpperCase());
+            manufacturerIcon.setText(make.substring(0, 1).toUpperCase(Locale.ROOT));
             manufacturerIcon.setTextColor(Color.parseColor(VehicleInfoFormat.CYAN));
             manufacturerIcon.setVisibility(View.VISIBLE);
             manufacturerLogo.setVisibility(View.GONE);
@@ -176,8 +179,8 @@ final class VehicleInfoHeader {
 
     /** Showing the vehicle failed. The dot keeps its colour. */
     void showVehicleError() {
-        vehicleInfo.setText("Error reading vehicle data");
-        connectionStatus.setText("Please reconnect");
+        vehicleInfo.setText(R.string.vehicle_header_error_reading_vehicle_data);
+        connectionStatus.setText(R.string.vehicle_header_please_reconnect);
         connectionStatus.setTextColor(Color.parseColor("#F44336"));
         expandIndicator.setVisibility(View.VISIBLE);
     }

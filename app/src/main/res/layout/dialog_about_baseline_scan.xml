@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@drawable/dialog_background">
@@ -22,7 +23,8 @@
                 android:layout_width="40dp"
                 android:layout_height="40dp"
                 android:src="@drawable/ic_info_24"
-                android:tint="@color/colorPrimary"/>
+                app:tint="@color/colorPrimary"
+                android:importantForAccessibility="no"/>
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -34,7 +36,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="About Baseline Scans"
+                    android:text="@string/about_baseline_scans"
                     android:textSize="20sp"
                     android:textStyle="bold"
                     android:textColor="#212121"/>
@@ -52,7 +54,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="What are Baseline Scans?"
+            android:text="@string/about_baseline_scan_what_are_baseline_scans"
             android:textSize="16sp"
             android:textStyle="bold"
             android:textColor="#424242"
@@ -61,7 +63,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="A baseline scan is a snapshot of all ECU calibration data from a specific point in time. You can save these scans and use them later to detect changes in your vehicle's computer calibrations."
+            android:text="@string/about_baseline_scan_a_baseline_scan_is_a_snapshot"
             android:textSize="14sp"
             android:textColor="#616161"
             android:lineSpacingExtra="4dp"
@@ -71,7 +73,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="How to Use"
+            android:text="@string/common_how_to_use"
             android:textSize="16sp"
             android:textStyle="bold"
             android:textColor="#424242"
@@ -80,7 +82,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="• Select a saved scan from the list to use as your baseline\n\n• The app will compare it against current live ECU data\n\n• You'll see which ECUs have changed and which haven't\n\n• Tap any scan to view its details before selecting it\n\n• Import previously exported CSV files to restore saved scans"
+            android:text="@string/about_baseline_scan_select_a_saved_scan_from_the"
             android:textSize="14sp"
             android:textColor="#616161"
             android:lineSpacingExtra="4dp"
@@ -90,7 +92,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="When to Create Baseline Scans"
+            android:text="@string/about_baseline_scan_when_to_create_baseline_scans"
             android:textSize="16sp"
             android:textStyle="bold"
             android:textColor="#424242"
@@ -99,7 +101,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="• Right after purchasing a vehicle\n\n• Before major service or repairs\n\n• After dealer software updates\n\n• Before modifications or tuning\n\n• Periodically for maintenance records"
+            android:text="@string/about_baseline_scan_right_after_purchasing_a"
             android:textSize="14sp"
             android:textColor="#616161"
             android:lineSpacingExtra="4dp"
@@ -110,7 +112,7 @@
             android:id="@+id/btn_close"
             android:layout_width="match_parent"
             android:layout_height="48dp"
-            android:text="Got it"
+            android:text="@string/common_got_it"
             android:textColor="@android:color/white"
             android:background="@color/colorPrimary"
             android:textStyle="bold"/>

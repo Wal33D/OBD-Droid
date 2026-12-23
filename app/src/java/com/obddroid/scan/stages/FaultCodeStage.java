@@ -10,6 +10,7 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -107,7 +108,7 @@ public final class FaultCodeStage implements ScanStage {
             if (codes.isEmpty()) {
                 message = "No fault codes found";
             } else {
-                message = String.format("Found %d fault code(s): %d confirmed, %d pending, %d permanent",
+                message = String.format(Locale.getDefault(), "Found %d fault code(s): %d confirmed, %d pending, %d permanent",
                     codes.size(), confirmedCount, pendingCount, permanentCount);
             }
 

@@ -51,7 +51,7 @@ final class FuelEconomyViews {
     }
 
     void showFuelLevel(float percent) {
-        fuelLevelValue.setText(String.format("%.1f", percent));
+        fuelLevelValue.setText(String.format(Locale.getDefault(), "%.1f", percent));
     }
 
     /** The fuel level on screen; throws NumberFormatException before the first reading. */
@@ -60,7 +60,7 @@ final class FuelEconomyViews {
     }
 
     void showFuelFlow(float galH) {
-        fuelFlowValue.setText(String.format("%.1f", galH));
+        fuelFlowValue.setText(String.format(Locale.getDefault(), "%.1f", galH));
         fuelFlowGauge.setValue(galH);
     }
 
@@ -70,11 +70,11 @@ final class FuelEconomyViews {
     }
 
     void showInstantMpg(float mpg) {
-        instantMpgValue.setText(String.format("%.1f", mpg));
+        instantMpgValue.setText(String.format(Locale.getDefault(), "%.1f", mpg));
     }
 
     void showAverageMpg(float mpg) {
-        averageMpgValue.setText(String.format("%.1f", mpg));
+        averageMpgValue.setText(String.format(Locale.getDefault(), "%.1f", mpg));
     }
 
     /** The average MPG on screen; throws NumberFormatException when it is not a number. */
@@ -83,11 +83,11 @@ final class FuelEconomyViews {
     }
 
     void showRange(float miles) {
-        rangeValue.setText(String.format("%.0f", miles));
+        rangeValue.setText(String.format(Locale.getDefault(), "%.0f", miles));
     }
 
     void showThrottle(float percent) {
-        throttlePositionValue.setText(String.format("%.0f", percent));
+        throttlePositionValue.setText(String.format(Locale.getDefault(), "%.0f", percent));
     }
 
     void showTimeToEmpty(String text) {
@@ -97,12 +97,12 @@ final class FuelEconomyViews {
     /** Stopped (below 1 mph, MPG paused) or moving, with the speed and a coloured dot. */
     void showVehicleStatus(float speedMph) {
         if (speedMph < 1.0f) {
-            vehicleStatusText.setText("Vehicle Stopped - MPG calculation paused");
-            vehicleSpeedValue.setText("0 mph");
+            vehicleStatusText.setText(R.string.fuel_economy_vehicle_stopped_mpg_calculation);
+            vehicleSpeedValue.setText(R.string.fuel_economy_0_mph);
             vehicleStatusIndicator.setBackgroundTintList(
                 ColorStateList.valueOf(ContextCompat.getColor(activity, R.color.fault_warning)));
         } else {
-            vehicleStatusText.setText("Vehicle Moving - Calculating MPG");
+            vehicleStatusText.setText(R.string.fuel_economy_vehicle_moving_calculating_mpg);
             vehicleSpeedValue.setText(String.format(Locale.US, "%.0f mph", speedMph));
             vehicleStatusIndicator.setBackgroundTintList(
                 ColorStateList.valueOf(ContextCompat.getColor(activity, R.color.fault_success)));

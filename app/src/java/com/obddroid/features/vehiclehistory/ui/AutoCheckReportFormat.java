@@ -3,6 +3,8 @@ package com.obddroid.features.vehiclehistory.ui;
 import com.obddroid.R;
 import com.obddroid.features.vehiclehistory.model.AutoCheckReport;
 
+import java.util.Locale;
+
 /**
  * The text rules of the vehicle history screen: score bands, the stats grid texts, the at-a-glance icon
  * for a status, export file names and the CSV export. Plain Java, no views, so they can be unit tested.
@@ -95,7 +97,7 @@ final class AutoCheckReportFormat {
      * recalls; anything else is OK.
      */
     static Glance glance(String text) {
-        String lower = text.toLowerCase();
+        String lower = text.toLowerCase(Locale.ROOT);
         if (lower.contains("no issue") || lower.contains("checks out") ||
             lower.contains("clean") || lower.contains("not reported") ||
             lower.contains("no records") || lower.contains("events reported")) {

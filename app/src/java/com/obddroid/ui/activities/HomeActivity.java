@@ -41,6 +41,7 @@ import com.obddroid.features.copilot.CoPilotFeature;
 import com.obddroid.features.vehiclehistory.data.VehicleHistoryConfig;
 import com.obddroid.link.ObdError;
 import com.obddroid.services.VehicleManager;
+import com.obddroid.ui.adapters.RowUpdates;
 import com.obddroid.ui.components.VehicleInfoFooter;
 import com.obddroid.ui.helpers.StateCleanupDialog;
 import com.obddroid.ui.model.OperatingMode;
@@ -270,6 +271,7 @@ public class HomeActivity extends AppCompatActivity {
         prefs = UiPreferences.store(this);
         links = LinkService.get();
         applyLogLevel();
+        getWindow().setBackgroundDrawableResource(R.color.background_primary);
         setContentView(R.layout.activity_home);
         lendSharedIds();
 
@@ -757,8 +759,9 @@ public class HomeActivity extends AppCompatActivity {
         private List<HomeTestControl.Row> rows = new ArrayList<>();
 
         void submit(List<HomeTestControl.Row> newRows) {
+            int oldCount = rows.size();
             rows = newRows;
-            notifyDataSetChanged();
+            RowUpdates.replaced(this, oldCount);
         }
 
         @Override

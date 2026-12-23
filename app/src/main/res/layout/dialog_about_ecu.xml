@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@drawable/dialog_background">
@@ -22,7 +23,8 @@
                 android:layout_width="40dp"
                 android:layout_height="40dp"
                 android:src="@drawable/ic_info_24"
-                android:tint="@color/colorPrimary"/>
+                app:tint="@color/colorPrimary"
+                android:importantForAccessibility="no"/>
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -34,7 +36,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="About ECU Modules"
+                    android:text="@string/about_ecu_modules"
                     android:textSize="20sp"
                     android:textStyle="bold"
                     android:textColor="#212121"/>
@@ -52,7 +54,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="What are ECU Modules?"
+            android:text="@string/about_ecu_what_are_ecu_modules"
             android:textSize="16sp"
             android:textStyle="bold"
             android:textColor="#424242"
@@ -61,7 +63,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Electronic Control Units (ECUs) are embedded computers in your vehicle that control various systems like engine, transmission, airbags, and more. Each ECU contains calibration data and software versions that can be viewed and monitored."
+            android:text="@string/about_ecu_electronic_control_units_ecus"
             android:textSize="14sp"
             android:textColor="#616161"
             android:lineSpacingExtra="4dp"
@@ -71,7 +73,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="How to Use"
+            android:text="@string/common_how_to_use"
             android:textSize="16sp"
             android:textStyle="bold"
             android:textColor="#424242"
@@ -80,7 +82,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="• Scan ECUs: Tap 'Rescan ECUs' to discover all modules\n\n• View Details: Tap any ECU to see calibration IDs and CVNs\n\n• Compare Scans: Save baseline scans and compare them later to detect calibration changes\n\n• Export Data: Save ECU data as CSV or JSON for record keeping\n\n• Import Scans: Load previously saved scans for comparison"
+            android:text="@string/about_ecu_scan_ecus_tap_rescan_ecus_to"
             android:textSize="14sp"
             android:textColor="#616161"
             android:lineSpacingExtra="4dp"
@@ -90,7 +92,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Why it Matters"
+            android:text="@string/about_ecu_why_it_matters"
             android:textSize="16sp"
             android:textStyle="bold"
             android:textColor="#424242"
@@ -99,7 +101,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Monitoring ECU calibrations helps you:\n\n• Detect unauthorized tuning or tampering\n• Track software updates from the dealer\n• Verify calibrations after repairs\n• Maintain accurate service records"
+            android:text="@string/about_ecu_monitoring_ecu_calibrations"
             android:textSize="14sp"
             android:textColor="#616161"
             android:lineSpacingExtra="4dp"
@@ -110,7 +112,7 @@
             android:id="@+id/btn_close"
             android:layout_width="match_parent"
             android:layout_height="48dp"
-            android:text="Got it"
+            android:text="@string/common_got_it"
             android:textColor="@android:color/white"
             android:background="@color/colorPrimary"
             android:textStyle="bold"/>

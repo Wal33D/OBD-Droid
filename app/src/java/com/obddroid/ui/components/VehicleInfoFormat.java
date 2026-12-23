@@ -2,6 +2,8 @@ package com.obddroid.ui.components;
 
 import com.obddroid.utils.VehicleData;
 
+import java.util.Locale;
+
 
 /**
  * The text rules of {@link VehicleInfoFooter}: what the collapsed header says in each connection state,
@@ -83,7 +85,7 @@ final class VehicleInfoFormat {
      * characters once trimmed. Returns the trimmed VIN, or null.
      */
     static String vinFromMode9(String description, Object value) {
-        if (description != null && description.toLowerCase().contains("vehicle identification")
+        if (description != null && description.toLowerCase(Locale.ROOT).contains("vehicle identification")
                 && value != null && value.toString().trim().length() == 17) {
             return value.toString().trim();
         }
@@ -92,7 +94,7 @@ final class VehicleInfoFormat {
 
     /** The Mode 9 entry that holds the VIN itself. */
     static boolean isMode9Vin(String description) {
-        return description.toLowerCase().equals("vehicle identification number");
+        return description.toLowerCase(Locale.ROOT).equals("vehicle identification number");
     }
 
     /**
@@ -100,7 +102,7 @@ final class VehicleInfoFormat {
      * calibration data, not message or item counts.
      */
     static boolean isExtraVinField(String description) {
-        String lower = description.toLowerCase();
+        String lower = description.toLowerCase(Locale.ROOT);
         return (lower.contains("vehicle identification") || lower.contains("vin"))
                 && !lower.contains("calibration")
                 && !lower.equals("vehicle identification number")
@@ -113,8 +115,8 @@ final class VehicleInfoFormat {
      * counts, emission monitors, calibration and ECU data are not shown in the footer.
      */
     static boolean isSystemCounter(String description) {
-        if (description.toLowerCase().contains("vehicle identification")
-                || description.toLowerCase().contains("vin")) {
+        if (description.toLowerCase(Locale.ROOT).contains("vehicle identification")
+                || description.toLowerCase(Locale.ROOT).contains("vin")) {
             return false;
         }
         if (description.contains("Message count") || description.contains("Number of")
@@ -173,7 +175,7 @@ final class VehicleInfoFormat {
     static String vehicleEmoji(String bodyClass) {
         if (bodyClass == null) return null;
 
-        String lower = bodyClass.toLowerCase();
+        String lower = bodyClass.toLowerCase(Locale.ROOT);
         if (lower.contains("suv") || lower.contains("sport utility")) {
             return "🚙";
         } else if (lower.contains("truck") || lower.contains("pickup")) {

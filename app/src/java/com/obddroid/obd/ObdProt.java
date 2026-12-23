@@ -311,30 +311,26 @@ public class ObdProt extends ProtoHeader
 
     /**
      * OBD data items
-     * @deprecated Use getDataService().getDataForService(OBD_SVC_DATA) instead
+     * Read only by the old engine and its screens; other code reads the value store. Deleted in obd-7ba.7.
      */
-    @Deprecated
     public static TypedPvList<String, EcuDataPv> PidPvs = createServiceBackedPvList(OBD_SVC_DATA);
 
     /**
      * OBD vehicle identification items
-     * @deprecated Use getDataService().getDataForService(OBD_SVC_VEH_INFO) instead
+     * Read only by the old engine and its screens; other code reads the value store. Deleted in obd-7ba.7.
      */
-    @Deprecated
     public static TypedPvList<Integer, EcuDataPv> VidPvs = createServiceBackedPvList(OBD_SVC_VEH_INFO);
 
     /**
      * OBD test control items (Mode 8 TIDs)
-     * @deprecated Use getDataService().getDataForService(OBD_SVC_CTRL_MODE) instead
+     * Read only by the old engine and its screens; other code reads the value store. Deleted in obd-7ba.7.
      */
-    @Deprecated
     public static TypedPvList<Integer, ProcessVar> TidPvs = createServiceBackedPvList(OBD_SVC_CTRL_MODE);
 
     /**
      * current fault codes
-     * @deprecated Use getDataService().getDataForService(OBD_SVC_READ_CODES) instead
+     * Read only by the old engine and its screens; other code reads the value store. Deleted in obd-7ba.7.
      */
-    @Deprecated
     public static TypedPvList<Integer, ProcessVar> tCodes = createServiceBackedPvList(OBD_SVC_READ_CODES);
 
     /**

@@ -150,7 +150,7 @@ public class RemoteTelemetryManager {
         }
         subscription = store.observe(LiveValues.SERVICE_01, ValueStore.ANY, valueObserver);
 
-        publishTask = executor.scheduleAtFixedRate(
+        publishTask = executor.scheduleWithFixedDelay(
             this::publishSnapshotSafely,
             publishPeriodSeconds,
             publishPeriodSeconds,

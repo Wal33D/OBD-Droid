@@ -9,6 +9,10 @@ import android.view.View;
 
 import com.obddroid.R;
 
+import androidx.core.content.ContextCompat;
+
+import java.util.Locale;
+
 /**
  * Custom view that displays a fuel economy bar chart with three time periods:
  * - 0-5 minutes (recent, accent blue)
@@ -63,34 +67,34 @@ public class FuelEconomyChart extends View {
 
         // Y-axis text paint
         textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        textPaint.setColor(context.getResources().getColor(R.color.text_secondary));
+        textPaint.setColor(ContextCompat.getColor(context, R.color.text_secondary));
         textPaint.setTextSize(36f);
         textPaint.setTextAlign(Paint.Align.RIGHT);
 
         // Label text paint (for time periods)
         labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        labelPaint.setColor(context.getResources().getColor(R.color.text_secondary));
+        labelPaint.setColor(ContextCompat.getColor(context, R.color.text_secondary));
         labelPaint.setTextSize(30f);
         labelPaint.setTextAlign(Paint.Align.CENTER);
 
         // Recent bars (0-5 min) - Accent Blue
         recentBarPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        recentBarPaint.setColor(context.getResources().getColor(R.color.colorAccent));
+        recentBarPaint.setColor(ContextCompat.getColor(context, R.color.colorAccent));
         recentBarPaint.setStyle(Paint.Style.FILL);
 
         // Medium bars (0-30 min) - Primary Blue
         mediumBarPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        mediumBarPaint.setColor(context.getResources().getColor(R.color.colorPrimary));
+        mediumBarPaint.setColor(ContextCompat.getColor(context, R.color.colorPrimary));
         mediumBarPaint.setStyle(Paint.Style.FILL);
 
         // Long bars (0-3 hours) - Primary Dark
         longBarPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        longBarPaint.setColor(context.getResources().getColor(R.color.colorPrimaryDark));
+        longBarPaint.setColor(ContextCompat.getColor(context, R.color.colorPrimaryDark));
         longBarPaint.setStyle(Paint.Style.FILL);
 
         // Baseline reference line
         baselinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        baselinePaint.setColor(context.getResources().getColor(R.color.text_primary));
+        baselinePaint.setColor(ContextCompat.getColor(context, R.color.text_primary));
         baselinePaint.setStrokeWidth(2f);
     }
 
@@ -132,7 +136,7 @@ public class FuelEconomyChart extends View {
             canvas.drawLine(leftPadding, y, width - rightPadding, y, gridPaint);
 
             // Y-axis label
-            canvas.drawText(String.format("%.0f", value), leftPadding - 10f, y + 8f, textPaint);
+            canvas.drawText(String.format(Locale.getDefault(), "%.0f", value), leftPadding - 10f, y + 8f, textPaint);
         }
 
         // Draw baseline reference line at y=20

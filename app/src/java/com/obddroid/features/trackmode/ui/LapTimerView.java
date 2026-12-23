@@ -11,6 +11,8 @@ import android.view.View;
 import androidx.annotation.Nullable;
 import com.obddroid.features.trackmode.data.LapTime;
 
+import java.util.Locale;
+
 /**
  * Custom view for displaying lap timer with predictive timing
  */
@@ -150,7 +152,7 @@ public class LapTimerView extends View {
 
         // Draw lap progress percentage
         if (lapProgress > 0) {
-            String progressText = String.format("%.0f%%", lapProgress);
+            String progressText = String.format(Locale.getDefault(), "%.0f%%", lapProgress);
             canvas.drawText(progressText, centerX, centerY + 110, labelPaint);
         }
 
@@ -213,9 +215,9 @@ public class LapTimerView extends View {
         long millis = milliseconds % 1000;
 
         if (seconds > 0) {
-            return String.format("%d.%03d", seconds, millis);
+            return String.format(Locale.getDefault(), "%d.%03d", seconds, millis);
         } else {
-            return String.format("0.%03d", millis);
+            return String.format(Locale.getDefault(), "0.%03d", millis);
         }
     }
 

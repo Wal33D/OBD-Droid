@@ -50,6 +50,7 @@ import com.obddroid.features.copilot.data.CoPilotReportSender;
 import com.obddroid.features.copilot.data.CoPilotReportTarget;
 import com.obddroid.features.copilot.data.CoPilotTtsManager;
 import com.obddroid.features.copilot.ui.ChatMessageAdapter;
+import com.obddroid.utils.SystemBarColors;
 
 import java.util.ArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -96,7 +97,7 @@ public class CoPilotActivity extends AppCompatActivity {
         setContentView(R.layout.activity_copilot);
 
         // Set navigation bar color to match footer
-        getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
+        SystemBarColors.setNavigationBar(getWindow(), androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
 
         if (getSupportActionBar() != null) {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
@@ -332,7 +333,7 @@ public class CoPilotActivity extends AppCompatActivity {
             speechRecognizer.setRecognitionListener(new RecognitionListener() {
                 @Override
                 public void onReadyForSpeech(Bundle params) {
-                    copilotStatus.setText("Listening...");
+                    copilotStatus.setText(R.string.copilot_listening);
                 }
 
                 @Override
@@ -351,7 +352,7 @@ public class CoPilotActivity extends AppCompatActivity {
 
                 @Override
                 public void onEndOfSpeech() {
-                    copilotStatus.setText("Processing...");
+                    copilotStatus.setText(R.string.copilot_processing);
                 }
 
                 @Override
@@ -421,7 +422,7 @@ public class CoPilotActivity extends AppCompatActivity {
     }
 
     private void updateStatus() {
-        copilotStatus.setText("Ready to assist with diagnostics");
+        copilotStatus.setText(R.string.copilot_ready_to_assist_with);
     }
 
     private void showWelcomeMessage() {
@@ -592,7 +593,7 @@ public class CoPilotActivity extends AppCompatActivity {
         ttsManager.stopPlayback();
 
         // Update status
-        copilotStatus.setText("Speaking...");
+        copilotStatus.setText(R.string.copilot_speaking);
 
         // Animate avatar faster during speech
         animateAvatar(true);
@@ -610,7 +611,7 @@ public class CoPilotActivity extends AppCompatActivity {
             @Override
             public void onTtsComplete() {
                 runOnUiThread(() -> {
-                    copilotStatus.setText("Ready to assist with diagnostics");
+                    copilotStatus.setText(R.string.copilot_ready_to_assist_with);
                     animateAvatar(false);
                     if (speakerButton != null) {
                         speakerButton.setImageResource(android.R.drawable.ic_lock_silent_mode_off);
@@ -621,7 +622,7 @@ public class CoPilotActivity extends AppCompatActivity {
             @Override
             public void onTtsError(String error) {
                 runOnUiThread(() -> {
-                    copilotStatus.setText("Ready to assist with diagnostics");
+                    copilotStatus.setText(R.string.copilot_ready_to_assist_with);
                     animateAvatar(false);
                     if (speakerButton != null) {
                         speakerButton.setImageResource(android.R.drawable.ic_lock_silent_mode_off);

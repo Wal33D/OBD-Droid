@@ -22,7 +22,7 @@
             android:layout_width="48dp"
             android:layout_height="48dp"
             android:src="@drawable/ic_dashboard_vehicle_history"
-            android:contentDescription="Vehicle"
+            android:contentDescription="@string/thread_vehicle"
             app:tint="@color/primary" />
 
         <!-- Thread Info -->
@@ -38,7 +38,7 @@
                 android:id="@+id/thread_title"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="2017 NISSAN Frontier"
+                android:text="@string/sample_vehicle"
                 android:textSize="16sp"
                 android:textStyle="bold"
                 android:textColor="@color/text_primary"
@@ -50,7 +50,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="VIN: 1N6AD0EV0HN000000"
+                android:text="@string/sample_vin"
                 android:textSize="12sp"
                 android:textColor="@color/text_secondary"
                 android:maxLines="1"
@@ -61,7 +61,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="Latest scan: –"
+                android:text="@string/thread_latest_scan"
                 android:textSize="12sp"
                 android:textColor="@color/text_secondary"
                 android:maxLines="2"
@@ -72,7 +72,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Synced to CoPilot"
+                android:text="@string/thread_synced_to_copilot"
                 android:textSize="11sp"
                 android:textColor="@color/text_secondary" />
 
@@ -88,7 +88,7 @@
                     style="@style/Widget.MaterialComponents.Button.TextButton"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Open"
+                    android:text="@string/thread_open"
                     android:textAllCaps="false" />
 
                 <com.google.android.material.button.MaterialButton
@@ -97,7 +97,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
-                    android:text="Compare Scans"
+                    android:text="@string/common_compare_scans"
                     android:textAllCaps="false" />
 
                 <com.google.android.material.button.MaterialButton
@@ -106,7 +106,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
-                    android:text="Export JSON"
+                    android:text="@string/thread_export_json"
                     android:textAllCaps="false" />
             </LinearLayout>
         </LinearLayout>
@@ -117,7 +117,7 @@
             android:layout_width="40dp"
             android:layout_height="40dp"
             android:src="@android:drawable/ic_menu_delete"
-            android:contentDescription="Delete conversation"
+            android:contentDescription="@string/thread_delete_conversation"
             android:background="?attr/selectableItemBackgroundBorderless"
             app:tint="@android:color/holo_red_dark" />
 

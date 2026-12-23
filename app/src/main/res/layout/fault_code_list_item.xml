@@ -26,7 +26,8 @@
             android:layout_width="40dp"
             android:layout_height="40dp"
             android:src="@drawable/ic_warning_24"
-            android:padding="@dimen/spacing_small"/>
+            android:padding="@dimen/spacing_small"
+            android:importantForAccessibility="no"/>
 
         <!-- Code and Description -->
         <LinearLayout
@@ -40,7 +41,7 @@
                 android:id="@+id/code_text"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="P0301"
+                android:text="@string/sample_fault_code"
                 android:textSize="@dimen/text_small_value"
                 android:textStyle="bold"
                 android:textColor="@color/text_primary_dark"/>
@@ -49,7 +50,7 @@
                 android:id="@+id/description_text"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Cylinder 1 Misfire Detected"
+                android:text="@string/sample_fault_description"
                 android:textSize="@dimen/text_caption"
                 android:textColor="@color/text_secondary_dark"
                 android:layout_marginTop="@dimen/spacing_xs"/>

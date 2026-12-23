@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
@@ -19,7 +20,8 @@
             android:layout_width="32dp"
             android:layout_height="32dp"
             android:src="@android:drawable/ic_menu_info_details"
-            android:tint="@android:color/white"/>
+            app:tint="@android:color/white"
+            android:importantForAccessibility="no"/>
 
         <LinearLayout
             android:layout_width="0dp"
@@ -32,7 +34,7 @@
                 android:id="@+id/ecu_name_title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="ECU Details"
+                android:text="@string/ecu_details"
                 android:textSize="18sp"
                 android:textStyle="bold"
                 android:textColor="@android:color/white"/>
@@ -41,7 +43,7 @@
                 android:id="@+id/ecu_address_subtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="0x7E8"
+                android:text="@string/sample_ecu_address"
                 android:textSize="14sp"
                 android:textColor="#9E9E9E"/>
         </LinearLayout>
@@ -58,7 +60,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Status"
+                android:text="@string/common_status"
                 android:textSize="12sp"
                 android:textColor="#757575"
                 android:textStyle="bold"
@@ -68,7 +70,7 @@
                 android:id="@+id/ecu_status"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="No changes"
+                android:text="@string/common_no_changes"
                 android:textSize="16sp"
                 android:textColor="#4CAF50"
                 android:textStyle="bold"
@@ -85,7 +87,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="BASELINE SCAN"
+                    android:text="@string/ecu_details_baseline_scan"
                     android:textSize="14sp"
                     android:textColor="#1976D2"
                     android:textStyle="bold"/>
@@ -94,7 +96,7 @@
                     android:id="@+id/baseline_timestamp"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Oct 18, 2025 22:22"
+                    android:text="@string/sample_scan_date_later"
                     android:textSize="11sp"
                     android:textColor="#757575"
                     android:layout_marginStart="8dp"/>
@@ -115,7 +117,7 @@
                 <TextView
                     android:layout_width="100dp"
                     android:layout_height="wrap_content"
-                    android:text="Cal ID:"
+                    android:text="@string/common_cal_id"
                     android:textSize="14sp"
                     android:textColor="#757575"
                     android:textStyle="bold"/>
@@ -124,7 +126,7 @@
                     android:id="@+id/baseline_cal_id"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="2769011200190170"
+                    android:text="@string/sample_cal_id"
                     android:textSize="14sp"
                     android:textColor="#212121"
                     android:fontFamily="monospace"/>
@@ -139,7 +141,7 @@
                 <TextView
                     android:layout_width="100dp"
                     android:layout_height="wrap_content"
-                    android:text="CVN:"
+                    android:text="@string/common_cvn"
                     android:textSize="14sp"
                     android:textColor="#757575"
                     android:textStyle="bold"/>
@@ -148,7 +150,7 @@
                     android:id="@+id/baseline_cvn"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="EB854939"
+                    android:text="@string/sample_cvn"
                     android:textSize="14sp"
                     android:textColor="#212121"
                     android:fontFamily="monospace"/>
@@ -165,7 +167,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="CURRENT SCAN"
+                    android:text="@string/ecu_details_current_scan"
                     android:textSize="14sp"
                     android:textColor="#F57C00"
                     android:textStyle="bold"/>
@@ -174,7 +176,7 @@
                     android:id="@+id/current_timestamp"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Live Data"
+                    android:text="@string/common_live_data"
                     android:textSize="11sp"
                     android:textColor="#757575"
                     android:layout_marginStart="8dp"/>
@@ -195,7 +197,7 @@
                 <TextView
                     android:layout_width="100dp"
                     android:layout_height="wrap_content"
-                    android:text="Cal ID:"
+                    android:text="@string/common_cal_id"
                     android:textSize="14sp"
                     android:textColor="#757575"
                     android:textStyle="bold"/>
@@ -204,7 +206,7 @@
                     android:id="@+id/current_cal_id"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="2769011200190170"
+                    android:text="@string/sample_cal_id"
                     android:textSize="14sp"
                     android:textColor="#212121"
                     android:fontFamily="monospace"/>
@@ -218,7 +220,7 @@
                 <TextView
                     android:layout_width="100dp"
                     android:layout_height="wrap_content"
-                    android:text="CVN:"
+                    android:text="@string/common_cvn"
                     android:textSize="14sp"
                     android:textColor="#757575"
                     android:textStyle="bold"/>
@@ -227,7 +229,7 @@
                     android:id="@+id/current_cvn"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="EB854939"
+                    android:text="@string/sample_cvn"
                     android:textSize="14sp"
                     android:textColor="#212121"
                     android:fontFamily="monospace"/>
@@ -258,7 +260,7 @@
                 android:id="@+id/btn_close"
                 android:layout_width="wrap_content"
                 android:layout_height="40dp"
-                android:text="Close"
+                android:text="@string/common_close"
                 android:textColor="#757575"
                 android:textSize="14sp"
                 android:background="?android:attr/selectableItemBackground"

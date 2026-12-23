@@ -45,7 +45,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="📋"
+                            android:text="@string/autocheck_icon_report"
                             android:textSize="80sp"
                             android:layout_marginBottom="24dp"/>
 
@@ -53,7 +53,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Vehicle History Report"
+                            android:text="@string/autocheck_vehicle_history_report"
                             android:textSize="24sp"
                             android:textStyle="bold"
                             android:textColor="#FFFFFF"
@@ -64,7 +64,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Look up a vehicle history report for this VIN: reported accidents, owners, title status and more."
+                            android:text="@string/autocheck_look_up_a_vehicle_history"
                             android:textSize="15sp"
                             android:textColor="#B0BEC5"
                             android:gravity="center"
@@ -77,7 +77,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="56dp"
                             android:minWidth="280dp"
-                            android:text="Generate Report"
+                            android:text="@string/autocheck_generate_report"
                             android:textSize="16sp"
                             android:textStyle="bold"
                             android:textAllCaps="false"
@@ -110,7 +110,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="⏳"
+                            android:text="@string/autocheck_icon_loading"
                             android:textSize="64sp"
                             android:layout_marginBottom="24dp"/>
 
@@ -125,7 +125,7 @@
                             android:id="@+id/loading_text"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Fetching Vehicle History..."
+                            android:text="@string/autocheck_fetching_vehicle_history"
                             android:textSize="18sp"
                             android:textStyle="bold"
                             android:textColor="#FFFFFF"
@@ -136,7 +136,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="This may take a few seconds"
+                            android:text="@string/autocheck_this_may_take_a_few_seconds"
                             android:textSize="14sp"
                             android:textColor="#B0BEC5"
                             android:textAlignment="center"
@@ -166,7 +166,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="⚠️ Error Generating Report"
+                            android:text="@string/autocheck_error_generating_report"
                             android:textSize="18sp"
                             android:textStyle="bold"
                             android:textColor="#FFFFFF"
@@ -208,7 +208,8 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:orientation="horizontal"
-                            android:padding="10dp">
+                            android:padding="10dp"
+                            android:baselineAligned="false">
 
                             <!-- Left Column: 2 rows -->
                             <LinearLayout
@@ -217,6 +218,7 @@
                                 android:layout_weight="1"
                                 android:orientation="vertical"
                                 android:gravity="center"
+                                android:paddingStart="0dp"
                                 android:paddingEnd="6dp">
 
                                 <!-- Row 1: Score Circle + Range -->
@@ -247,7 +249,7 @@
                                         <TextView
                                             android:layout_width="wrap_content"
                                             android:layout_height="wrap_content"
-                                            android:text="SCORE"
+                                            android:text="@string/autocheck_score"
                                             android:textSize="8sp"
                                             android:textColor="#B0BEC5"
                                             android:letterSpacing="0.1"/>
@@ -283,7 +285,8 @@
                                 android:layout_weight="1"
                                 android:orientation="vertical"
                                 android:gravity="center"
-                                android:paddingStart="6dp">
+                                android:paddingStart="6dp"
+                                android:paddingEnd="0dp">
 
                                 <!-- Row 1: Vehicle Name -->
                                 <TextView
@@ -355,7 +358,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="📊 Score Analysis"
+                                android:text="@string/autocheck_score_analysis"
                                 android:textSize="16sp"
                                 android:textStyle="bold"
                                 android:textColor="#FFFFFF"
@@ -366,7 +369,8 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:orientation="horizontal"
-                                android:layout_marginBottom="12dp">
+                                android:layout_marginBottom="12dp"
+                                android:baselineAligned="false">
 
                                 <!-- Vehicle Comparison -->
                                 <LinearLayout
@@ -383,7 +387,7 @@
                                     <TextView
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:text="Vehicle Comparison"
+                                        android:text="@string/autocheck_vehicle_comparison"
                                         android:textSize="11sp"
                                         android:textStyle="bold"
                                         android:textColor="#B0BEC5"
@@ -414,7 +418,7 @@
                                     <TextView
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:text="Vehicle Outlook"
+                                        android:text="@string/autocheck_vehicle_outlook"
                                         android:textSize="11sp"
                                         android:textStyle="bold"
                                         android:textColor="#B0BEC5"
@@ -443,7 +447,7 @@
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="✅ Positive Factors"
+                                    android:text="@string/autocheck_positive_factors"
                                     android:textSize="13sp"
                                     android:textStyle="bold"
                                     android:textColor="#4CAF50"
@@ -467,7 +471,7 @@
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="⚠️ Watch Points"
+                                    android:text="@string/autocheck_watch_points"
                                     android:textSize="13sp"
                                     android:textStyle="bold"
                                     android:textColor="#FFC107"
@@ -504,7 +508,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Key Statistics"
+                                android:text="@string/autocheck_key_statistics"
                                 android:textSize="20sp"
                                 android:textStyle="bold"
                                 android:textColor="#FFFFFF"
@@ -534,7 +538,7 @@
                                     <TextView
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:text="👥"
+                                        android:text="@string/autocheck_icon_owners"
                                         android:textSize="32sp"
                                         android:paddingBottom="8dp"/>
 
@@ -549,7 +553,7 @@
                                     <TextView
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:text="Owners"
+                                        android:text="@string/autocheck_owners"
                                         android:textSize="12sp"
                                         android:textColor="#B0BEC5"/>
 
@@ -569,7 +573,7 @@
                                     <TextView
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:text="🛣"
+                                        android:text="@string/autocheck_icon_miles"
                                         android:textSize="32sp"
                                         android:paddingBottom="8dp"/>
 
@@ -584,7 +588,7 @@
                                     <TextView
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:text="Miles"
+                                        android:text="@string/autocheck_miles"
                                         android:textSize="12sp"
                                         android:textColor="#B0BEC5"/>
 
@@ -604,7 +608,7 @@
                                     <TextView
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:text="🔧"
+                                        android:text="@string/autocheck_icon_service"
                                         android:textSize="32sp"
                                         android:paddingBottom="8dp"/>
 
@@ -619,7 +623,7 @@
                                     <TextView
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:text="Service Records"
+                                        android:text="@string/autocheck_service_records"
                                         android:textSize="12sp"
                                         android:textColor="#B0BEC5"/>
 
@@ -639,7 +643,7 @@
                                     <TextView
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:text="📅"
+                                        android:text="@string/autocheck_icon_year"
                                         android:textSize="32sp"
                                         android:paddingBottom="8dp"/>
 
@@ -654,7 +658,7 @@
                                     <TextView
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:text="Model Year"
+                                        android:text="@string/autocheck_model_year"
                                         android:textSize="12sp"
                                         android:textColor="#B0BEC5"/>
 
@@ -686,7 +690,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Safety &amp; Title Overview"
+                                android:text="@string/autocheck_safety_title_overview"
                                 android:textSize="16sp"
                                 android:textStyle="bold"
                                 android:textColor="#FFFFFF"
@@ -706,7 +710,7 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="Title Status"
+                                    android:text="@string/autocheck_title_status"
                                     android:textSize="15sp"
                                     android:textColor="#B0BEC5"/>
 
@@ -745,7 +749,7 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="Accident/Damage"
+                                    android:text="@string/autocheck_accident_damage"
                                     android:textSize="15sp"
                                     android:textColor="#B0BEC5"/>
 
@@ -780,7 +784,7 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="Structural Damage"
+                                    android:text="@string/autocheck_structural_damage"
                                     android:textSize="15sp"
                                     android:textColor="#B0BEC5"/>
 
@@ -815,7 +819,7 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="Airbag Deployment"
+                                    android:text="@string/autocheck_airbag_deployment"
                                     android:textSize="15sp"
                                     android:textColor="#B0BEC5"/>
 
@@ -850,7 +854,7 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="Odometer Rollback"
+                                    android:text="@string/autocheck_odometer_rollback"
                                     android:textSize="15sp"
                                     android:textColor="#B0BEC5"/>
 
@@ -889,7 +893,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="⚠️ Open Recalls"
+                                android:text="@string/autocheck_open_recalls"
                                 android:textSize="16sp"
                                 android:textStyle="bold"
                                 android:textColor="#FFC107"
@@ -929,7 +933,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Vehicle Specifications"
+                                android:text="@string/autocheck_vehicle_specifications"
                                 android:textSize="16sp"
                                 android:textStyle="bold"
                                 android:textColor="#FFFFFF"
@@ -968,7 +972,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Vehicle History Timeline"
+                                android:text="@string/autocheck_vehicle_history_timeline"
                                 android:textSize="20sp"
                                 android:textStyle="bold"
                                 android:textColor="#FFFFFF"

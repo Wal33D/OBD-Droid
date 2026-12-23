@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
@@ -17,7 +18,8 @@
             android:layout_width="40dp"
             android:layout_height="40dp"
             android:src="@drawable/ic_emissions"
-            android:tint="@color/colorPrimary"/>
+            app:tint="@color/colorPrimary"
+            android:importantForAccessibility="no"/>
 
         <LinearLayout
             android:layout_width="0dp"
@@ -29,7 +31,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Save Emissions Report"
+                android:text="@string/save_report_save_emissions_report"
                 android:textSize="20sp"
                 android:textStyle="bold"
                 android:textColor="#212121"/>
@@ -37,7 +39,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Choose export format"
+                android:text="@string/common_choose_export_format"
                 android:textSize="14sp"
                 android:textColor="#757575"
                 android:layout_marginTop="2dp"/>
@@ -77,7 +79,8 @@
                 android:layout_width="32dp"
                 android:layout_height="32dp"
                 android:src="@drawable/ic_pdf_24"
-                android:scaleType="fitCenter"/>
+                android:scaleType="fitCenter"
+                android:importantForAccessibility="no"/>
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -89,7 +92,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="PDF Document"
+                    android:text="@string/save_report_pdf_document"
                     android:textSize="16sp"
                     android:textStyle="bold"
                     android:textColor="#424242"/>
@@ -97,7 +100,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Professional formatted report with charts"
+                    android:text="@string/save_report_professional_formatted_report"
                     android:textSize="12sp"
                     android:textColor="#9E9E9E"
                     android:layout_marginTop="2dp"/>
@@ -107,7 +110,8 @@
                 android:layout_width="20dp"
                 android:layout_height="20dp"
                 android:src="@drawable/ic_chevron_right"
-                android:tint="#BDBDBD"/>
+                app:tint="#BDBDBD"
+                android:importantForAccessibility="no"/>
         </LinearLayout>
 
         <!-- CSV Option -->
@@ -127,7 +131,8 @@
                 android:layout_width="32dp"
                 android:layout_height="32dp"
                 android:src="@drawable/ic_csv_24"
-                android:scaleType="fitCenter"/>
+                android:scaleType="fitCenter"
+                android:importantForAccessibility="no"/>
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -139,7 +144,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="CSV Spreadsheet"
+                    android:text="@string/common_csv_spreadsheet"
                     android:textSize="16sp"
                     android:textStyle="bold"
                     android:textColor="#424242"/>
@@ -147,7 +152,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Import into Excel, Sheets, or databases"
+                    android:text="@string/common_import_into_excel_sheets_or"
                     android:textSize="12sp"
                     android:textColor="#9E9E9E"
                     android:layout_marginTop="2dp"/>
@@ -157,7 +162,8 @@
                 android:layout_width="20dp"
                 android:layout_height="20dp"
                 android:src="@drawable/ic_chevron_right"
-                android:tint="#BDBDBD"/>
+                app:tint="#BDBDBD"
+                android:importantForAccessibility="no"/>
         </LinearLayout>
 
         <!-- JSON Option -->
@@ -177,7 +183,8 @@
                 android:layout_width="32dp"
                 android:layout_height="32dp"
                 android:src="@drawable/ic_json_24"
-                android:scaleType="fitCenter"/>
+                android:scaleType="fitCenter"
+                android:importantForAccessibility="no"/>
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -189,7 +196,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="JSON Data"
+                    android:text="@string/common_json_data"
                     android:textSize="16sp"
                     android:textStyle="bold"
                     android:textColor="#424242"/>
@@ -197,7 +204,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Structured data for APIs and developers"
+                    android:text="@string/common_structured_data_for_apis_and"
                     android:textSize="12sp"
                     android:textColor="#9E9E9E"
                     android:layout_marginTop="2dp"/>
@@ -207,7 +214,8 @@
                 android:layout_width="20dp"
                 android:layout_height="20dp"
                 android:src="@drawable/ic_chevron_right"
-                android:tint="#BDBDBD"/>
+                app:tint="#BDBDBD"
+                android:importantForAccessibility="no"/>
         </LinearLayout>
     </LinearLayout>
 
@@ -229,7 +237,7 @@
             android:id="@+id/btn_cancel"
             android:layout_width="wrap_content"
             android:layout_height="36dp"
-            android:text="Cancel"
+            android:text="@string/common_cancel"
             android:textColor="#757575"
             android:textSize="14sp"
             android:background="?android:attr/selectableItemBackground"

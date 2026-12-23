@@ -12,6 +12,7 @@ import com.obddroid.scan.ScanResultsManager;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.util.Locale;
 
 /**
  * Tool handler for export_report.
@@ -44,7 +45,7 @@ public class ExportReportTool implements AgentTool {
         File fileToShare;
         String mimeType;
 
-        switch (format.toLowerCase()) {
+        switch (format.toLowerCase(Locale.ROOT)) {
             case "markdown":
                 fileToShare = artifacts.getMarkdownFile();
                 mimeType = "text/markdown";

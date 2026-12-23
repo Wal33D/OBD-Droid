@@ -20,6 +20,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -65,7 +66,7 @@ public class MapTileHelper {
      * @param imageView ImageView to display the map
      */
     public static void loadMapTile(double latitude, double longitude, int zoom, ImageView imageView) {
-        DebugLog.d(TAG, String.format("loadMapTile called with lat=%f, lon=%f, zoom=%d", latitude, longitude, zoom));
+        DebugLog.d(TAG, String.format(Locale.ROOT, "loadMapTile called with lat=%f, lon=%f, zoom=%d", latitude, longitude, zoom));
 
         if (imageView == null || !MapTileConfig.isAvailable()) {
             return; // no tile source in this build: never ask tile.openstreetmap.org

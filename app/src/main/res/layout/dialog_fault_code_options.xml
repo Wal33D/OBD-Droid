@@ -26,7 +26,8 @@
                 android:layout_width="48dp"
                 android:layout_height="48dp"
                 android:src="@drawable/ic_warning_24"
-                android:tint="@color/fault_warning"/>
+                app:tint="@color/fault_warning"
+                android:importantForAccessibility="no"/>
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -39,7 +40,7 @@
                     android:id="@+id/fault_code_number"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="P0301"
+                    android:text="@string/sample_fault_code"
                     android:textSize="20sp"
                     android:textStyle="bold"
                     android:textColor="@color/text_primary_dark"
@@ -49,7 +50,7 @@
                     android:id="@+id/fault_code_description"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Cylinder 1 Misfire Detected"
+                    android:text="@string/sample_fault_description"
                     android:textSize="14sp"
                     android:textColor="@color/text_secondary_dark"
                     android:layout_marginTop="4dp"/>
@@ -58,7 +59,7 @@
                     android:id="@+id/fault_code_type"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Confirmed Code"
+                    android:text="@string/common_confirmed_code"
                     android:textSize="12sp"
                     android:textColor="@color/text_tertiary_dark"
                     android:layout_marginTop="4dp"/>
@@ -96,7 +97,8 @@
                     android:layout_width="28dp"
                     android:layout_height="28dp"
                     android:src="@drawable/ic_snowflake_24"
-                    android:tint="@color/fault_success"/>
+                    app:tint="@color/fault_success"
+                    android:importantForAccessibility="no"/>
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -108,7 +110,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="View Freeze Frame"
+                        android:text="@string/common_view_freeze_frame"
                         android:textSize="15sp"
                         android:textStyle="bold"
                         android:textColor="@color/text_primary_dark"/>
@@ -117,7 +119,7 @@
                         android:id="@+id/freeze_frame_status"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Snapshot when fault occurred"
+                        android:text="@string/common_snapshot_when_fault_occurred"
                         android:textSize="12sp"
                         android:textColor="@color/text_secondary_dark"
                         android:layout_marginTop="2dp"/>
@@ -127,7 +129,8 @@
                     android:layout_width="20dp"
                     android:layout_height="20dp"
                     android:src="@drawable/ic_chevron_right"
-                    android:tint="@color/text_secondary_dark"/>
+                    app:tint="@color/text_secondary_dark"
+                    android:importantForAccessibility="no"/>
             </LinearLayout>
 
             <!-- Search Online Option -->
@@ -147,7 +150,8 @@
                     android:layout_width="28dp"
                     android:layout_height="28dp"
                     android:src="@drawable/ic_search_24"
-                    android:tint="@color/fault_success"/>
+                    app:tint="@color/fault_success"
+                    android:importantForAccessibility="no"/>
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -159,7 +163,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Search Online"
+                        android:text="@string/common_search_online"
                         android:textSize="15sp"
                         android:textStyle="bold"
                         android:textColor="@color/text_primary_dark"/>
@@ -167,7 +171,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Find solutions and information"
+                        android:text="@string/common_find_solutions_and_information"
                         android:textSize="12sp"
                         android:textColor="@color/text_secondary_dark"
                         android:layout_marginTop="2dp"/>
@@ -177,7 +181,8 @@
                     android:layout_width="20dp"
                     android:layout_height="20dp"
                     android:src="@drawable/ic_chevron_right"
-                    android:tint="@color/text_secondary_dark"/>
+                    app:tint="@color/text_secondary_dark"
+                    android:importantForAccessibility="no"/>
             </LinearLayout>
 
             <!-- Watch Nonda Video Option -->
@@ -197,7 +202,8 @@
                     android:layout_width="28dp"
                     android:layout_height="28dp"
                     android:src="@drawable/ic_youtube_24"
-                    android:tint="@color/fault_error"/>
+                    app:tint="@color/fault_error"
+                    android:importantForAccessibility="no"/>
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -209,7 +215,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Watch Nonda Video"
+                        android:text="@string/common_watch_nonda_video"
                         android:textSize="15sp"
                         android:textStyle="bold"
                         android:textColor="@color/text_primary_dark"/>
@@ -218,7 +224,7 @@
                         android:id="@+id/nonda_video_status"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Open the nonda YouTube guide"
+                        android:text="@string/common_open_the_nonda_youtube_guide"
                         android:textSize="12sp"
                         android:textColor="@color/text_secondary_dark"
                         android:layout_marginTop="2dp"/>
@@ -228,7 +234,8 @@
                     android:layout_width="20dp"
                     android:layout_height="20dp"
                     android:src="@drawable/ic_chevron_right"
-                    android:tint="@color/text_secondary_dark"/>
+                    app:tint="@color/text_secondary_dark"
+                    android:importantForAccessibility="no"/>
             </LinearLayout>
 
             <!-- Ask AI Option -->
@@ -248,7 +255,8 @@
                     android:layout_width="28dp"
                     android:layout_height="28dp"
                     android:src="@drawable/ic_ai_24"
-                    android:tint="@color/colorAccent"/>
+                    app:tint="@color/colorAccent"
+                    android:importantForAccessibility="no"/>
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -260,7 +268,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Ask AI"
+                        android:text="@string/common_ask_ai"
                         android:textSize="15sp"
                         android:textStyle="bold"
                         android:textColor="@color/text_primary_dark"/>
@@ -269,7 +277,7 @@
                         android:id="@+id/ask_ai_status"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Get AI-powered analysis"
+                        android:text="@string/common_get_ai_powered_analysis"
                         android:textSize="12sp"
                         android:textColor="@color/text_secondary_dark"
                         android:layout_marginTop="2dp"/>
@@ -279,7 +287,8 @@
                     android:layout_width="20dp"
                     android:layout_height="20dp"
                     android:src="@drawable/ic_chevron_right"
-                    android:tint="@color/text_secondary_dark"/>
+                    app:tint="@color/text_secondary_dark"
+                    android:importantForAccessibility="no"/>
             </LinearLayout>
 
             <!-- Copy Code Option -->
@@ -299,7 +308,8 @@
                     android:layout_width="28dp"
                     android:layout_height="28dp"
                     android:src="@drawable/ic_copy_24"
-                    android:tint="@color/fault_success"/>
+                    app:tint="@color/fault_success"
+                    android:importantForAccessibility="no"/>
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -311,7 +321,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Copy Code"
+                        android:text="@string/common_copy_code"
                         android:textSize="15sp"
                         android:textStyle="bold"
                         android:textColor="@color/text_primary_dark"/>
@@ -319,7 +329,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Copy to clipboard"
+                        android:text="@string/common_copy_to_clipboard"
                         android:textSize="12sp"
                         android:textColor="@color/text_secondary_dark"
                         android:layout_marginTop="2dp"/>
@@ -329,7 +339,8 @@
                     android:layout_width="20dp"
                     android:layout_height="20dp"
                     android:src="@drawable/ic_chevron_right"
-                    android:tint="@color/text_secondary_dark"/>
+                    app:tint="@color/text_secondary_dark"
+                    android:importantForAccessibility="no"/>
             </LinearLayout>
         </LinearLayout>
 
@@ -351,7 +362,7 @@
                 android:id="@+id/btn_close"
                 android:layout_width="wrap_content"
                 android:layout_height="40dp"
-                android:text="CLOSE"
+                android:text="@string/common_close_caps"
                 android:textColor="@color/fault_success"
                 android:textSize="14sp"
                 android:textStyle="bold"

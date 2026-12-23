@@ -19,6 +19,9 @@ import com.obddroid.features.vehiclehistory.model.AutoCheckReport;
 import com.obddroid.services.VehicleManager;
 import com.obddroid.ui.components.VehicleInfoFooter;
 import com.obddroid.utils.SnackbarHelper;
+import com.obddroid.utils.SystemBarColors;
+
+import java.util.Locale;
 
 /**
  * Vehicle history (AutoCheck) for the connected vehicle's VIN.
@@ -62,7 +65,7 @@ public class AutoCheckActivity extends AppCompatActivity {
         setContentView(R.layout.activity_autocheck);
 
         // Set navigation bar color to match footer
-        getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
+        SystemBarColors.setNavigationBar(getWindow(), androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
 
         if (getSupportActionBar() != null) {
             getSupportActionBar().setTitle("Vehicle History");
@@ -113,7 +116,7 @@ public class AutoCheckActivity extends AppCompatActivity {
             reportContainer.setVisibility(View.GONE);
             errorCard.setVisibility(View.GONE);
             loadingContainer.setVisibility(View.VISIBLE);
-            loadingText.setText("Refreshing vehicle history...");
+            loadingText.setText(R.string.autocheck_refreshing_vehicle_history);
 
             fetchVehicleHistory();
             return true;
@@ -153,11 +156,11 @@ public class AutoCheckActivity extends AppCompatActivity {
 
             if (currentVin == null || currentVin.isEmpty()) {
                 checkHistoryButton.setEnabled(false);
-                checkHistoryButton.setText("No VIN Available");
+                checkHistoryButton.setText(R.string.autocheck_no_vin_available);
             }
         } catch (Exception e) {
             checkHistoryButton.setEnabled(false);
-            checkHistoryButton.setText("VIN Not Available");
+            checkHistoryButton.setText(R.string.autocheck_vin_not_available);
         }
     }
 
@@ -181,7 +184,7 @@ public class AutoCheckActivity extends AppCompatActivity {
             return;
         }
 
-        String vin = currentVin.toUpperCase();
+        String vin = currentVin.toUpperCase(Locale.ROOT);
 
         errorCard.setVisibility(View.GONE);
         reportContainer.setVisibility(View.GONE);
@@ -268,14 +271,14 @@ public class AutoCheckActivity extends AppCompatActivity {
         try {
             if (cache.has(currentVin)) {
                 loadingContainer.setVisibility(View.VISIBLE);
-                loadingText.setText("Loading cached report...");
+                loadingText.setText(R.string.autocheck_loading_cached_report);
 
                 AutoCheckReport report = cache.load(currentVin);
                 if (report != null) {
                     displayReport(report);
 
                     loadingContainer.setVisibility(View.GONE);
-                    loadingText.setText("Loading vehicle history...");
+                    loadingText.setText(R.string.autocheck_loading_vehicle_history);
 
                     String pdfPath = cache.findPdf(currentVin);
                     if (pdfPath != null) {
@@ -284,13 +287,13 @@ public class AutoCheckActivity extends AppCompatActivity {
                     }
                 } else {
                     loadingContainer.setVisibility(View.GONE);
-                    loadingText.setText("Loading vehicle history...");
+                    loadingText.setText(R.string.autocheck_loading_vehicle_history);
                 }
             }
         } catch (Exception e) {
             // If the cache cannot be read, the user can fetch a new report
             loadingContainer.setVisibility(View.GONE);
-            loadingText.setText("Loading vehicle history...");
+            loadingText.setText(R.string.autocheck_loading_vehicle_history);
             Log.w(TAG, "Could not load cached report", e);
         }
     }

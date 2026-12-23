@@ -11,6 +11,8 @@ import android.util.AttributeSet;
 import android.view.View;
 import com.obddroid.utils.DebugLog;
 
+import java.util.Locale;
+
 /**
  * Custom view that displays a tilt indicator (inclinometer) for vehicle motion
  * Shows a ball that moves based on X/Y acceleration to indicate vehicle tilt
@@ -29,6 +31,9 @@ public class TiltIndicatorView extends View implements SensorEventListener {
     // Calibration offsets - set when user taps to recalibrate
     private float offsetX = 0.0f;
     private float offsetY = 0.0f;
+
+    private final Paint shadowPaint = new Paint();
+    private final Paint highlightPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private SensorManager sensorManager;
     private Sensor accelerometer;
@@ -125,7 +130,7 @@ public class TiltIndicatorView extends View implements SensorEventListener {
         offsetX = accelX;
         offsetY = accelY;
         invalidate();
-        DebugLog.d("TiltIndicatorView", String.format("Recalibrated: offsetX=%f, offsetY=%f", offsetX, offsetY));
+        DebugLog.d("TiltIndicatorView", String.format(Locale.ROOT, "Recalibrated: offsetX=%f, offsetY=%f", offsetX, offsetY));
     }
 
     /**
@@ -181,13 +186,12 @@ public class TiltIndicatorView extends View implements SensorEventListener {
         }
 
         // Draw the ball with a subtle shadow
-        Paint shadowPaint = new Paint(ballPaint);
+        shadowPaint.set(ballPaint);
         shadowPaint.setColor(0x44000000);  // Semi-transparent black
         canvas.drawCircle(ballX + 2, ballY + 2, 12f, shadowPaint);
         canvas.drawCircle(ballX, ballY, 12f, ballPaint);
 
         // Draw highlight on ball
-        Paint highlightPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         highlightPaint.setColor(0x88FFFFFF);  // Semi-transparent white
         canvas.drawCircle(ballX - 3, ballY - 3, 4f, highlightPaint);
     }

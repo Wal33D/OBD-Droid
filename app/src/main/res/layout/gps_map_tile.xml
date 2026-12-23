@@ -23,7 +23,7 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:scaleType="centerCrop"
-            android:contentDescription="GPS Location Map" />
+            android:contentDescription="@string/gps_map_tile_gps_location_map" />
 
         <!-- Map credit (ODbL): set and shown by MapTileHelper.bindAttribution, hidden without a tile source -->
         <TextView
@@ -36,9 +36,9 @@
             android:paddingEnd="4dp"
             android:paddingTop="1dp"
             android:paddingBottom="1dp"
-            android:text="© OpenStreetMap contributors"
+            android:text="@string/common_openstreetmap_contributors"
             android:textColor="#FF333333"
-            android:textSize="9sp"
+            android:textSize="11sp"
             android:visibility="gone" />
     </FrameLayout>
 

@@ -45,6 +45,7 @@ import java.util.Date;
 import java.util.Locale;
 
 import io.github.recalllookup.core.RecallRecord;
+import com.obddroid.utils.SystemBarColors;
 import com.obddroid.utils.VehicleData;
 import com.obddroid.utils.DebugLog;
 
@@ -115,7 +116,7 @@ public class RecallActivity extends AppCompatActivity {
 
         // Set navigation bar to black
         if (getWindow() != null) {
-            getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
+            SystemBarColors.setNavigationBar(getWindow(), androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
         }
 
         if (getSupportActionBar() != null) {
@@ -294,7 +295,7 @@ public class RecallActivity extends AppCompatActivity {
             for (int i = 0; i < ((LinearLayout) heroInfoState).getChildCount(); i++) {
                 View child = ((LinearLayout) heroInfoState).getChildAt(i);
                 if (child instanceof TextView) {
-                    ((TextView) child).setText("Connect to a vehicle to check for safety recalls");
+                    ((TextView) child).setText(R.string.recalls_connect_to_a_vehicle_to_check_for);
                     break;
                 }
             }
@@ -317,7 +318,7 @@ public class RecallActivity extends AppCompatActivity {
             public void onSearchStarted() {
                 runOnUiThread(() -> {
                     if (loadingCard != null) loadingCard.setVisibility(View.VISIBLE);
-                    if (statusText != null) statusText.setText("Searching for recalls...");
+                    if (statusText != null) statusText.setText(R.string.recalls_searching_for_recalls);
                     resultsContainer.removeAllViews();
                     resultsContainer.setVisibility(View.GONE);
                     if (emptyState != null) emptyState.setVisibility(View.GONE);
@@ -329,7 +330,7 @@ public class RecallActivity extends AppCompatActivity {
             public void onVinDecoded(VehicleData vehicleData) {
                 runOnUiThread(() -> {
                     if (statusText != null) {
-                        statusText.setText("Looking up recalls for " + vehicleData.getDisplayName() + "...");
+                        statusText.setText(getString(R.string.recalls_looking_up_recalls_for_format, vehicleData.getDisplayName()));
                     }
                 });
             }
@@ -515,13 +516,13 @@ public class RecallActivity extends AppCompatActivity {
         // Campaign title
         String campaignNumber = recall.getNhtsaCampaignNumber();
         if (!TextUtils.isEmpty(campaignNumber)) {
-            campaignTitle.setText("Campaign #" + campaignNumber);
+            campaignTitle.setText(getString(R.string.recalls_campaign_format, campaignNumber));
         }
 
         // Component
         if (!TextUtils.isEmpty(recall.getComponent())) {
             String componentText = recall.getComponent().replace(":", " - ");
-            component.setText("Component: " + componentText);
+            component.setText(getString(R.string.recalls_component_format, componentText));
             component.setVisibility(View.VISIBLE);
         } else {
             component.setVisibility(View.GONE);
@@ -543,7 +544,7 @@ public class RecallActivity extends AppCompatActivity {
         if (!TextUtils.isEmpty(recall.getReportReceivedDate())) {
             try {
                 String formattedDate = formatDate(recall.getReportReceivedDate());
-                reportDate.setText("Reported: " + formattedDate);
+                reportDate.setText(getString(R.string.recalls_reported_format, formattedDate));
                 reportDate.setVisibility(View.VISIBLE);
             } catch (Exception e) {
                 reportDate.setVisibility(View.GONE);
@@ -966,7 +967,7 @@ public class RecallActivity extends AppCompatActivity {
         dialog.setCancelable(true);
 
         TextView dialogTitle = dialog.findViewById(R.id.dialog_title);
-        if (dialogTitle != null) dialogTitle.setText("Save Report");
+        if (dialogTitle != null) dialogTitle.setText(R.string.common_save_report);
 
         View csvOption = dialog.findViewById(R.id.option_export_csv);
         if (csvOption != null) {

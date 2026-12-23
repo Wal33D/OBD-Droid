@@ -22,11 +22,12 @@ public class EcuAdapter extends RecyclerView.Adapter<EcuAdapter.EcuViewHolder> {
     private final List<EcuInfo> ecuList = new ArrayList<>();
 
     public void setEcuList(List<EcuInfo> newList) {
+        int oldCount = ecuList.size();
         ecuList.clear();
         if (newList != null) {
             ecuList.addAll(newList);
         }
-        notifyDataSetChanged();
+        RowUpdates.replaced(this, oldCount);
     }
 
     public void addEcu(EcuInfo ecu) {

@@ -43,7 +43,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Select a previous scan to compare against your current ECU data. This helps identify changes in calibration IDs and CVNs over time."
+                            android:text="@string/baseline_scan_selection_select_a_previous_scan_to"
                             android:textColor="#E8F5E9"
                             android:textSize="14sp" />
 

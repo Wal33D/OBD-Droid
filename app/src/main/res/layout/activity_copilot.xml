@@ -40,7 +40,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="CoPilot AI Assistant"
+                    android:text="@string/copilot_ai_assistant"
                     android:textColor="@color/text_primary_dark"
                     android:textSize="20sp"
                     android:textStyle="bold"
@@ -50,7 +50,7 @@
                     android:id="@+id/copilot_status"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Ready to assist with diagnostics"
+                    android:text="@string/copilot_ready_to_assist_with"
                     android:textColor="@color/text_secondary_dark"
                     android:textSize="14sp"
                     android:layout_marginTop="4dp" />
@@ -77,25 +77,25 @@
                     style="@style/Widget.MaterialComponents.Chip.Action"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Explain scan results" />
+                    android:text="@string/copilot_explain_scan_results" />
 
                 <com.google.android.material.chip.Chip
                     style="@style/Widget.MaterialComponents.Chip.Action"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="What's wrong with my car?" />
+                    android:text="@string/copilot_whats_wrong_with_my_car" />
 
                 <com.google.android.material.chip.Chip
                     style="@style/Widget.MaterialComponents.Chip.Action"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="How urgent is this?" />
+                    android:text="@string/copilot_how_urgent_is_this" />
 
                 <com.google.android.material.chip.Chip
                     style="@style/Widget.MaterialComponents.Chip.Action"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Repair recommendations" />
+                    android:text="@string/copilot_repair_recommendations" />
 
             </com.google.android.material.chip.ChipGroup>
 
@@ -133,7 +133,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="CoPilot is thinking..."
+                android:text="@string/copilot_is_thinking"
                 android:textColor="@color/text_secondary"
                 android:textSize="14sp"
                 android:layout_gravity="center_vertical"
@@ -165,7 +165,8 @@
                     app:fabSize="mini"
                     app:backgroundTint="@color/colorPrimary"
                     app:srcCompat="@android:drawable/ic_btn_speak_now"
-                    app:tint="@android:color/white" />
+                    app:tint="@android:color/white"
+                    android:contentDescription="@string/copilot_voice_input" />
 
                 <com.google.android.material.textfield.TextInputLayout
                     android:layout_width="0dp"
@@ -181,7 +182,7 @@
                         android:id="@+id/message_input"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:hint="Ask CoPilot anything..."
+                        android:hint="@string/copilot_ask_copilot_anything"
                         android:inputType="textCapSentences|textMultiLine"
                         android:maxLines="4"
                         android:textColor="@color/text_primary_dark"
@@ -198,7 +199,8 @@
                     app:fabSize="mini"
                     app:backgroundTint="@color/colorPrimary"
                     app:srcCompat="@android:drawable/ic_menu_send"
-                    app:tint="@android:color/white" />
+                    app:tint="@android:color/white"
+                    android:contentDescription="@string/copilot_send_message" />
 
             </LinearLayout>
 
@@ -232,7 +234,7 @@
                 android:id="@+id/loading_text"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Processing..."
+                android:text="@string/copilot_processing"
                 android:textColor="@android:color/white"
                 android:textSize="16sp"
                 android:layout_marginTop="@dimen/spacing_medium" />

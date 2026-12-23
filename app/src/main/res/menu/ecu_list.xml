@@ -4,31 +4,31 @@
 
     <item
         android:id="@+id/action_rescan_ecus"
-        android:title="Rescan ECUs"
+        android:title="@string/ecu_list_rescan_ecus"
         android:icon="@drawable/ic_refresh_24"
         app:showAsAction="never" />
 
     <item
         android:id="@+id/action_compare_scans"
-        android:title="Compare Scans"
+        android:title="@string/common_compare_scans"
         android:icon="@drawable/ic_compare_24"
         app:showAsAction="never" />
 
     <item
         android:id="@+id/action_export_csv"
-        android:title="Save Report"
+        android:title="@string/common_save_report"
         android:icon="@drawable/ic_file_upload_24"
         app:showAsAction="never" />
 
     <item
         android:id="@+id/action_import_csv"
-        android:title="Import Report"
+        android:title="@string/ecu_list_import_report"
         android:icon="@drawable/ic_file_download_24"
         app:showAsAction="never" />
 
     <item
         android:id="@+id/action_about"
-        android:title="Help"
+        android:title="@string/common_help"
         android:icon="@drawable/ic_info_24"
         app:showAsAction="never" />
 

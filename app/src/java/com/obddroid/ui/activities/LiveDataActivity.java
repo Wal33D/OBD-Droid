@@ -40,6 +40,7 @@ import com.obddroid.link.value.ValueStore;
 import com.obddroid.telemetry.GpsTelemetryManager;
 import com.obddroid.telemetry.SensorTelemetryManager;
 import com.obddroid.ui.adapters.ObdRecyclerAdapter;
+import com.obddroid.ui.adapters.RowUpdates;
 import com.obddroid.ui.model.ValueKeys;
 import com.obddroid.ui.components.VehicleInfoFooter;
 import com.obddroid.utils.ReportFileWriter;
@@ -47,6 +48,7 @@ import com.obddroid.utils.SnackbarHelper;
 import com.obddroid.utils.PermissionManager;
 import com.obddroid.utils.HelpDialogUtils;
 import com.obddroid.custompid.CustomPidIntegration;
+import com.obddroid.utils.SystemBarColors;
 
 import androidx.localbroadcastmanager.content.LocalBroadcastManager;
 import android.content.BroadcastReceiver;
@@ -133,7 +135,7 @@ public class LiveDataActivity extends AppCompatActivity {
         public void run() {
             if (recyclerAdapter != null && recyclerAdapter.getItemCount() > 0) {
                 // Just refresh the displayed values, don't rebuild the entire list
-                recyclerAdapter.notifyDataSetChanged();
+                RowUpdates.refreshed(recyclerAdapter);
             }
             updateHandler.postDelayed(this, UPDATE_INTERVAL);
         }
@@ -144,7 +146,7 @@ public class LiveDataActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_live_data);
 
-        getWindow().setNavigationBarColor(ContextCompat.getColor(this, R.color.background_secondary));
+        SystemBarColors.setNavigationBar(getWindow(), ContextCompat.getColor(this, R.color.background_secondary));
 
         if (getSupportActionBar() != null) {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
@@ -611,7 +613,7 @@ public class LiveDataActivity extends AppCompatActivity {
         dialog.setCancelable(true);
 
         TextView dialogTitle = dialog.findViewById(R.id.dialog_title);
-        if (dialogTitle != null) dialogTitle.setText("Save Live Data Report");
+        if (dialogTitle != null) dialogTitle.setText(R.string.live_data_save_live_data_report);
 
         View csvOption = dialog.findViewById(R.id.option_export_csv);
         if (csvOption != null) {

@@ -9,6 +9,7 @@ import com.obddroid.utils.VehicleData;
 import com.obddroid.utils.DebugLog;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Global Vehicle Manager - Single source of truth for connected vehicle information
@@ -153,7 +154,7 @@ public class VehicleManager {
             return;
         }
 
-        vin = vin.trim().toUpperCase();
+        vin = vin.trim().toUpperCase(Locale.ROOT);
         vinRetrievalAttempted = true;
         vinRetrievalFailed = false;
 
@@ -443,7 +444,7 @@ public class VehicleManager {
     public String getManufacturerInitial() {
         String manufacturer = getManufacturer();
         if (manufacturer != null && !manufacturer.isEmpty()) {
-            return manufacturer.substring(0, 1).toUpperCase();
+            return manufacturer.substring(0, 1).toUpperCase(Locale.ROOT);
         }
         return "?";
     }
@@ -466,7 +467,7 @@ public class VehicleManager {
             return;
         }
 
-        vin = vin.trim().toUpperCase();
+        vin = vin.trim().toUpperCase(Locale.ROOT);
 
         // Check if VIN actually changed
         if (vin.equals(currentVIN) && currentVehicleData != null) {
@@ -550,8 +551,8 @@ public class VehicleManager {
             vehicleType = "";
         }
 
-        bodyClass = bodyClass.toLowerCase();
-        vehicleType = vehicleType.toLowerCase();
+        bodyClass = bodyClass.toLowerCase(Locale.ROOT);
+        vehicleType = vehicleType.toLowerCase(Locale.ROOT);
 
         // Pickup Trucks - Largest tanks
         if (bodyClass.contains("pickup") || vehicleType.contains("truck")) {
@@ -676,7 +677,7 @@ public class VehicleManager {
             !vehicleData.electrificationLevel.isEmpty() &&
             !vehicleData.electrificationLevel.equalsIgnoreCase("Not Applicable")) {
 
-            String level = vehicleData.electrificationLevel.toLowerCase();
+            String level = vehicleData.electrificationLevel.toLowerCase(Locale.ROOT);
             if (level.contains("plug-in hybrid") || level.contains("phev")) {
                 adjusted -= 4.0f;
                 DebugLog.d(TAG, "Applied PHEV adjustment: -4.0 gal");
@@ -688,7 +689,7 @@ public class VehicleManager {
 
         // AWD/4WD adjustment (typically larger vehicles with bigger tanks)
         if (vehicleData.driveType != null && !vehicleData.driveType.isEmpty()) {
-            String driveType = vehicleData.driveType.toLowerCase();
+            String driveType = vehicleData.driveType.toLowerCase(Locale.ROOT);
             if (driveType.contains("4wd") || driveType.contains("awd") ||
                 driveType.contains("4-wheel") || driveType.contains("all-wheel")) {
                 adjusted += 1.0f;
@@ -706,7 +707,7 @@ public class VehicleManager {
         // Check model name for large SUV indicators
         String model = vehicleData.model;
         if (model != null) {
-            model = model.toLowerCase();
+            model = model.toLowerCase(Locale.ROOT);
             // Common large SUV names
             if (model.contains("expedition") || model.contains("suburban") ||
                 model.contains("tahoe") || model.contains("yukon") ||
@@ -751,7 +752,7 @@ public class VehicleManager {
             return false;
         }
 
-        make = make.toLowerCase();
+        make = make.toLowerCase(Locale.ROOT);
 
         return make.contains("mercedes") || make.contains("bmw") ||
                make.contains("audi") || make.contains("lexus") ||

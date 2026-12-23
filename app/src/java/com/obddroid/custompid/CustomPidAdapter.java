@@ -4,6 +4,8 @@ import com.obddroid.connection.ObdLink.CustomValue;
 import com.obddroid.link.value.ValueDefinition;
 import com.obddroid.link.value.ValueStore;
 
+import java.util.Locale;
+
 /**
  * Turns a CustomPid into a custom value for the value store: a {@link ValueDefinition} under
  * service 01 and a reserved PID (0xF100-0xF1FF, protocol-spec.md 6.4) plus the request the user
@@ -59,17 +61,17 @@ public class CustomPidAdapter {
 
         // Add manufacturer prefix if available
         if (pid.getVehicleMake() != null && !pid.getVehicleMake().isEmpty()) {
-            mnemonic.append(pid.getVehicleMake().toLowerCase().replaceAll("[^a-z0-9]", "_"));
+            mnemonic.append(pid.getVehicleMake().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "_"));
             mnemonic.append("_");
         }
 
         // Add sanitized name
-        String name = pid.getName().toLowerCase().replaceAll("[^a-z0-9]", "_");
+        String name = pid.getName().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "_");
         mnemonic.append(name);
 
         // Add PID hex for uniqueness
         mnemonic.append("_");
-        mnemonic.append(pid.getPidHex().toLowerCase());
+        mnemonic.append(pid.getPidHex().toLowerCase(Locale.ROOT));
 
         return mnemonic.toString();
     }
@@ -87,7 +89,7 @@ public class CustomPidAdapter {
             return 2;
         }
 
-        switch (units.toLowerCase()) {
+        switch (units.toLowerCase(Locale.ROOT)) {
             case "rpm":
             case "km/h":
             case "mph":

@@ -42,6 +42,7 @@ import com.obddroid.ui.adapters.DeviceAdapter;
 import com.obddroid.R;
 import com.obddroid.utils.PermissionManager;
 import com.obddroid.utils.SnackbarHelper;
+import com.obddroid.utils.SystemBarColors;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -105,9 +106,9 @@ public class BtDeviceListActivity extends AppCompatActivity
 		getWindow().getDecorView().setBackgroundColor(Color.WHITE);
 
 		// Set status bar color to match the header
-		getWindow().setStatusBarColor(Color.parseColor("#212121"));
+		SystemBarColors.setStatusBar(getWindow(), Color.parseColor("#212121"));
 		// Also set navigation bar to match if supported
-		getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
+		SystemBarColors.setNavigationBar(getWindow(), androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
 
 		// Set result CANCELED in case the user backs out
 		setResult(Activity.RESULT_CANCELED);

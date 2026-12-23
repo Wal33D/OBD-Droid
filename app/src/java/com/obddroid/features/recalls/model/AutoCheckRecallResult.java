@@ -4,6 +4,7 @@ import com.obddroid.features.vehiclehistory.model.AutoCheckReport;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Container for open recall data returned by the AutoCheck API.
@@ -103,7 +104,7 @@ public class AutoCheckRecallResult {
      * @return true if AutoCheck explicitly indicates there are no open recalls
      */
     public boolean isClear() {
-        return openRecallCount == 0 || statusText != null && statusText.toLowerCase().contains("no open");
+        return openRecallCount == 0 || statusText != null && statusText.toLowerCase(Locale.ROOT).contains("no open");
     }
 }
 

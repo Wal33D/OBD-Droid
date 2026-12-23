@@ -43,7 +43,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Compare ECU calibration IDs and CVNs between baseline and current scans to detect modifications or updates."
+                            android:text="@string/ecu_comparison_compare_ecu_calibration_ids_and"
                             android:textColor="@color/text_hint_dark"
                             android:textSize="@dimen/text_caption" />
 
@@ -104,7 +104,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Baseline:"
+                    android:text="@string/common_baseline"
                     android:textSize="8sp"
                     android:textColor="@color/text_secondary_dark"
                     android:textStyle="bold"
@@ -114,7 +114,7 @@
                     android:id="@+id/baseline_date"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Oct 18, 2025 17:30"
+                    android:text="@string/sample_scan_date"
                     android:textSize="8sp"
                     android:textColor="@color/text_primary_dark"/>
             </LinearLayout>
@@ -134,7 +134,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Current:"
+                    android:text="@string/common_current"
                     android:textSize="8sp"
                     android:textColor="@color/text_secondary_dark"
                     android:textStyle="bold"
@@ -144,7 +144,7 @@
                     android:id="@+id/current_date"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Live Data"
+                    android:text="@string/common_live_data"
                     android:textSize="8sp"
                     android:textColor="@color/text_primary_dark"/>
             </LinearLayout>
@@ -175,7 +175,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Changed"
+                    android:text="@string/common_changed"
                     android:textSize="9sp"
                     android:textColor="@color/text_tertiary_dark"
                     android:layout_marginEnd="6dp"/>
@@ -184,7 +184,7 @@
                     android:id="@+id/changed_count"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="0"
+                    android:text="@string/layout_zero"
                     android:textSize="14sp"
                     android:textStyle="bold"
                     android:textColor="@color/fault_warning"/>
@@ -205,7 +205,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Unchanged"
+                    android:text="@string/common_unchanged"
                     android:textSize="9sp"
                     android:textColor="@color/text_tertiary_dark"
                     android:layout_marginEnd="6dp"/>
@@ -214,7 +214,7 @@
                     android:id="@+id/unchanged_count"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="3"
+                    android:text="@string/sample_count"
                     android:textSize="14sp"
                     android:textStyle="bold"
                     android:textColor="@color/fault_success"/>

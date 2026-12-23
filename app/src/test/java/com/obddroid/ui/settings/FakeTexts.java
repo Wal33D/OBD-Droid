@@ -15,6 +15,11 @@ final class FakeTexts implements SettingsTexts {
     }
 
     @Override
+    public String plural(int resId, int count, Object... args) {
+        return text(resId, args);
+    }
+
+    @Override
     public String time(long epochMillis) {
         return "t" + epochMillis;
     }

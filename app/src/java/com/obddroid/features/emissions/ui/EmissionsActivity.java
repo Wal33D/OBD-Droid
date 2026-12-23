@@ -36,6 +36,7 @@ import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.decode.MonitorStatus;
 import com.obddroid.link.decode.VehicleInfo;
 import com.obddroid.utils.ReportFileWriter;
+import com.obddroid.utils.SystemBarColors;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -115,7 +116,7 @@ public class EmissionsActivity extends AppCompatActivity {
         setContentView(R.layout.activity_emissions);
 
         // Set navigation bar color to match footer
-        getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));  // #212121
+        SystemBarColors.setNavigationBar(getWindow(), androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));  // #212121
 
         // Setup action bar
         if (getSupportActionBar() != null) {
@@ -773,7 +774,7 @@ public class EmissionsActivity extends AppCompatActivity {
     private void updateTimestamp() {
         SimpleDateFormat sdf = new SimpleDateFormat("h:mm a", Locale.US);
         String currentTime = sdf.format(new Date());
-        lastUpdatedText.setText("Last updated: " + currentTime);
+        lastUpdatedText.setText(getString(R.string.emissions_last_updated_format, currentTime));
     }
 
     private void rebuildMonitorCards() {
@@ -850,7 +851,7 @@ public class EmissionsActivity extends AppCompatActivity {
         // Set status
         if (!monitor.isAvailable) {
             statusIndicator.setBackgroundColor(COLOR_UNKNOWN);
-            statusText.setText("Not Equipped");
+            statusText.setText(R.string.emissions_not_equipped);
             performanceText.setVisibility(View.GONE);
             performanceBar.setVisibility(View.GONE);
         } else if (!dataManager.hasIumpr()) {
@@ -860,27 +861,27 @@ public class EmissionsActivity extends AppCompatActivity {
             if (monitor.isReady) {
                 performanceText.setVisibility(View.GONE);
             } else {
-                performanceText.setText("Drive cycle needed");
+                performanceText.setText(R.string.emissions_drive_cycle_needed);
             }
             performanceBar.setVisibility(View.GONE);
         } else if (monitor.conditions == 0) {
             // Supported, but no in-use performance counts for this monitor
             statusIndicator.setBackgroundColor(COLOR_UNKNOWN);
-            statusText.setText("No Data");
-            performanceText.setText("Drive cycle needed");
+            statusText.setText(R.string.emissions_no_data);
+            performanceText.setText(R.string.emissions_drive_cycle_needed);
             performanceBar.setVisibility(View.GONE);
         } else if (monitor.isReady) {
             statusIndicator.setBackgroundColor(COLOR_READY);
 
             // Clean, simple status text
-            statusText.setText("✓ Ready");
+            statusText.setText(R.string.emissions_monitor_card_ready);
 
             // Build performance text with quality indicator on separate lines
             String iumprQuality = monitor.getIUMPRQuality();
             StringBuilder perfText = new StringBuilder();
 
             // Line 1: Percentage and ratio
-            perfText.append(String.format(
+            perfText.append(String.format(Locale.getDefault(),
                 "%s (%,d / %,d)",
                 monitor.getPercentageDisplay(),
                 monitor.completions,
@@ -907,15 +908,15 @@ public class EmissionsActivity extends AppCompatActivity {
             performanceBar.setBackgroundColor(COLOR_READY);
         } else {
             statusIndicator.setBackgroundColor(COLOR_NOT_READY);
-            statusText.setText("⚠ Not Ready");
+            statusText.setText(R.string.emissions_not_ready);
 
             if (monitor.completions == 0 && monitor.conditions > 0) {
-                performanceText.setText(String.format(
+                performanceText.setText(String.format(Locale.getDefault(),
                     "0%% • %,d conditions encountered, 0 completions",
                     monitor.conditions
                 ));
             } else {
-                performanceText.setText(String.format(
+                performanceText.setText(String.format(Locale.getDefault(),
                     "%s • %,d completions / %,d conditions (needs more driving)",
                     monitor.getPercentageDisplay(),
                     monitor.completions,

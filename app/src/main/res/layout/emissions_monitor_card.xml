@@ -40,7 +40,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Catalyst Efficiency"
+                    android:text="@string/sample_monitor_name"
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
                     android:textStyle="bold" />
@@ -49,7 +49,7 @@
                     android:id="@+id/monitor_status_text"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="✓ Ready"
+                    android:text="@string/emissions_monitor_card_ready"
                     android:textColor="#4CAF50"
                     android:textSize="14sp"
                     android:textStyle="bold" />
@@ -61,7 +61,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="72% • 19,479 completions / 26,896 conditions"
+                android:text="@string/sample_monitor_counts"
                 android:textColor="#B0B0B0"
                 android:textSize="12sp" />
 

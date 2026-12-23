@@ -1,5 +1,6 @@
 package com.obddroid.services;
 
+import android.Manifest;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -7,6 +8,7 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.net.Uri;
 import android.os.Build;
@@ -200,7 +202,8 @@ public class CsvLoggingService extends Service {
             Notification notification = createActiveNotification();
             // connectedDevice: logging streams from the OBD adapter (manifest foregroundServiceType).
             ServiceCompat.startForeground(this, NOTIFICATION_ID, notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                            ? ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE : 0);
             handler.postDelayed(automaticTimer, 1000);
         }
 
@@ -249,7 +252,7 @@ public class CsvLoggingService extends Service {
             writerToClose.quitSafely();
         }
 
-        stopForeground(true);
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
 
         if (outputFile != null && outputFile.exists()) {
             showFinishedNotification(outputFile, dueToInactivity);
@@ -373,8 +376,9 @@ public class CsvLoggingService extends Service {
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
 
-        String text = getString(
-            R.string.csv_logging_notification_text,
+        String text = getResources().getQuantityString(
+            R.plurals.csv_logging_notification_text,
+            CsvLoggingState.getDataPoints(),
             CsvLoggingState.getDataPoints(),
             CsvLoggingState.getDataRows()
         );
@@ -394,9 +398,19 @@ public class CsvLoggingService extends Service {
             .build();
     }
 
+    /** Without the notification permission (Android 13+) the system would drop it, so it is not sent. */
+    private void showNotification(Notification notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification);
+    }
+
     private void updateActiveNotificationLocked() {
         Notification notification = createActiveNotification();
-        NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification);
+        showNotification(notification);
     }
 
     private void showFinishedNotification(File file, boolean dueToInactivity) {
@@ -443,7 +457,7 @@ public class CsvLoggingService extends Service {
             )
             .build();
 
-        NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification);
+        showNotification(notification);
     }
 
     private void sendStatusBroadcast(int status, @Nullable String fileName) {

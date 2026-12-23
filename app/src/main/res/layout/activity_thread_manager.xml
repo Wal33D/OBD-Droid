@@ -43,7 +43,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="CoPilot Conversations"
+                    android:text="@string/thread_manager_copilot_conversations"
                     android:textSize="18sp"
                     android:textStyle="bold"
                     android:textColor="@color/text_primary" />
@@ -53,7 +53,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="0 conversations"
+                    android:text="@string/thread_manager_0_conversations"
                     android:textSize="14sp"
                     android:textColor="@color/text_secondary" />
 
@@ -61,7 +61,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="Conversations are stored securely and synced with OpenAI. Delete them at any time."
+                    android:text="@string/thread_manager_conversations_are_stored"
                     android:textSize="12sp"
                     android:textColor="@color/text_secondary" />
             </LinearLayout>
@@ -91,7 +91,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="No conversations yet"
+                android:text="@string/thread_manager_no_conversations_yet"
                 android:textSize="18sp"
                 android:textStyle="bold"
                 android:textColor="@color/text_secondary" />
@@ -100,7 +100,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="Start chatting with CoPilot to create your first conversation"
+                android:text="@string/thread_manager_start_chatting_with_copilot_to"
                 android:textSize="14sp"
                 android:textColor="@color/text_secondary"
                 android:gravity="center" />
@@ -115,7 +115,7 @@
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|end"
         android:layout_margin="16dp"
-        android:text="Delete All Data"
+        android:text="@string/thread_manager_delete_all_data"
         android:textColor="@android:color/white"
         app:icon="@android:drawable/ic_menu_delete"
         app:iconTint="@android:color/white"

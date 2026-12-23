@@ -63,6 +63,11 @@ public class AppSettingsFragment extends PreferenceFragmentCompat implements Pre
             }
 
             @Override
+            public String plural(int resId, int count, Object... args) {
+                return app.getResources().getQuantityString(resId, count, args);
+            }
+
+            @Override
             public String time(long epochMillis) {
                 return DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(epochMillis));
             }

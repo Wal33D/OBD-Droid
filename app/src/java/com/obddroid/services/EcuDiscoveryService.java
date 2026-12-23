@@ -7,6 +7,7 @@ import com.obddroid.connection.LinkService;
 import com.obddroid.connection.ObdLink;
 import com.obddroid.link.ObdResult;
 import com.obddroid.link.decode.VehicleInfo;
+import com.obddroid.utils.Futures;
 
 import java.util.HashMap;
 import java.util.List;
@@ -73,7 +74,7 @@ public class EcuDiscoveryService {
         LinkService links = LinkService.get();
         if (!links.isVehicleReachable()) {
             Log.e(TAG, "No vehicle connection - cannot discover ECUs");
-            return CompletableFuture.failedFuture(new IllegalStateException("No vehicle connection"));
+            return Futures.failed(new IllegalStateException("No vehicle connection"));
         }
         ObdLink link = links.link();
 

@@ -25,8 +25,14 @@
     <string name="appset_number_rejected">Enter a whole number from %1$d to %2$d.</string>
     <string name="appset_described_value">%1$s\n%2$s</string>
     <string name="appset_values_all">All values</string>
-    <string name="appset_values_some">%1$d of %2$d values</string>
-    <string name="appset_lines">%1$d commands: %2$s</string>
+    <plurals name="appset_values_some">
+        <item quantity="one">%1$d of %2$d values</item>
+        <item quantity="other">%1$d of %2$d values</item>
+    </plurals>
+    <plurals name="appset_lines">
+        <item quantity="one">%1$d commands: %2$s</item>
+        <item quantity="other">%1$d commands: %2$s</item>
+    </plurals>
 
     <!-- General -->
     <string name="appset_measure_system">Units</string>

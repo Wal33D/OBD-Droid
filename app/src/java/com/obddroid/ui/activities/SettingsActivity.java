@@ -44,6 +44,7 @@ import com.obddroid.features.copilot.CoPilotFeature;
 import com.obddroid.R;
 import com.obddroid.utils.SecurePreferences;
 import com.obddroid.utils.SnackbarHelper;
+import com.obddroid.utils.SystemBarColors;
 
 import java.text.DateFormat;
 import java.util.Date;
@@ -124,7 +125,7 @@ public class SettingsActivity
 				windowInsetsController.hide(WindowInsetsCompat.Type.systemBars());
 				windowInsetsController.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
 			}
-			getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
+			SystemBarColors.setNavigationBar(getWindow(), androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
 			// Make the toolbar black
 			if (toolbar != null) {
 				toolbar.setBackgroundColor(Color.BLACK);
@@ -133,8 +134,8 @@ public class SettingsActivity
 		else
 		{
 			// Set status bar and navigation bar colors to match the toolbar
-			getWindow().setStatusBarColor(Color.parseColor("#212121"));
-			getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
+			SystemBarColors.setStatusBar(getWindow(), Color.parseColor("#212121"));
+			SystemBarColors.setNavigationBar(getWindow(), androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));
 			// Ensure toolbar is dark grey
 			if (toolbar != null) {
 				toolbar.setBackgroundColor(Color.parseColor("#212121"));
@@ -751,7 +752,7 @@ public class SettingsActivity
 						windowInsetsController.hide(WindowInsetsCompat.Type.systemBars());
 						windowInsetsController.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
 					}
-					getActivity().getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(requireContext(), R.color.background_secondary));
+					SystemBarColors.setNavigationBar(getActivity().getWindow(), androidx.core.content.ContextCompat.getColor(requireContext(), R.color.background_secondary));
 					// Make the toolbar black
 					if (toolbar != null) {
 						toolbar.setBackgroundColor(Color.BLACK);
@@ -764,7 +765,7 @@ public class SettingsActivity
 					if (windowInsetsController != null) {
 						windowInsetsController.show(WindowInsetsCompat.Type.systemBars());
 					}
-					getActivity().getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(requireContext(), R.color.background_secondary));
+					SystemBarColors.setNavigationBar(getActivity().getWindow(), androidx.core.content.ContextCompat.getColor(requireContext(), R.color.background_secondary));
 					// Restore toolbar color
 					if (toolbar != null) {
 						toolbar.setBackgroundColor(Color.parseColor("#212121"));

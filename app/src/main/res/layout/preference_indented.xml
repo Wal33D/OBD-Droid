@@ -4,11 +4,10 @@
     android:layout_height="wrap_content"
     android:minHeight="48dp"
     android:gravity="center_vertical"
-    android:paddingLeft="24dp"
     android:paddingStart="24dp"
     android:paddingEnd="16dp"
-    android:paddingRight="16dp"
-    android:background="?android:attr/selectableItemBackground">
+    android:background="?android:attr/selectableItemBackground"
+    android:baselineAligned="false">
 
     <RelativeLayout
         android:layout_width="0dp"

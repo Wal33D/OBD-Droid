@@ -18,6 +18,7 @@ import com.obddroid.R;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Unified adapter for both Bluetooth and USB device lists
@@ -153,7 +154,12 @@ public class DeviceAdapter extends BaseAdapter {
 
     private void setupBluetoothView(ViewHolder holder, BluetoothDevice device, int position) {
         // Get device name and nickname
-        String deviceName = device.getName();
+        String deviceName = null;
+        try {
+            deviceName = device.getName();
+        } catch (SecurityException e) {
+            // Android 12+: the Bluetooth permission was taken back while the list was open
+        }
         if (deviceName == null || deviceName.isEmpty()) {
             deviceName = "Unknown Device";
         }
@@ -169,7 +175,7 @@ public class DeviceAdapter extends BaseAdapter {
 
         // Add indicator for last used device
         if (isLastUsed && position == 0) {
-            holder.deviceName.setText(displayName + " ★");
+            holder.deviceName.setText(holder.deviceName.getContext().getString(R.string.device_last_used_format, displayName));
         } else {
             holder.deviceName.setText(displayName);
         }
@@ -177,12 +183,12 @@ public class DeviceAdapter extends BaseAdapter {
         // Set status text
         if (isLastUsed && position == 0) {
             // Recently used device - always show this first
-            holder.deviceStatus.setText("Recently used • Tap to reconnect");
+            holder.deviceStatus.setText(R.string.device_recently_used_tap_to_reconnect);
         } else if (!nickname.isEmpty()) {
             // Show original name when nickname is set
-            holder.deviceStatus.setText(deviceName + " • Tap to connect");
+            holder.deviceStatus.setText(holder.deviceStatus.getContext().getString(R.string.device_tap_to_connect_format, deviceName));
         } else {
-            holder.deviceStatus.setText("Tap to connect");
+            holder.deviceStatus.setText(R.string.device_tap_to_connect);
         }
 
         // Set icon based on device type
@@ -211,10 +217,10 @@ public class DeviceAdapter extends BaseAdapter {
 
         if (info.isUsbCompatible && info.usbPort != null) {
             String driverName = info.usbPort.getDriver().getClass().getSimpleName().replace("SerialDriver", "");
-            holder.deviceStatus.setText("Compatible OBD adapter • " + driverName);
+            holder.deviceStatus.setText(holder.deviceStatus.getContext().getString(R.string.device_compatible_obd_adapter_format, driverName));
             holder.deviceIcon.setImageResource(android.R.drawable.ic_menu_directions);
         } else {
-            holder.deviceStatus.setText("Not a compatible serial adapter");
+            holder.deviceStatus.setText(R.string.device_not_a_compatible_serial_adapter);
             holder.deviceIcon.setImageResource(android.R.drawable.ic_menu_manage);
         }
     }
@@ -235,7 +241,7 @@ public class DeviceAdapter extends BaseAdapter {
             return false;
         }
 
-        String nameLower = deviceName.toLowerCase();
+        String nameLower = deviceName.toLowerCase(Locale.ROOT);
 
         // Check for common OBD adapter name patterns
         return nameLower.contains("obd") ||

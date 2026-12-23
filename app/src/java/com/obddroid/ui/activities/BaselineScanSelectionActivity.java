@@ -13,6 +13,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.content.res.AppCompatResources;
 import androidx.cardview.widget.CardView;
 
 import com.obddroid.R;
@@ -20,6 +21,7 @@ import com.obddroid.ui.components.VehicleInfoFooter;
 import com.obddroid.ecu.EcuScan;
 import com.obddroid.ecu.EcuScanHistoryManager;
 import com.obddroid.services.VehicleManager;
+import com.obddroid.utils.SystemBarColors;
 
 import java.text.SimpleDateFormat;
 import java.util.List;
@@ -47,7 +49,7 @@ public class BaselineScanSelectionActivity extends AppCompatActivity {
         setContentView(R.layout.activity_baseline_scan_selection);
 
         // Set navigation bar color to match footer
-        getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));  // #212121
+        SystemBarColors.setNavigationBar(getWindow(), androidx.core.content.ContextCompat.getColor(this, R.color.background_secondary));  // #212121
 
         // Set up action bar
         if (getSupportActionBar() != null) {
@@ -168,7 +170,7 @@ public class BaselineScanSelectionActivity extends AppCompatActivity {
 
         if (scans == null || scans.isEmpty()) {
             TextView emptyText = new TextView(this);
-            emptyText.setText("No saved scans available");
+            emptyText.setText(R.string.baseline_scan_no_saved_scans_available);
             emptyText.setTextSize(16);
             emptyText.setPadding(32, 32, 32, 32);
             emptyText.setGravity(android.view.Gravity.CENTER);
@@ -200,11 +202,11 @@ public class BaselineScanSelectionActivity extends AppCompatActivity {
             // Get the ripple effect from theme
             android.util.TypedValue outValue = new android.util.TypedValue();
             getTheme().resolveAttribute(android.R.attr.selectableItemBackground, outValue, true);
-            card.setForeground(getDrawable(outValue.resourceId));
+            card.setForeground(AppCompatResources.getDrawable(this, outValue.resourceId));
 
             // Create text view inside card
             TextView scanItem = new TextView(this);
-            scanItem.setText(sdf.format(scan.getDate()) + " (" + scan.getEcus().size() + " ECUs)");
+            scanItem.setText(getString(R.string.baseline_scan_ecus_format, sdf.format(scan.getDate()), scan.getEcus().size()));
             scanItem.setTextSize(15);
             scanItem.setTextColor(Color.parseColor("#FFFFFF"));
             scanItem.setPadding(dpToPx(16), dpToPx(16), dpToPx(16), dpToPx(16));

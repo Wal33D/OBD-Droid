@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="horizontal"
@@ -14,9 +15,10 @@
         android:layout_width="40dp"
         android:layout_height="40dp"
         android:src="@android:drawable/stat_sys_data_bluetooth"
-        android:tint="#2196F3"
+        app:tint="#2196F3"
         android:layout_marginEnd="16dp"
-        android:layout_gravity="center_vertical"/>
+        android:layout_gravity="center_vertical"
+        android:importantForAccessibility="no"/>
 
     <!-- Device Info -->
     <LinearLayout
@@ -33,7 +35,7 @@
             android:textSize="16sp"
             android:textColor="?android:attr/textColorPrimary"
             android:textStyle="bold"
-            android:text="Device Name"
+            android:text="@string/common_device_name"
             android:maxLines="1"
             android:ellipsize="end"/>
 
@@ -43,7 +45,7 @@
             android:layout_height="wrap_content"
             android:textSize="14sp"
             android:textColor="?android:attr/textColorSecondary"
-            android:text="Tap to connect • Hold for details"
+            android:text="@string/device_item_modern_tap_to_connect_hold_for_details"
             android:layout_marginTop="2dp"/>
 
     </LinearLayout>

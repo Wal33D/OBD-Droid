@@ -92,7 +92,8 @@ public class ScanOrchestrator extends Service {
         // Start foreground to prevent being killed during scan
         // connectedDevice: the scan talks to the OBD adapter (manifest foregroundServiceType).
         ServiceCompat.startForeground(this, NOTIFICATION_ID, createNotification("Scan in progress..."),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                        ? ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE : 0);
         return START_NOT_STICKY;
     }
 

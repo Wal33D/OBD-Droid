@@ -6,9 +6,7 @@ import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.location.Location;
-import android.location.LocationListener;
 import android.location.LocationManager;
-import android.os.Bundle;
 import android.util.Log;
 import com.obddroid.connection.LinkService;
 import com.obddroid.connection.LiveValues;
@@ -20,11 +18,13 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
+import androidx.core.location.LocationListenerCompat;
+
 /**
  * Records telemetry data from GPS, sensors, and OBD for track sessions
  * Integrates with the app's existing live data system
  */
-public class TelemetryRecorder implements LocationListener, SensorEventListener {
+public class TelemetryRecorder implements LocationListenerCompat, SensorEventListener {
 
     private static final String TAG = "TelemetryRecorder";
     private static final int RECORDING_RATE_HZ = 10; // 10 Hz recording rate
@@ -300,11 +300,6 @@ public class TelemetryRecorder implements LocationListener, SensorEventListener 
 
         // Update lap timing manager
         lapTimingManager.onLocationUpdate(location);
-    }
-
-    @Override
-    public void onStatusChanged(String provider, int status, Bundle extras) {
-        // Not used
     }
 
     @Override

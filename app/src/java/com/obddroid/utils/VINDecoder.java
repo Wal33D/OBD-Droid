@@ -5,6 +5,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 
+import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -90,7 +91,7 @@ public class VINDecoder {
                 VehicleData vehicleData = decodeParallel(vin);
 
                 long elapsed = System.currentTimeMillis() - startTime;
-                DebugLog.d(TAG, String.format("✓ Decode completed in %dms", elapsed));
+                DebugLog.d(TAG, String.format(Locale.ROOT, "✓ Decode completed in %dms", elapsed));
 
                 if (vehicleData.isValid()) {
                     DebugLog.d(TAG, String.format("✓ Decoded (%s): %s %s %s",

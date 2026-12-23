@@ -2,12 +2,15 @@ package com.obddroid.services;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import com.obddroid.connection.VehicleStatus;
 import com.obddroid.link.decode.VehicleInfo;
 import com.obddroid.link.decode.VehicleInfoDecoder;
 import com.obddroid.link.elm.EcuMessage;
+import com.obddroid.utils.VehicleData;
 
 import org.junit.After;
 import org.junit.Before;
@@ -74,6 +77,29 @@ public class VehicleManagerTest {
 
         assertEquals(Collections.singletonList(VehicleStatus.CONNECTED), notified);
         assertEquals(VehicleStatus.CONNECTED, vm.getECUConnectionState());
+    }
+
+    @Test
+    public void aLateDecodeOfThePreviousCarIsIgnored() {
+        String carA = "TESTTESTTESTTESTA"; // made up, not real vehicles
+        String carB = "TESTTESTTESTTESTB";
+        try {
+            vm.setVIN(carA);
+            vm.clearVehicle();
+            vm.handleDecodedVehicle(carA, new VehicleData());
+            assertNull(vm.getCurrentVehicleData());
+
+            vm.setVIN(carB);
+            vm.handleDecodedVehicle(carA, new VehicleData());
+            assertNull(vm.getCurrentVehicleData());
+
+            VehicleData decodedB = new VehicleData();
+            vm.handleDecodedVehicle(carB, decodedB);
+            vm.handleDecodingError(carA, "late");
+            assertSame(decodedB, vm.getCurrentVehicleData());
+        } finally {
+            vm.clearVehicle();
+        }
     }
 
     @Test

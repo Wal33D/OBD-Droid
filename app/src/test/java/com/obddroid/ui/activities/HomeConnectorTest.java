@@ -8,6 +8,10 @@ import static org.junit.Assert.assertTrue;
 import com.obddroid.connection.ConnectionMedium;
 import com.obddroid.connection.ConnectionState;
 import com.obddroid.connection.VehicleStatus;
+import com.obddroid.link.decode.VehicleInfo;
+import com.obddroid.link.decode.VehicleInfoDecoder;
+import com.obddroid.link.elm.EcuMessage;
+import com.obddroid.services.VehicleManager;
 import com.obddroid.ui.model.OperatingMode;
 
 import org.junit.Before;
@@ -25,6 +29,9 @@ import java.util.Map;
  * cooldown, and intents that must not touch the connection. A fake LinkService records calls.
  */
 public class HomeConnectorTest {
+
+    /** Not a real vehicle. */
+    private static final String MADE_UP_VIN = "TESTTESTTESTTEST1";
 
     /** Records the link calls, one line each, and plays the adapter state. */
     static final class FakeLink implements HomeConnector.Link {
@@ -73,13 +80,14 @@ public class HomeConnectorTest {
     }
 
     private HomeSession session;
+    private int vehiclesForgotten;
     private FakeLink link;
     private FakeSettings settings;
     private HomeConnector connector;
 
     @Before
     public void setUp() {
-        session = new HomeSession();
+        session = new HomeSession(() -> vehiclesForgotten++);
         link = new FakeLink();
         settings = new FakeSettings();
         connector = new HomeConnector(session, link, settings);
@@ -155,6 +163,57 @@ public class HomeConnectorTest {
         assertFalse(session.connection.isEcuUserSelected());
     }
 
+    @Test
+    public void afterALostLinkTheNextConnectionForgetsTheVehicleAndAsksAgain() {
+        connector.onPickerResult("BLUETOOTH", "00:11:22:33:44:55", null, 0);
+        assertTrue(session.claimVehicleInfoRequest());
+        vehiclesForgotten = 0;
+
+        assertTrue(connector.onConnectionState(ConnectionState.OFFLINE));
+        assertEquals("a drop alone keeps the display", 0, vehiclesForgotten);
+
+        connector.reconnect(false, 0);
+        assertEquals(1, vehiclesForgotten);
+        assertTrue(session.claimVehicleInfoRequest());
+    }
+
+    @Test
+    public void everyKindOfConnectionForgetsThePreviousVehicle() {
+        connector.onPickerResult("BLUETOOTH", "00:11:22:33:44:55", null, 0);
+        assertEquals(1, vehiclesForgotten);
+        connector.onPickerResult("NETWORK", null, "192.168.0.10", 35000);
+        assertEquals(2, vehiclesForgotten);
+        connector.onPickerResult("USB", null, null, 0);
+        assertEquals(3, vehiclesForgotten);
+        connector.onPickerResult("DEMO", null, null, 0);
+        assertEquals(4, vehiclesForgotten);
+    }
+
+    /** The process session with the real VehicleManager: car A is gone when car B connects. */
+    @Test
+    public void theProcessSessionClearsTheVehicleManager() {
+        VehicleManager vm = VehicleManager.getInstance();
+        HomeSession process = HomeSession.get();
+        try {
+            process.startConnection(OperatingMode.ONLINE);
+            vm.setVIN(MADE_UP_VIN);
+            vm.addVehicleInfo(VehicleInfoDecoder.decode(VehicleInfo.IPT_SPARK, Collections.singletonList(
+                    EcuMessage.of(0x7E8, new int[] {0x49, 0x08, 0x02, 0x00, 0x01, 0x00, 0x02})), true));
+
+            process.endConnection(true);
+            assertEquals(MADE_UP_VIN, vm.getCurrentVIN());
+            assertTrue(vm.hasVehicleInfo());
+
+            process.startConnection(OperatingMode.ONLINE);
+            assertNull(vm.getCurrentVIN());
+            assertNull(vm.getCurrentVehicleData());
+            assertFalse(vm.hasVehicleInfo());
+        } finally {
+            process.endConnection(false);
+            vm.clearVehicle();
+        }
+    }
+
     // ---- UI-MAIN-04: disconnect ---------------------------------------------------------------
 
     @Test
@@ -226,17 +285,17 @@ public class HomeConnectorTest {
     @Test
     public void autoReconnectOutcomes() {
         assertEquals(MainConnectionState.AutoReconnect.DISABLED,
-                new HomeConnector(new HomeSession(), link, settings).checkAutoReconnect(false));
+                new HomeConnector(new HomeSession(() -> { }), link, settings).checkAutoReconnect(false));
         assertEquals(MainConnectionState.AutoReconnect.NO_ADAPTER,
-                new HomeConnector(new HomeSession(), link, settings).checkAutoReconnect(true));
+                new HomeConnector(new HomeSession(() -> { }), link, settings).checkAutoReconnect(true));
 
         settings.putString(HomeConnector.KEY_LAST_ADAPTER_TYPE, "NETWORK");
         link.state = ConnectionState.CONNECTED;
         assertEquals(MainConnectionState.AutoReconnect.ALREADY_CONNECTED,
-                new HomeConnector(new HomeSession(), link, settings).checkAutoReconnect(true));
+                new HomeConnector(new HomeSession(() -> { }), link, settings).checkAutoReconnect(true));
 
         link.state = ConnectionState.OFFLINE;
-        HomeSession file = new HomeSession();
+        HomeSession file = new HomeSession(() -> { });
         file.setMode(OperatingMode.FILE);
         assertEquals(MainConnectionState.AutoReconnect.NOT_OFFLINE,
                 new HomeConnector(file, link, settings).checkAutoReconnect(true));

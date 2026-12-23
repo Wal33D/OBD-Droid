@@ -181,19 +181,33 @@ public class VehicleManager {
                 @Override
                 public void onSuccess(VehicleData vehicleData) {
                     DebugLog.d(TAG, "VIN decode successful: " + vehicleData.getDisplayName());
-                    handleDecodedVehicle(vehicleData);
+                    handleDecodedVehicle(vinToDecode, vehicleData);
                 }
 
                 @Override
                 public void onError(String error) {
                     Log.e(TAG, "VIN decode failed: " + error);
-                    handleDecodingError(error);
+                    handleDecodingError(vinToDecode, error);
                 }
             });
         } else {
             // Fallback if decoder not initialized
             Log.e(TAG, "VIN Decoder not initialized - call getInstance(context) first");
             handleDecodingError("VIN Decoder not initialized");
+        }
+    }
+
+    /** A finished decode of {@code vin}; ignored when that car is no longer the current one. */
+    void handleDecodedVehicle(String vin, VehicleData vehicleData) {
+        if (vin.equals(currentVIN)) {
+            handleDecodedVehicle(vehicleData);
+        }
+    }
+
+    /** A failed decode of {@code vin}; ignored when that car is no longer the current one. */
+    void handleDecodingError(String vin, String error) {
+        if (vin.equals(currentVIN)) {
+            handleDecodingError(error);
         }
     }
 

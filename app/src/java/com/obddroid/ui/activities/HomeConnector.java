@@ -35,7 +35,13 @@ final class HomeConnector {
     interface Link {
         void setMedium(ConnectionMedium medium);
 
-        void connectBluetooth(String address, boolean secure);
+        /**
+         * Connects to the Bluetooth adapter at this address.
+         *
+         * @return false when nothing was started: the phone has no Bluetooth, or the address is
+         *         not one
+         */
+        boolean connectBluetooth(String address, boolean secure);
 
         /**
          * Connects to the USB port the picker chose.
@@ -77,7 +83,7 @@ final class HomeConnector {
         CONNECTING,
         /** The demo source was started. */
         DEMO,
-        /** The result named nothing usable; nothing was started. */
+        /** The result named nothing usable, or the link refused it; nothing was started. */
         INVALID
     }
 
@@ -90,6 +96,11 @@ final class HomeConnector {
             OPEN_PICKER,
             /** The saved address is missing: say so, then open the picker. */
             MISSING_ADDRESS,
+            /**
+             * The link could not start a connection to the saved adapter: say so, then open the
+             * picker.
+             */
+            NOT_STARTED,
             /** A manual reconnect came too soon; {@link #secondsLeft} says how long to wait. */
             COOLDOWN
         }
@@ -160,9 +171,12 @@ final class HomeConnector {
         boolean viaBluetooth = MainConnectionState.ADAPTER_BLUETOOTH.equals(adapterType);
         boolean viaNetwork = MainConnectionState.ADAPTER_NETWORK.equals(adapterType);
         if (viaBluetooth && !isBlank(btAddress)) {
+            if (!connectBluetooth(btAddress)) {
+                // Nothing was started, so the last adapter stays what it was.
+                return Picked.INVALID;
+            }
             settings.putString(KEY_LAST_ADAPTER_TYPE, adapterType);
             settings.putString(KEY_LAST_BT_ADDRESS, btAddress);
-            connectBluetooth(btAddress);
             return Picked.CONNECTING;
         }
         if (viaNetwork && !isBlank(networkIp)) {
@@ -350,8 +364,11 @@ final class HomeConnector {
         MainConnectionState.ReconnectPlan plan = MainConnectionState.planReconnect(
                 settings.getString(KEY_LAST_ADAPTER_TYPE), btAddress, networkIp);
         if (plan == MainConnectionState.ReconnectPlan.BLUETOOTH) {
+            if (!connectBluetooth(btAddress)) {
+                // No attempt was made, so there is nothing for the cooldown to wait out.
+                return Reconnect.of(Reconnect.Kind.NOT_STARTED);
+            }
             guard.markReconnectAttempt(now);
-            connectBluetooth(btAddress);
             return Reconnect.of(Reconnect.Kind.CONNECTING);
         }
         if (plan == MainConnectionState.ReconnectPlan.NETWORK) {
@@ -365,10 +382,15 @@ final class HomeConnector {
         return Reconnect.of(addressMissing ? Reconnect.Kind.MISSING_ADDRESS : Reconnect.Kind.OPEN_PICKER);
     }
 
-    private void connectBluetooth(String address) {
+    private boolean connectBluetooth(String address) {
         session.startConnection(OperatingMode.ONLINE);
         link.setMedium(ConnectionMedium.BLUETOOTH);
-        link.connectBluetooth(address, settings.getBoolean(KEY_BT_SECURE, false));
+        if (!link.connectBluetooth(address, settings.getBoolean(KEY_BT_SECURE, false))) {
+            // No link was opened and no event will follow: the session must not stay ONLINE.
+            session.endConnection(false);
+            return false;
+        }
+        return true;
     }
 
     private boolean connectUsb() {

@@ -480,6 +480,8 @@ public class HomeActivity extends AppCompatActivity {
         } else {
             if (kind == HomeConnector.Reconnect.Kind.MISSING_ADDRESS) {
                 SnackbarHelper.showWarning(this, getString(R.string.home_reconnect_no_address));
+            } else if (kind == HomeConnector.Reconnect.Kind.NOT_STARTED) {
+                SnackbarHelper.showWarning(this, getString(R.string.home_reconnect_not_started));
             }
             openPicker();
         }
@@ -705,18 +707,20 @@ public class HomeActivity extends AppCompatActivity {
         }
 
         @Override
-        public void connectBluetooth(String address, boolean secure) {
+        public boolean connectBluetooth(String address, boolean secure) {
             BluetoothManager manager = (BluetoothManager) context.getSystemService(Context.BLUETOOTH_SERVICE);
             BluetoothAdapter adapter = manager != null ? manager.getAdapter() : null;
             if (adapter == null) {
                 log.warning("no Bluetooth adapter on this phone");
-                return;
+                return false;
             }
             try {
                 BluetoothDevice device = adapter.getRemoteDevice(address);
                 LinkService.get().link().connectBluetooth(device, secure);
+                return true;
             } catch (IllegalArgumentException e) {
                 log.warning("not a Bluetooth address: " + address);
+                return false;
             }
         }
 

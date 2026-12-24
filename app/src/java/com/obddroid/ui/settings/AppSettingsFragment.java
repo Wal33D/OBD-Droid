@@ -259,9 +259,11 @@ public class AppSettingsFragment extends PreferenceFragmentCompat implements Pre
         values.setOnPreferenceChangeListener((pref, chosen) -> {
             @SuppressWarnings("unchecked")
             Set<String> set = (Set<String>) chosen;
-            controller.saveSelectedValues(d.key(), set);
+            boolean savedAsTicked = controller.saveSelectedValues(d.key(), set);
+            // Sets the list and its summary from what was saved. Returning true would put the
+            // user's ticks over that, and no tick is saved as every value.
             refresh(d);
-            return true;
+            return savedAsTicked;
         });
         return values;
     }

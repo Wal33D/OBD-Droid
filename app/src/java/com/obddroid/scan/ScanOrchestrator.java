@@ -263,8 +263,18 @@ public class ScanOrchestrator extends Service {
         }
     }
 
+    /**
+     * The notification's content intent (ui-spec 3.1): SINGLE_TOP | CLEAR_TOP brings back the
+     * main screen that is already in the task. Without the flags a tap put a second main screen
+     * on top of the open one (obd-85l).
+     */
+    static Intent forExistingMainScreen(Intent intent) {
+        intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        return intent;
+    }
+
     private Notification createNotification(String content) {
-        Intent intent = new Intent(this, MainActivity.class);
+        Intent intent = forExistingMainScreen(new Intent(this, MainActivity.class));
         PendingIntent pendingIntent = PendingIntent.getActivity(
             this, 0, intent,
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT

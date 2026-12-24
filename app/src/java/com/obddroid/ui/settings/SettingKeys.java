@@ -1,5 +1,6 @@
 package com.obddroid.ui.settings;
 
+import com.obddroid.connection.LiveSelection;
 import com.obddroid.connection.LiveValues;
 import com.obddroid.recording.CsvFormat;
 import com.obddroid.services.telemetry.RemoteTelemetryManager;
@@ -61,7 +62,7 @@ public final class SettingKeys {
     public static final String COPILOT_TTS_AUTO_PLAY = "copilot_tts_auto_play";
 
     // Adapter (protocol-spec section 11)
-    public static final String DATA_ITEMS = "data_items";
+    public static final String DATA_ITEMS = LiveSelection.PREF_KEY;
     public static final String ELM_CUSTOM_INIT_CMDS = "elm_custom_init_cmds";
     public static final String ADAPTIVE_TIMING_MODE = "adaptive_timing_mode";
     public static final String ELM_RESET_ON_NRC = "elm_reset_on_nrc";

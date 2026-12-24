@@ -11,6 +11,7 @@ import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.decode.Dtc;
 import com.obddroid.link.decode.PidTable;
 import com.obddroid.link.elm.ElmProtocol;
+import com.obddroid.link.poll.PollPlan;
 
 import org.junit.After;
 import org.junit.Before;
@@ -29,8 +30,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -284,6 +287,71 @@ public class NewEngineLinkTest {
             }
             link.disconnect();
         }
+    }
+
+    /** obd-9af: "Values to read" decides which supported PIDs are polled; no saved choice means all. */
+    @Test
+    public void onlyTheValuesTheUserChoseToReadArePolled() throws Exception {
+        List<String> received = new CopyOnWriteArrayList<>();
+        AtomicReference<Set<String>> saved = new AtomicReference<>(Collections.singleton("01/0C/value"));
+        link.setLiveSelection(() -> LiveSelection.of(saved.get(), link.values()));
+        try (ServerSocket server = new ServerSocket(0)) {
+            startVehicleWithSpeed(server, received);
+            link.connectNetwork("127.0.0.1", server.getLocalPort());
+            awaitStatus("VEHICLE_CONNECTED");
+
+            link.startLiveData();
+            await("engine speed, several times", received, () -> Collections.frequency(received, "010C") >= 2);
+            assertEquals(Collections.singleton(0x0C), link.vehicleLink().pollPlan().periods().keySet());
+            assertNull("a value that was not chosen was read", link.values().latest(0x01, 0x0D, "value"));
+            for (String command : received) {
+                assertFalse("the vehicle was asked for a PID that was not chosen: " + received,
+                        command.startsWith("01") && !command.startsWith("0100") && command.contains("0D"));
+            }
+
+            // The setting is read at each start: the live data screen starts again when it comes back
+            saved.set(null);
+            link.startLiveData();
+            await("vehicle speed once every value is chosen", received,
+                    () -> link.values().latest(0x01, 0x0D, "value") != null);
+            assertEquals(new HashSet<>(Arrays.asList(0x0C, 0x0D)),
+                    link.vehicleLink().pollPlan().periods().keySet());
+
+            saved.set(Collections.singleton("01/0D/value"));
+            link.startLiveData();
+            await("the plan for vehicle speed alone", received,
+                    () -> Collections.singleton(0x0D).equals(plannedPids()));
+            link.disconnect();
+        }
+    }
+
+    /** obd-9af: the next vehicle is polled for the chosen values too, not for all it supports. */
+    @Test
+    public void theNextVehicleIsPolledForTheChosenValuesOnly() throws Exception {
+        List<String> toCarA = new CopyOnWriteArrayList<>();
+        List<String> toCarB = new CopyOnWriteArrayList<>();
+        link.setLiveSelection(() -> LiveSelection.of(Collections.singleton("01/0C/value"), link.values()));
+        try (ServerSocket first = new ServerSocket(0); ServerSocket second = new ServerSocket(0)) {
+            startVehicle(first, toCarA);
+            startVehicleWithSpeed(second, toCarB);
+            link.connectNetwork("127.0.0.1", first.getLocalPort());
+            awaitStatus("VEHICLE_CONNECTED");
+            link.startLiveData();
+            await("car A's engine speed", toCarA, () -> link.values().latest(0x01, 0x0C, "value") != null);
+            link.disconnect();
+            awaitStatus("DISCONNECTED");
+
+            link.connectNetwork("127.0.0.1", second.getLocalPort());
+            await("car B's engine speed, several times", toCarB, () -> Collections.frequency(toCarB, "010C") >= 2);
+            assertEquals(Collections.singleton(0x0C), plannedPids());
+            assertNull(link.values().latest(0x01, 0x0D, "value"));
+            link.disconnect();
+        }
+    }
+
+    private Set<Integer> plannedPids() {
+        PollPlan plan = link.vehicleLink().pollPlan();
+        return plan == null ? null : plan.periods().keySet();
     }
 
     /** obd-r5j: live data that was stopped does not start by itself on the next connection. */
@@ -594,6 +662,36 @@ public class NewEngineLinkTest {
                 return "41 00 00 10 00 00";
             }
             return command.startsWith("010C") ? "41 0C 1A F8" : null;
+        }), "fake-elm");
+        adapter.setDaemon(true);
+        adapter.start();
+    }
+
+    /**
+     * Starts {@link #fakeElm} with an engine ECU behind it that supports PIDs 0C and 0D, and
+     * answers a request for one of them or for both.
+     */
+    private void startVehicleWithSpeed(ServerSocket server, List<String> received) {
+        Thread adapter = new Thread(() -> fakeElm(server, received, command -> {
+            if (command.equals("ATDPN")) {
+                return "A6";
+            }
+            if (command.startsWith("0100")) {
+                return "41 00 00 18 00 00";
+            }
+            if (!command.startsWith("01")) {
+                return null;
+            }
+            StringBuilder reply = new StringBuilder("41");
+            for (int i = 2; i + 2 <= command.length(); i += 2) {
+                String pid = command.substring(i, i + 2);
+                if (pid.equals("0C")) {
+                    reply.append(" 0C 1A F8");
+                } else if (pid.equals("0D")) {
+                    reply.append(" 0D 3C");
+                }
+            }
+            return reply.length() > 2 ? reply.toString() : null;
         }), "fake-elm");
         adapter.setDaemon(true);
         adapter.start();

@@ -82,9 +82,21 @@ public final class LiveValues {
      * value until its service is cleared.
      */
     public static List<DecodedValue> shown(ValueStore store) {
+        return shown(store, LiveSelection.all());
+    }
+
+    /**
+     * As {@link #shown(ValueStore)}, limited to the values the user chose to read (the setting
+     * "Values to read"). The store may hold more: values read before the setting changed, or a
+     * sensor that is on but not chosen.
+     */
+    public static List<DecodedValue> shown(ValueStore store, LiveSelection selection) {
         List<DecodedValue> out = new ArrayList<>();
         for (DecodedValue v : store.values(SERVICE_01, ValueStore.ANY)) {
             if (v.supportedPids() != null) {
+                continue;
+            }
+            if (!selection.includes(store, ValueKey.of(v))) {
                 continue;
             }
             if (ValueStore.isReserved(v.service(), v.pid())

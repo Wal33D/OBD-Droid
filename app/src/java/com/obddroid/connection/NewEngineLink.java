@@ -37,6 +37,7 @@ import com.obddroid.link.poll.PollPlan;
 import com.obddroid.link.value.ValueStore;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
@@ -94,9 +95,14 @@ public final class NewEngineLink extends AbstractObdLink {
      * connection it was made for; the next vehicle then gets its own ({@link #resumeLiveData}).
      */
     private boolean polling;
+    /** The custom values last set, selected or not. Guarded by {@link #liveDataLock}. */
+    private List<CustomValue> allCustomValues = Collections.emptyList();
+    /** The selection live data was last started with. Guarded by {@link #liveDataLock}. */
+    private LiveSelection planned = LiveSelection.all();
 
     private volatile boolean demo;
     private volatile Supplier<LinkOptions> options = LinkOptions::defaults;
+    private volatile Supplier<LiveSelection> selection = LiveSelection::all;
 
     private final LinkListener engineListener = new LinkListener() {
         @Override
@@ -145,6 +151,14 @@ public final class NewEngineLink extends AbstractObdLink {
      */
     public void setOptions(Supplier<LinkOptions> source) {
         this.options = source != null ? source : LinkOptions::defaults;
+    }
+
+    /**
+     * Where a live data start takes the values to read from, asked at each start (the setting
+     * "Values to read", {@link LiveSelection#load}). Without a source every value is read.
+     */
+    public void setLiveSelection(Supplier<LiveSelection> source) {
+        this.selection = source != null ? source : LiveSelection::all;
     }
 
     /** The engine underneath, for callers moved onto it directly. */
@@ -222,6 +236,16 @@ public final class NewEngineLink extends AbstractObdLink {
         } catch (RuntimeException e) {
             log.warning("adapter settings unreadable, using defaults: " + e);
             return LinkOptions.defaults();
+        }
+    }
+
+    private LiveSelection currentSelection() {
+        try {
+            LiveSelection chosen = selection.get();
+            return chosen != null ? chosen : LiveSelection.all();
+        } catch (RuntimeException e) {
+            log.warning("values to read unreadable, reading all: " + e);
+            return LiveSelection.all();
         }
     }
 
@@ -346,8 +370,14 @@ public final class NewEngineLink extends AbstractObdLink {
 
     // ---- requests ----------------------------------------------------------------------------
 
+    /**
+     * Polls the supported PIDs the user chose to read ({@link #setLiveSelection}), and reads the
+     * chosen custom values. The choice is read now, so a changed setting counts from the next
+     * start (the live data screen starts again whenever it comes to the front).
+     */
     @Override
     public void startLiveData() {
+        LiveSelection chosen = currentSelection();
         LinkCall<ObdResult<SupportedPids>> discovery;
         synchronized (liveDataLock) {
             cancelStart();
@@ -357,25 +387,27 @@ public final class NewEngineLink extends AbstractObdLink {
         discovery.whenDone(new LinkCall.Callback<ObdResult<SupportedPids>>() {
             @Override
             public void onResult(ObdResult<SupportedPids> result) {
-                finishStart(discovery, livePlan(result));
+                finishStart(discovery, livePlan(result, chosen), chosen);
             }
 
             @Override
             public void onFailure(Throwable error) {
                 log.warning("new engine: PID discovery failed: " + error);
-                finishStart(discovery, null);
+                finishStart(discovery, null, chosen);
             }
         });
     }
 
     /** Polls the plan (null for nothing to poll), unless the start was stopped or replaced meanwhile. */
-    private void finishStart(LinkCall<ObdResult<SupportedPids>> discovery, PollPlan plan) {
+    private void finishStart(LinkCall<ObdResult<SupportedPids>> discovery, PollPlan plan, LiveSelection chosen) {
         synchronized (liveDataLock) {
             if (starting != discovery) {
                 return;
             }
             starting = null;
             if (plan != null) {
+                planned = chosen;
+                customValues.setValues(chosenCustomValues());
                 link.poll(plan);
                 polling = true;
                 customValues.start();
@@ -407,23 +439,42 @@ public final class NewEngineLink extends AbstractObdLink {
         }
     }
 
-    /** All the supported PIDs, or null if there are none to poll. */
-    private static PollPlan livePlan(ObdResult<SupportedPids> result) {
+    /**
+     * The supported PIDs with a chosen value; null if the vehicle named no PIDs to poll. A
+     * choice that leaves none of the supported PIDs gives an empty plan: live data is on, so
+     * the chosen custom values are read, and no standard PID is asked for.
+     */
+    private PollPlan livePlan(ObdResult<SupportedPids> result, LiveSelection chosen) {
         if (result == null || !result.isOk() || result.value() == null) {
             log.info("new engine: no supported Service 01 PIDs to poll: "
                     + (result == null ? "no result" : result.error()));
             return null;
         }
+        Set<Integer> chosenPids = chosen.isAll() ? null : chosen.pids(link.valueStore(), SERVICE_01);
         PollPlan.Builder plan = PollPlan.builder();
         int count = 0;
         for (int pid : result.value().all()) {
             // Skip the "supported PIDs" bitmaps (00, 20, 40, ...): discovery has them already
-            if (pid % 0x20 != 0) {
+            if (pid % 0x20 != 0 && (chosenPids == null || chosenPids.contains(pid))) {
                 plan.add(pid);
                 count++;
             }
         }
-        return count > 0 ? plan.build() : null;
+        return count > 0 || chosenPids != null ? plan.build() : null;
+    }
+
+    /** The custom values to read under {@link #planned}. Called with {@link #liveDataLock} held. */
+    private List<CustomValue> chosenCustomValues() {
+        if (planned.isAll()) {
+            return allCustomValues;
+        }
+        List<CustomValue> out = new ArrayList<>();
+        for (CustomValue v : allCustomValues) {
+            if (planned.includes(v.definition())) {
+                out.add(v);
+            }
+        }
+        return out;
     }
 
     @Override
@@ -472,10 +523,14 @@ public final class NewEngineLink extends AbstractObdLink {
     /**
      * The definitions are in the store already. While live data is polled each value's request
      * is sent at its period and the result of its formula goes into the store (spec C19, 6.4).
+     * Only the values the user chose to read are sent ({@link #setLiveSelection}).
      */
     @Override
     public void setCustomValues(List<CustomValue> values) {
-        customValues.setValues(values);
+        synchronized (liveDataLock) {
+            allCustomValues = values != null ? values : Collections.<CustomValue>emptyList();
+            customValues.setValues(chosenCustomValues());
+        }
     }
 
     @Override

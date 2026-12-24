@@ -284,6 +284,43 @@ public class CustomValuePollerTest {
         }
     }
 
+    /** obd-9af: "Values to read" limits the custom values as it limits the standard PIDs. */
+    @Test
+    public void onlyTheCustomValuesTheUserChoseAreRead() throws Exception {
+        try (ServerSocket server = new ServerSocket(0)) {
+            startVehicle(server, command -> command.equals("221634") ? "62 16 34 01 F4"
+                    : command.equals("2101") ? "61 01 5A" : null);
+            CustomValue boost = custom(BOOST, "(A*256+B)/10", "22 16 34");
+            CustomValue oil = custom(OIL, "A-48", "2101");
+            setCustomValues(boost, oil);
+            // Only the oil value is chosen: no standard PID, and not the other custom value
+            link.setLiveSelection(() -> LiveSelection.of(
+                    Collections.singleton(oil.definition().key().toString()), link.values()));
+            link.connectNetwork("127.0.0.1", server.getLocalPort());
+            awaitStatus("VEHICLE_CONNECTED");
+
+            link.startLiveData();
+            await("the chosen custom value, several times", () -> count("2101") >= 4);
+            assertEquals(42.0, link.values().get(ValueKey.of(0x01, OIL, "value")).value(), 1e-9);
+            assertTrue("no standard PID is chosen", link.vehicleLink().pollPlan().periods().isEmpty());
+            assertTrue(link.isActive());
+
+            // Custom values set again while live data runs (the user edited one) keep the choice
+            setCustomValues(boost, oil);
+            int sent = count("2101");
+            await("the chosen custom value read on", () -> count("2101") >= sent + 4);
+            assertEquals("a custom value that was not chosen was read", 0, count("221634"));
+            assertEquals("a PID that was not chosen was polled", 0, count("010C"));
+            assertNull(link.values().get(ValueKey.of(0x01, BOOST, "value")));
+
+            // The choice is read at each start
+            link.setLiveSelection(null);
+            link.startLiveData();
+            await("every value once all are chosen", () -> count("221634") >= 2 && count("010C") >= 2);
+            link.disconnect();
+        }
+    }
+
     // ---- helpers -------------------------------------------------------------------------------
 
     private static CustomValue custom(int reservedPid, String formula, String request) {

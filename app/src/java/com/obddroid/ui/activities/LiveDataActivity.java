@@ -31,6 +31,7 @@ import java.util.Locale;
 
 import com.obddroid.R;
 import com.obddroid.connection.LinkService;
+import com.obddroid.connection.LiveSelection;
 import com.obddroid.connection.LiveValues;
 import com.obddroid.legacybridge.LegacyValueScreens;
 import com.obddroid.link.decode.DecodedValue;
@@ -90,6 +91,8 @@ public class LiveDataActivity extends AppCompatActivity {
     // The app's value store and the keys the list shows
     private final ValueStore store = LinkService.get().values();
     private final Set<ValueKey> listedKeys = new HashSet<>();
+    /** The setting "Values to read", as it was when the screen last came to the front. */
+    private volatile LiveSelection selection = LiveSelection.all();
     private ValueStore.Subscription valueSubscription;
     /** A list rebuild is posted and has not run yet. */
     private final AtomicBoolean refreshPending = new AtomicBoolean();
@@ -106,7 +109,8 @@ public class LiveDataActivity extends AppCompatActivity {
             synchronized (listedKeys) {
                 listed = listedKeys.contains(key);
             }
-            if (!listed && value.supportedPids() == null) {
+            // A value the user did not choose never gets listed: no rebuild each time it arrives
+            if (!listed && value.supportedPids() == null && selection.includes(store, key)) {
                 postRefresh();
             }
         }
@@ -210,6 +214,9 @@ public class LiveDataActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
 
+        // The values to read may have changed in Settings; polling starts again with them below
+        selection = LiveSelection.load(PreferenceManager.getDefaultSharedPreferences(this), store);
+
         // Observe the live values
         if (valueSubscription == null) {
             valueSubscription = store.observe(LiveValues.SERVICE_01, ValueStore.ANY, valueObserver);
@@ -281,9 +288,9 @@ public class LiveDataActivity extends AppCompatActivity {
         }
     }
 
-    /** The values the list shows now. */
+    /** The values the list shows now: those in the store that the user chose to read. */
     private List<DecodedValue> shownValues() {
-        List<DecodedValue> values = LiveValues.shown(store);
+        List<DecodedValue> values = LiveValues.shown(store, selection);
         synchronized (listedKeys) {
             listedKeys.clear();
             for (DecodedValue v : values) {
@@ -609,7 +616,7 @@ public class LiveDataActivity extends AppCompatActivity {
      * Show dialog to choose export format (CSV or JSON)
      */
     private void showSaveReportDialog() {
-        if (LiveValues.shown(store).isEmpty()) {
+        if (LiveValues.shown(store, selection).isEmpty()) {
             SnackbarHelper.showWarning(this, "No live data available to save");
             return;
         }
@@ -659,7 +666,7 @@ public class LiveDataActivity extends AppCompatActivity {
             writer.append("PID,Description,Value,Units\n");
 
             // Write all PIDs
-            for (DecodedValue v : LiveValues.shown(store)) {
+            for (DecodedValue v : LiveValues.shown(store, selection)) {
                 String pid = ValueKeys.format(ValueKey.of(v));
                 String desc = labelOf(v);
                 String val = valueText(v);
@@ -695,7 +702,7 @@ public class LiveDataActivity extends AppCompatActivity {
 
             // Build JSON structure
             java.util.Map<String, java.util.Map<String, Object>> data = new java.util.HashMap<>();
-            for (DecodedValue v : LiveValues.shown(store)) {
+            for (DecodedValue v : LiveValues.shown(store, selection)) {
                 String pid = ValueKeys.format(ValueKey.of(v));
 
                 java.util.Map<String, Object> pidData = new java.util.HashMap<>();

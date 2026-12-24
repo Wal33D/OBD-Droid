@@ -75,44 +75,52 @@ public class AndroidTransportsTest {
     }
 
     @Test
-    public void theSecureSwitchDecidesWhichBluetoothSocketIsTriedFirst() throws IOException {
-        // obd-007: the picker's "Try a secure Bluetooth connection first".
-        List<Boolean> asked = new ArrayList<>();
-        assertEquals("secure socket", BluetoothSppTransport.connectInOrder(true, sockets(asked)));
-        assertEquals(Collections.singletonList(true), asked);
-
-        asked.clear();
-        assertEquals("insecure socket", BluetoothSppTransport.connectInOrder(false, sockets(asked)));
-        assertEquals(Collections.singletonList(false), asked);
+    public void theSecureBluetoothSocketIsTriedFirstInBothSwitchPositions() throws IOException {
+        // Spec 3.1, obd-6k1: secure first whatever the picker's secure switch says.
+        for (boolean secureOnly : new boolean[] {false, true}) {
+            List<Boolean> asked = new ArrayList<>();
+            assertEquals("secure socket", BluetoothSppTransport.connectInOrder(secureOnly, sockets(asked)));
+            assertEquals("secureOnly=" + secureOnly, Collections.singletonList(true), asked);
+        }
     }
 
     @Test
-    public void theOtherKindOfBluetoothSocketIsTheFallback() throws IOException {
-        // Spec 3.1: a secure socket that fails is retried once insecure.
+    public void withTheSwitchOffAFailedSecureSocketIsRetriedOnceInsecure() throws IOException {
+        // Spec 3.1: the default. Many clone adapters cannot pair with MITM protection.
         List<Boolean> asked = new ArrayList<>();
-        assertEquals("insecure socket", BluetoothSppTransport.connectInOrder(true, sockets(asked, true)));
+        assertEquals("insecure socket", BluetoothSppTransport.connectInOrder(false, sockets(asked, true)));
         assertEquals(Arrays.asList(true, false), asked);
+    }
 
-        asked.clear();
-        assertEquals("secure socket", BluetoothSppTransport.connectInOrder(false, sockets(asked, false)));
-        assertEquals(Arrays.asList(false, true), asked);
+    @Test
+    public void withTheSwitchOnAFailedSecureSocketIsNotRetriedInsecure() {
+        // obd-6k1: switched on means secure only, even though the insecure socket would connect.
+        List<Boolean> asked = new ArrayList<>();
+        try {
+            BluetoothSppTransport.connectInOrder(true, sockets(asked, true));
+            fail("connected");
+        } catch (IOException e) {
+            assertEquals("Bluetooth connection failed (secure: no bond; insecure: not tried, "
+                    + "the adapter is set to secure only)", e.getMessage());
+            assertEquals("no bond", e.getCause().getMessage());
+            assertEquals(0, e.getSuppressed().length);
+        }
+        assertEquals(Collections.singletonList(true), asked);
     }
 
     @Test
     public void whenNeitherBluetoothSocketConnectsBothFailuresAreNamed() {
-        for (boolean secureFirst : new boolean[] {true, false}) {
-            List<Boolean> asked = new ArrayList<>();
-            try {
-                BluetoothSppTransport.connectInOrder(secureFirst, sockets(asked, true, false));
-                fail("connected");
-            } catch (IOException e) {
-                assertEquals("Bluetooth connection failed (secure: no bond; insecure: refused)", e.getMessage());
-                // The last failure is the cause, the first one is kept beside it.
-                assertEquals(secureFirst ? "refused" : "no bond", e.getCause().getMessage());
-                assertEquals(secureFirst ? "no bond" : "refused", e.getSuppressed()[0].getMessage());
-            }
-            assertEquals(Arrays.asList(secureFirst, !secureFirst), asked);
+        List<Boolean> asked = new ArrayList<>();
+        try {
+            BluetoothSppTransport.connectInOrder(false, sockets(asked, true, false));
+            fail("connected");
+        } catch (IOException e) {
+            assertEquals("Bluetooth connection failed (secure: no bond; insecure: refused)", e.getMessage());
+            // The last failure is the cause, the first one is kept beside it.
+            assertEquals("refused", e.getCause().getMessage());
+            assertEquals("no bond", e.getSuppressed()[0].getMessage());
         }
+        assertEquals(Arrays.asList(true, false), asked);
     }
 
     @Test

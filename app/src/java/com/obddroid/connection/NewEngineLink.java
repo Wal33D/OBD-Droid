@@ -197,8 +197,8 @@ public final class NewEngineLink extends AbstractObdLink {
 
     @Override
     public void connectBluetooth(BluetoothDevice device, boolean secure) {
-        // "secure" is the picker's "Try a secure Bluetooth connection first": it sets which kind of
-        // RFCOMM socket is tried first; the other kind is the fallback (spec 3.1).
+        // "secure" is the picker's secure Bluetooth switch. The secure RFCOMM socket is always tried
+        // first (spec 3.1); off, the default, allows one insecure retry; on, there is no retry.
         BluetoothAdapter adapter = null;
         if (context != null) {
             BluetoothManager bm = (BluetoothManager) context.getSystemService(Context.BLUETOOTH_SERVICE);

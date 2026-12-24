@@ -12,6 +12,7 @@ import com.obddroid.link.decode.Dtc;
 import com.obddroid.link.decode.PidTable;
 import com.obddroid.link.elm.ElmProtocol;
 import com.obddroid.link.poll.PollPlan;
+import com.obddroid.services.StateManager;
 
 import org.junit.After;
 import org.junit.Before;
@@ -172,6 +173,57 @@ public class NewEngineLinkTest {
         assertTrue("sent: " + received, received.contains("ATCAF1"));
         assertFalse("sent: " + received, received.contains("ATI"));
         assertFalse("sent: " + received, received.contains("ATSP0"));
+    }
+
+    /**
+     * The cleanup after Test Control (StateManager, step 4) used to send ATZ, ATD and ATH0 past
+     * the engine, which then never sent its settings again. The fake adapter here forgets its
+     * settings on a reset, as a real one does.
+     */
+    @Test
+    public void cleanupLeavesTheAdapterWithTheSettingsOfItsInitialisation() throws Exception {
+        List<String> received = new CopyOnWriteArrayList<>();
+        List<String> settings = new CopyOnWriteArrayList<>();
+        try (ServerSocket server = new ServerSocket(0)) {
+            Thread adapter = new Thread(() -> fakeElm(server, received, command -> {
+                if (command.equals("ATZ") || command.equals("ATD")) {
+                    settings.clear();
+                } else if (command.startsWith("AT")) {
+                    settings.add(command);
+                }
+                if (command.equals("ATDPN")) {
+                    return "A6";
+                }
+                if (command.startsWith("0100")) {
+                    return "41 00 00 10 00 00";
+                }
+                return command.startsWith("010C") ? "41 0C 1A F8" : null;
+            }), "fake-elm");
+            adapter.setDaemon(true);
+            adapter.start();
+
+            link.setOptions(() -> LinkOptions.builder()
+                    .adaptiveTiming(LinkOptions.AdaptiveTiming.ADAPTER_AGGRESSIVE)
+                    .customInitCommand("ATSTFF")
+                    .build());
+            link.connectNetwork("127.0.0.1", server.getLocalPort());
+            awaitStatus("VEHICLE_CONNECTED");
+            awaitQueue();
+            List<String> wanted = Arrays.asList("ATE0", "ATH0", "ATAT2", "ATSTFF");
+            assertTrue("after connecting: " + settings, settings.containsAll(wanted));
+            received.clear();
+
+            StateManager.resetAdapter(link, StateManager.CleanupLevel.FULL);
+            StateManager.resetAdapter(link, StateManager.CleanupLevel.HARD);
+            awaitQueue();
+            link.startLiveData();
+            await("a polled request", received, () -> received.contains("010C"));
+
+            assertTrue("after the cleanup: " + settings + ", sent: " + received, settings.containsAll(wanted));
+            assertFalse("sent: " + received, received.contains("ATZ"));
+            assertFalse("sent: " + received, received.contains("ATD"));
+            link.disconnect();
+        }
     }
 
     @Test

@@ -25,6 +25,7 @@ import com.obddroid.link.transport.ScriptedTransport.Reply;
 import org.junit.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -192,6 +193,57 @@ public class ObdClientTest {
         assertEquals(ObdError.ADAPTER_NOT_RESPONDING, r.error());
         assertFalse(r.adapterReady());
         assertEquals(LinkState.DISCONNECTED, client.state());
+        assertTrue("the transport is closed", t.isClosed());
+        assertEquals(ElmStatus.LINK_LOST, client.raw("ATRV", 1_000).status());
+        assertEquals("nothing more is sent", Arrays.asList("ATZ", "ATWS"), t.sent());
+    }
+
+    @Test
+    public void theTransportIsClosedBeforeTheFailureIsReported() {
+        t.expect("ATZ", Reply.silence()).expect("ATWS", Reply.silence());
+        ObdClient client = client(t, noVin());
+        List<String> seen = new ArrayList<>();
+        client.addListener(new LinkListener() {
+            @Override
+            public void onStateChanged(LinkState previous, LinkState current) {
+                seen.add(previous + ">" + current + (t.isClosed() ? " closed" : " open"));
+            }
+
+            @Override
+            public void onInitStep(int step, String command, String outcome) {
+            }
+        });
+        client.initialize();
+        assertEquals(Arrays.asList("DISCONNECTED>ADAPTER_INIT open", "ADAPTER_INIT>DISCONNECTED closed"), seen);
+    }
+
+    @Test
+    public void adapterSilentAfterAResetClosesTheTransport() {
+        ObdClient client = connectedCan(t);
+        t.expect("010C", "LV RESET\r\r>").expect("ATZ", Reply.silence()).expect("ATWS", Reply.silence());
+        assertEquals(ObdError.ADAPTER_RESET, client.readCurrent(0x0C).error());
+        assertEquals(LinkState.DISCONNECTED, client.state());
+        assertTrue(t.isClosed());
+        assertEquals(ObdError.LINK_LOST, client.readCurrent(0x0C).error());
+        assertEquals(LinkState.DISCONNECTED, client.state());
+    }
+
+    /** The third timeout in a row comes while the vehicle is being detected again. */
+    @Test
+    public void adapterThatHangsWhileDetectingTheVehicleStaysLost() {
+        expectAdapterInit(t);
+        for (int i = 0; i < 6; i++) {
+            t.expect("0100", Reply.silence());
+        }
+        ObdClient client = client(t, noVin());
+        assertEquals(LinkState.NO_VEHICLE_DATA, client.initialize().state());
+        assertEquals(LinkState.NO_VEHICLE_DATA, client.connectVehicle().state());
+        InitResult r = client.connectVehicle();
+        assertEquals(LinkState.LINK_LOST, r.state());
+        assertEquals(ObdError.LINK_LOST, r.error());
+        assertEquals(LinkState.LINK_LOST, client.state());
+        assertTrue(t.isClosed());
+        assertEquals(0, t.remainingExpectations());
     }
 
     @Test
@@ -570,6 +622,7 @@ public class ObdClientTest {
         assertEquals(ObdError.TIMEOUT, client.readCurrent(0x0C).error());
         assertEquals(ObdError.LINK_LOST, client.readCurrent(0x0C).error());
         assertEquals(LinkState.LINK_LOST, client.state());
+        assertTrue("the transport is closed", t.isClosed());
         assertEquals(0, t.remainingExpectations()); // one resend per request
         assertEquals(ObdError.LINK_LOST, client.readCurrent(0x0D).error());
     }
@@ -580,6 +633,7 @@ public class ObdClientTest {
         t.expect("010C", Reply.text("41 0C").thenEndOfStream());
         assertEquals(ObdError.LINK_LOST, client.readCurrent(0x0C).error());
         assertEquals(LinkState.LINK_LOST, client.state());
+        assertTrue("the transport is closed", t.isClosed());
     }
 
     @Test

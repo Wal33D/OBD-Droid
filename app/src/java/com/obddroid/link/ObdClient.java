@@ -75,6 +75,8 @@ public final class ObdClient {
     private final List<LinkListener> listeners = new CopyOnWriteArrayList<>();
 
     private LinkState state = LinkState.DISCONNECTED;
+    /** Set once the transport is closed, by the app or because the link failed; nothing is sent after. */
+    private boolean closed;
     private final Set<String> unsupported = new LinkedHashSet<>();
     private String identity;
     private String description;
@@ -227,7 +229,10 @@ public final class ObdClient {
 
     // ---- initialisation --------------------------------------------------------------------
 
-    /** Runs the whole initialisation sequence of spec 4.2, steps 1–13. */
+    /**
+     * Runs the whole initialisation sequence of spec 4.2, steps 1–13. If the adapter does not answer
+     * or the link is lost, the transport is closed and the client cannot be used afterwards.
+     */
     public synchronized InitResult initialize() {
         adapterReady = false;
         setState(LinkState.ADAPTER_INIT);
@@ -298,7 +303,7 @@ public final class ObdClient {
         }
         ElmReply rv = initStep(10, "ATRV");
         voltage = rv != null && rv.isOk() ? AdapterInfo.parseVoltage(rv.firstLine()) : null;
-        if (session.isLinkLost()) {
+        if (isLinkGone()) {
             return linkLostResult();
         }
         adapterReady = true;
@@ -313,7 +318,7 @@ public final class ObdClient {
     public synchronized InitResult connectVehicle() {
         setState(LinkState.SEARCHING);
         Classified first = detect();
-        if (session.isLinkLost()) {
+        if (isLinkGone()) {
             return linkLostResult();
         }
         if (first.error != null) {
@@ -342,7 +347,7 @@ public final class ObdClient {
         } else {
             List<EcuFailure> failures = new ArrayList<>();
             boolean complete = walk(0x01, -1, sp, 0x00, failures);
-            if (pidCache != null && complete && failures.isEmpty() && !session.isLinkLost()) {
+            if (pidCache != null && complete && failures.isEmpty() && !isLinkGone()) {
                 pidCache.store(cacheKey, protocol, sp);
             }
         }
@@ -352,7 +357,7 @@ public final class ObdClient {
             vinInfo = v.isOk() ? v.value() : null;
         }
         step(13, null, "ok");
-        if (session.isLinkLost()) {
+        if (isLinkGone()) {
             return linkLostResult();
         }
         setState(LinkState.VEHICLE_CONNECTED);
@@ -988,11 +993,7 @@ public final class ObdClient {
 
     /** Closes the transport. The client cannot be used afterwards. */
     public synchronized void close() {
-        try {
-            transport.close();
-        } catch (IOException e) {
-            log.debug("closing the transport failed: " + e.getMessage());
-        }
+        closeTransport();
         setState(LinkState.DISCONNECTED);
     }
 
@@ -1021,8 +1022,28 @@ public final class ObdClient {
         int nrc = -1;
     }
 
+    private void closeTransport() {
+        if (closed) {
+            return;
+        }
+        closed = true;
+        try {
+            transport.close();
+        } catch (IOException e) {
+            log.debug("closing the transport failed: " + e.getMessage());
+        }
+    }
+
+    /** True once the transport has failed or is closed: no command can reach the adapter any more. */
+    private boolean isLinkGone() {
+        return closed || session.isLinkLost();
+    }
+
     /** Sends one command; records {@code ?} answers and skips disabled or known-unsupported commands. */
     private ElmReply send(String command, long timeoutMillis) {
+        if (closed) {
+            return ElmReply.synthetic(command, ElmStatus.LINK_LOST);
+        }
         String key = Hex.compact(command);
         if (options.isDisabled(command) || unsupported.contains(key)) {
             return ElmReply.synthetic(command, ElmStatus.UNKNOWN_COMMAND);
@@ -1053,7 +1074,7 @@ public final class ObdClient {
      * the vehicle bus cannot be reached mean {@link LinkState#NO_VEHICLE_DATA} (spec 10).
      */
     private ObdResponse exchange(String request, long timeoutMillis, boolean redetectOnCanError) {
-        if (state == LinkState.LINK_LOST || session.isLinkLost()) {
+        if (isLinkGone()) {
             return new ObdResponse(ObdError.LINK_LOST, ElmStatus.LINK_LOST, Collections.<EcuMessage>emptyList(), null);
         }
         applyTiming();
@@ -1191,6 +1212,9 @@ public final class ObdClient {
     }
 
     private void reinitialize() {
+        if (isLinkGone()) {
+            return;
+        }
         reinitializing = true;
         try {
             initialize();
@@ -1204,7 +1228,11 @@ public final class ObdClient {
         return new InitResult(LinkState.LINK_LOST, ObdError.LINK_LOST, adapterReady ? adapterInfo() : null, null, null);
     }
 
+    /** The states without a link close the transport first, so a listener may connect again at once. */
     private void setState(LinkState next) {
+        if (next == LinkState.LINK_LOST || next == LinkState.DISCONNECTED) {
+            closeTransport();
+        }
         LinkState previous = state;
         if (previous == next) {
             return;

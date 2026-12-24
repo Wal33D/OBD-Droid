@@ -234,6 +234,7 @@
     <string name="devices_found">%d USB device(s) found</string>
     <string name="unabletoconnect">Unable to connect device</string>
     <string name="connectionlost">Device connection was lost</string>
+    <string name="adapter_not_responding">The adapter did not respond</string>
     <string name="disable_elm_cmds">Disabled Adapter Commands</string>
     <string name="disable_elm_cmds_descr">Advanced: Disable specific adapter commands if causing issues</string>
     <string name="elm_adaptive_timing">Adaptive Timing</string>

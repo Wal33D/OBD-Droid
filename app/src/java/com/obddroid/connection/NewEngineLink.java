@@ -69,6 +69,9 @@ public final class NewEngineLink extends AbstractObdLink {
         String unableToConnect();
 
         String connectionLost();
+
+        /** The connection opened, but the adapter never answered. */
+        String adapterNotResponding();
     }
 
     private final Context context;
@@ -279,7 +282,7 @@ public final class NewEngineLink extends AbstractObdLink {
         public void onStateChanged(LinkState previous, LinkState state) {
             synchronized (connectionLock) {
                 if (current == this) {
-                    report(state);
+                    report(previous, state);
                 }
             }
         }
@@ -289,7 +292,7 @@ public final class NewEngineLink extends AbstractObdLink {
             // engineListener logs the steps
         }
 
-        private void report(LinkState state) {
+        private void report(LinkState previous, LinkState state) {
             ConnectionState before = state();
             switch (state) {
                 case CONNECTING:
@@ -300,9 +303,7 @@ public final class NewEngineLink extends AbstractObdLink {
                         break; // reported already
                     }
                     setState(ConnectionState.OFFLINE);
-                    fireMessage(before == ConnectionState.CONNECTING
-                            ? messages.unableToConnect()
-                            : messages.connectionLost());
+                    fireMessage(failure(previous, state, before));
                     break;
                 default:
                     // The transport is open: the adapter is initialising or talking to the vehicle.
@@ -312,6 +313,13 @@ public final class NewEngineLink extends AbstractObdLink {
                     }
                     break;
             }
+        }
+
+        private String failure(LinkState previous, LinkState state, ConnectionState before) {
+            if (previous == LinkState.ADAPTER_INIT && state == LinkState.DISCONNECTED) {
+                return messages.adapterNotResponding();
+            }
+            return before == ConnectionState.CONNECTING ? messages.unableToConnect() : messages.connectionLost();
         }
     }
 

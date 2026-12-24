@@ -238,10 +238,16 @@ public final class ObdClient {
     /**
      * Runs the whole initialisation sequence of spec 4.2, steps 1–13. If the adapter does not answer
      * or the link is lost, the transport is closed and the client cannot be used afterwards.
+     *
+     * <p>The reset puts the adapter back on functional addressing, so an ECU selected before the
+     * call is no longer selected after it, and it is not selected again (spec 4.5): the caller
+     * calls {@link #selectEcu} again if it still wants one ECU.
      */
     public synchronized InitResult initialize() {
         adapterReady = false;
-        replyFilterSet = false; // the reset below clears it in the adapter
+        // The reset below (or the adapter's own, spec 9) clears the header and the filter in the adapter.
+        selectedEcu = EcuMessage.UNKNOWN_ECU;
+        replyFilterSet = false;
         setState(LinkState.ADAPTER_INIT);
         if (session.drain(DRAIN_SILENCE_MILLIS, DRAIN_MAX_MILLIS) < 0) {
             return linkLostResult();
@@ -1077,7 +1083,10 @@ public final class ObdClient {
         setState(selectedEcu == EcuMessage.UNKNOWN_ECU ? LinkState.VEHICLE_CONNECTED : LinkState.ECU_SELECTED);
     }
 
-    /** The physically addressed ECU, or {@link EcuMessage#UNKNOWN_ECU} for all. */
+    /**
+     * The physically addressed ECU, or {@link EcuMessage#UNKNOWN_ECU} for all. It is all again
+     * after every run of {@link #initialize}, including the ones spec 9 starts by itself.
+     */
     public synchronized int selectedEcu() {
         return selectedEcu;
     }

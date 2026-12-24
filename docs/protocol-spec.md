@@ -295,6 +295,19 @@ name for display.
   - Restoring sends `ATCRA` first and `ATSH 7DF` second. A failure at either step then leaves
     one ECU addressed physically, as before the call, and never a functional header behind a
     filter for one ECU. `?` to `ATCRA` counts as a failure only while a filter is set.
+  - **A selection ends with an adapter reset.** Every run of the initialisation sequence (4.2)
+    ends it, whether the app asked for the run or the layer started it after `LV RESET` or
+    the "reset adapter on errors" count (section 9). The reset puts the adapter back on its
+    default header with no filter, so from step 2 on requests go to all ECUs and no ECU is
+    selected. The run never ends in ECU_SELECTED (section 10), and a vehicle that was silent
+    during the run comes back as VEHICLE_CONNECTED. The layer does not send the selection
+    again:
+    - steps 11 and 13 must reach all ECUs;
+    - the sequence has no step for it, and nobody is waiting for the result if it fails
+      (the ECU may be the one that fell silent, or the bus found may not be CAN).
+
+    The state changes show the new run, and after `LV RESET` the request that met it returns
+    **adapter reset**. An app that still wants the one ECU selects it again.
 
 ### 4.6 Multi-frame replies [15765-2, ELM327]
 

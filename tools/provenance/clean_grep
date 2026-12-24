@@ -11,8 +11,9 @@ current folder); results are printed relative to the repository root.
 The result is checked before any of it is printed. If a result line belongs to a listed
 path, nothing is printed and the exit code is 3.
 
-Exit code: 0 found, 1 nothing found, 2 the search could not be run safely (no list, bad
-arguments), 3 refused (see above), anything else is git's own error.
+Exit code: 0 found, 1 nothing found, 2 the search could not be run safely (no list, a
+list with no paths in it, bad arguments), 3 refused (see above), anything else is git's
+own error.
 """
 
 from __future__ import annotations
@@ -94,12 +95,18 @@ def run_git(repo: str, command: Sequence[str]) -> "subprocess.CompletedProcess[b
 
 
 def read_entries(root: str) -> List[str]:
+    """The listed paths. Raises GateError if the list cannot be read or names no path."""
     path = os.path.join(root, pc.DERIVED_PATHS_FILE)
     try:
         with open(path, encoding="utf-8") as fh:
-            return pc.parse_path_list(fh.read())
+            entries = pc.parse_path_list(fh.read())
     except (OSError, UnicodeError) as exc:
         raise pc.GateError("cannot read %s (%s)" % (pc.DERIVED_PATHS_FILE, exc))
+    if not entries:
+        # No exclusions and nothing to check the result against: git would answer with
+        # every match, derived or not.
+        raise pc.GateError("%s lists no paths" % pc.DERIVED_PATHS_FILE)
+    return entries
 
 
 def main(argv: Optional[Sequence[str]] = None, cwd: Optional[str] = None) -> int:

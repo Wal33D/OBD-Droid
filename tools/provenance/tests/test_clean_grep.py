@@ -179,6 +179,26 @@ class SearchTest(GateTestCase):
         self.assertEqual((code, out), (2, ""))
         self.assertIn("nothing was searched", err)
 
+    def test_list_without_paths_searches_nothing(self):
+        # The file is there but gives no exclusion, so every match would be printed.
+        for text in ("", "\n\n", "# every path was removed\n\n   \n# app/src/java/legacy/Derived.java\n"):
+            write(self.repo, "docs/rewrite/derived-paths.txt", text)
+            for args in (("-n", "needle"), ("-l", "needle", "--", "app/src", "docs")):
+                code, out, err = self.run_script(*args)
+                self.assertEqual((code, out), (2, ""), (text, args))
+                self.assertIn("lists no paths", err)
+                self.assertIn("nothing was searched", err)
+                self.assertNotIn(SECRET, err)
+
+    def test_list_without_paths_never_reaches_git(self):
+        write(self.repo, "docs/rewrite/derived-paths.txt", "# nothing listed\n")
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(clean_grep, "run_git") as run_git:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = clean_grep.main(["-n", "needle"], cwd=self.repo)
+        self.assertEqual((code, out.getvalue()), (2, ""))
+        run_git.assert_not_called()
+
     def test_no_pattern_and_hidden_names(self):
         for args in ((), ("-h", "needle")):
             code, out, err = self.run_script(*args)

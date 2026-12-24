@@ -13,6 +13,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.appcompat.widget.AppCompatTextView;
 import androidx.core.widget.TextViewCompat;
 
 import com.obddroid.R;
@@ -102,10 +103,7 @@ public class HeadUpDisplayActivity extends ValueScreenActivity {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
 
-        TextView number = ScreenViews.label(this, 96, v.colour(), true);
-        number.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
-        number.setFontFeatureSettings("tnum");
-        TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(number, 24, 160, 2, TypedValue.COMPLEX_UNIT_SP);
+        TextView number = numberView(this, v.colour());
         row.addView(number, new LinearLayout.LayoutParams(0, -1, 1f));
         numbers.add(number);
 
@@ -125,6 +123,20 @@ public class HeadUpDisplayActivity extends ValueScreenActivity {
         sideAt.setMarginStart(ScreenViews.dp(this, 16));
         row.addView(side, sideAt);
         return row;
+    }
+
+    /**
+     * The view of a number: one line, sized to fit its bounds. Below Android 8.1 only the
+     * AppCompat text view fits its text; on a platform {@code TextView} the TextViewCompat call
+     * does nothing there and a long number is cut at the fixed size. So the type returned here is
+     * part of the behaviour (HeadUpDisplayTest).
+     */
+    static AppCompatTextView numberView(Context context, int colour) {
+        AppCompatTextView number = ScreenViews.style(new AppCompatTextView(context), 96, colour, true);
+        number.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        number.setFontFeatureSettings("tnum");
+        TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(number, 24, 160, 2, TypedValue.COMPLEX_UNIT_SP);
+        return number;
     }
 
     @Override

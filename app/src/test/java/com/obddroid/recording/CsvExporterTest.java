@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -260,6 +261,71 @@ public class CsvExporterTest {
         assertNotNull(finished[0]);
         assertTrue(share[0]);
         assertTrue(target.isFile());
+    }
+
+    /** A recording file that asks for two thousand million decimals exports; it ran out of memory. */
+    @Test
+    public void uiExp04_recordingFileWithAHugeDecimalsValueExports() throws Exception {
+        String json = "{\"format\":\"obddroid-recording\",\"version\":1,\"startedAt\":0,"
+                + "\"channels\":[{\"key\":\"01/0C/v\",\"label\":\"Engine speed\",\"unit\":\"rpm\","
+                + "\"decimals\":2000000000}],\"samples\":[[0,0,812.5]]}";
+        Recording r = RecordingFile.read(new java.io.ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8)));
+        // Checked first, so that a reader without the limit fails here and not by exhausting the test JVM.
+        assertEquals(Recording.Channel.MAX_DECIMALS, r.channels().get(0).decimals());
+        assertEquals("time [s],Engine speed [rpm]\n0.000,812.500000000000000\n", csv(r, CsvFormat.DEFAULT));
+    }
+
+    /** The same limit for a channel that does not come from a file. */
+    @Test
+    public void channelDecimalsAreLimitedHoweverTheChannelIsMade() throws Exception {
+        Recording.Builder b = new Recording.Builder(0);
+        int c = b.channel(new Recording.Channel(RecordingTestData.RPM, "Engine speed", "rpm", null,
+                Integer.MAX_VALUE, ValueDefinition.Source.STANDARD));
+        b.sample(0, c, 0.5, null);
+        Recording r = b.build();
+        assertEquals(Recording.Channel.MAX_DECIMALS, r.channels().get(0).decimals());
+        assertEquals("time [s],Engine speed [rpm]\n0.000,0.500000000000000\n", csv(r, CsvFormat.DEFAULT));
+    }
+
+    /**
+     * An Error inside the export (the case found was an OutOfMemoryError while formatting a
+     * number) is reported like any other failure: it does not escape the background task.
+     */
+    @Test
+    public void errorInsideTheExportIsReportedAsAFailureAndLeavesNoFile() {
+        File target = new File(tmp.getRoot(), "error.csv");
+        OutOfMemoryError thrown = new OutOfMemoryError("simulated");
+        java.util.List<String> events = new java.util.ArrayList<>();
+        Exception[] failed = {null};
+        // Both executors run in place, so the Error thrown by onProgress comes up through the export.
+        new CsvExportJob(RecordingTestData.sample(), CsvFormat.DEFAULT, Units.UnitSystem.METRIC, target)
+                .start(Runnable::run, Runnable::run, new CsvExportJob.Callback() {
+                    @Override
+                    public void onProgress(int done, int total) {
+                        events.add("progress");
+                        throw thrown;
+                    }
+
+                    @Override
+                    public void onFinished(File file, boolean shareAfterExport) {
+                        events.add("finished");
+                    }
+
+                    @Override
+                    public void onCancelled() {
+                        events.add("cancelled");
+                    }
+
+                    @Override
+                    public void onFailed(Exception error) {
+                        events.add("failed");
+                        failed[0] = error;
+                    }
+                });
+        assertEquals(java.util.List.of("progress", "failed"), events);
+        assertSame(thrown, failed[0].getCause());
+        assertFalse(target.exists());
+        assertFalse(new File(tmp.getRoot(), "error.csv.part").exists());
     }
 
     @Test

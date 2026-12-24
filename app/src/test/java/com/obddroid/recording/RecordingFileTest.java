@@ -112,6 +112,29 @@ public class RecordingFileTest {
         }
     }
 
+    private static String withDecimals(String decimals) {
+        return "{\"format\":\"obddroid-recording\",\"version\":1,\"startedAt\":0,"
+                + "\"channels\":[{\"key\":\"01/0C/v\",\"decimals\":" + decimals + "}],\"samples\":[[0,0,1.5]]}";
+    }
+
+    /** The count goes into a number format, so a wild one in a file must not get past the reader. */
+    @Test
+    public void uiExp04_decimalsOutsideTheRangeAreBroughtIntoIt() throws Exception {
+        assertEquals(15, Recording.Channel.MAX_DECIMALS);
+        assertEquals(15, read(withDecimals("2000000000")).channels().get(0).decimals());
+        assertEquals(15, read(withDecimals("16")).channels().get(0).decimals());
+        assertEquals(15, read(withDecimals("15")).channels().get(0).decimals());
+        assertEquals(3, read(withDecimals("3")).channels().get(0).decimals());
+        assertEquals(0, read(withDecimals("-2000000000")).channels().get(0).decimals());
+    }
+
+    @Test
+    public void uiExp04_decimalsThatAreNotAWholeNumberAreAnError() throws Exception {
+        for (String decimals : new String[] {"2.5", "1e30", "2147483648", "\"many\"", "null", "[2]"}) {
+            expectFormatError(withDecimals(decimals), null);
+        }
+    }
+
     @Test
     public void unknownMembersAreSkipped() throws Exception {
         Recording r = read("{\"format\":\"obddroid-recording\",\"version\":1,\"note\":{\"a\":[1,2]},\"startedAt\":7,"

@@ -1,7 +1,9 @@
 package com.obddroid.ui.helpers;
 
+import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.LayoutInflater;
@@ -95,6 +97,9 @@ public class StateCleanupDialog {
 
         dialog.show();
 
+        // The activity may be gone by the time the worker is done (obd-dow)
+        CleanupDialogEnd.Host host = hostOf(context);
+
         // Run cleanup on background thread
         Handler mainHandler = new Handler(Looper.getMainLooper());
 
@@ -140,11 +145,7 @@ public class StateCleanupDialog {
 
                 // Cleanup complete
                 mainHandler.post(() -> {
-                    dialog.dismiss();
-
-                    if (callback != null) {
-                        callback.onComplete(success);
-                    }
+                    finish(host, dialog, callback, success);
 
                     log.info("Async state cleanup complete: " + (success ? "SUCCESS" : "ERRORS"));
                 });
@@ -152,13 +153,7 @@ public class StateCleanupDialog {
             } catch (Exception e) {
                 log.severe("Error during async cleanup: " + e.getMessage());
 
-                mainHandler.post(() -> {
-                    dialog.dismiss();
-
-                    if (callback != null) {
-                        callback.onComplete(false);
-                    }
-                });
+                mainHandler.post(() -> finish(host, dialog, callback, false));
             }
         }, "StateCleanup-Thread").start();
     }
@@ -205,6 +200,9 @@ public class StateCleanupDialog {
 
         dialog.show();
 
+        // The activity may be gone by the time the worker is done (obd-dow)
+        CleanupDialogEnd.Host host = hostOf(context);
+
         // Run cleanup with detailed progress
         Handler mainHandler = new Handler(Looper.getMainLooper());
 
@@ -214,7 +212,7 @@ public class StateCleanupDialog {
                 mainHandler.post(() -> {
                     statusView.setText(R.string.cleanup_stopping_service);
                     stepView.setText(R.string.cleanup_step_1_of_6);
-                    if (callback != null) callback.onProgress(1, "Stopping service");
+                    progress(host, callback, 1, "Stopping service");
                 });
                 Thread.sleep(300);
 
@@ -222,7 +220,7 @@ public class StateCleanupDialog {
                 mainHandler.post(() -> {
                     statusView.setText(R.string.cleanup_clearing_data_collections);
                     stepView.setText(R.string.cleanup_step_2_of_6);
-                    if (callback != null) callback.onProgress(2, "Clearing data");
+                    progress(host, callback, 2, "Clearing data");
                 });
                 Thread.sleep(300);
 
@@ -230,7 +228,7 @@ public class StateCleanupDialog {
                 mainHandler.post(() -> {
                     statusView.setText(R.string.cleanup_clearing_ecu_addresses);
                     stepView.setText(R.string.cleanup_step_3_of_6);
-                    if (callback != null) callback.onProgress(3, "Clearing ECU addresses");
+                    progress(host, callback, 3, "Clearing ECU addresses");
                 });
                 Thread.sleep(300);
 
@@ -241,13 +239,13 @@ public class StateCleanupDialog {
                             ? "Resetting adapter (ATZ)..."
                             : "Resetting adapter (ATD)...");
                         stepView.setText(R.string.cleanup_step_4_of_6);
-                        if (callback != null) callback.onProgress(4, "Resetting adapter");
+                        progress(host, callback, 4, "Resetting adapter");
                     });
                 } else {
                     mainHandler.post(() -> {
                         statusView.setText(R.string.cleanup_skipping_adapter_reset);
                         stepView.setText(R.string.cleanup_step_4_of_6);
-                        if (callback != null) callback.onProgress(4, "Skipping adapter reset");
+                        progress(host, callback, 4, "Skipping adapter reset");
                     });
                     Thread.sleep(300);
                 }
@@ -259,7 +257,7 @@ public class StateCleanupDialog {
                 mainHandler.post(() -> {
                     statusView.setText(R.string.cleanup_clearing_application_state);
                     stepView.setText(R.string.cleanup_step_5_of_6);
-                    if (callback != null) callback.onProgress(5, "Clearing app state");
+                    progress(host, callback, 5, "Clearing app state");
                 });
                 Thread.sleep(300);
 
@@ -267,27 +265,69 @@ public class StateCleanupDialog {
                 mainHandler.post(() -> {
                     statusView.setText(R.string.cleanup_validating_cleanup);
                     stepView.setText(R.string.cleanup_step_6_of_6);
-                    if (callback != null) callback.onProgress(6, "Validating");
+                    progress(host, callback, 6, "Validating");
                 });
                 Thread.sleep(300);
 
                 // Complete
-                mainHandler.post(() -> {
-                    dialog.dismiss();
-                    if (callback != null) {
-                        callback.onComplete(success);
-                    }
-                });
+                mainHandler.post(() -> finish(host, dialog, callback, success));
 
             } catch (Exception e) {
                 log.severe("Error during async cleanup: " + e.getMessage());
-                mainHandler.post(() -> {
-                    dialog.dismiss();
-                    if (callback != null) {
-                        callback.onComplete(false);
-                    }
-                });
+                mainHandler.post(() -> finish(host, dialog, callback, false));
             }
         }, "StateCleanup-Thread").start();
+    }
+
+    /**
+     * The last step of both workers: closes the dialog and reports the result, unless the activity that
+     * opened the dialog is finishing or destroyed (see {@link CleanupDialogEnd}).
+     */
+    private static void finish(CleanupDialogEnd.Host host, Dialog dialog, Callback callback, boolean success) {
+        CleanupDialogEnd.Shown shown = new CleanupDialogEnd.Shown() {
+            @Override
+            public boolean isShowing() {
+                return dialog.isShowing();
+            }
+
+            @Override
+            public void dismiss() {
+                dialog.dismiss();
+            }
+        };
+        Runnable report = callback == null ? null : () -> callback.onComplete(success);
+        if (!CleanupDialogEnd.finish(host, shown, report)) {
+            log.info("State cleanup ended after its screen closed: dialog and callback left alone");
+        }
+    }
+
+    /** A progress step for the caller, unless the activity that opened the dialog is gone. */
+    private static void progress(CleanupDialogEnd.Host host, ProgressCallback callback, int step, String message) {
+        if (callback != null && CleanupDialogEnd.hostAlive(host)) {
+            callback.onProgress(step, message);
+        }
+    }
+
+    /** The activity behind a context, or null when the context belongs to none. */
+    private static CleanupDialogEnd.Host hostOf(Context context) {
+        Context current = context;
+        while (current instanceof ContextWrapper) {
+            if (current instanceof Activity) {
+                Activity activity = (Activity) current;
+                return new CleanupDialogEnd.Host() {
+                    @Override
+                    public boolean isFinishing() {
+                        return activity.isFinishing();
+                    }
+
+                    @Override
+                    public boolean isDestroyed() {
+                        return activity.isDestroyed();
+                    }
+                };
+            }
+            current = ((ContextWrapper) current).getBaseContext();
+        }
+        return null;
     }
 }

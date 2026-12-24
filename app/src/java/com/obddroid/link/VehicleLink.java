@@ -35,6 +35,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
  *       next one: one-shot requests pre-empt polling but never interrupt a request.</li>
  *   <li>{@link #state()} is the client's link state (spec 10), plus {@link LinkState#CONNECTING}
  *       while the transport opens and {@link LinkState#STOPPED} after {@link #stopPolling()}.</li>
+ *   <li>A connection that ends (a disconnect, a lost link, another connection opening) takes
+ *       its vehicle's values out of the store and its poll plan with it: the next connection
+ *       starts with neither, since it may be to another vehicle.</li>
  *   <li>When every polled PID is suspended the link asks whether the vehicle answers at all; if
  *       not, the state is {@link LinkState#NO_VEHICLE_DATA}. It then asks again now and then, less
  *       and less often; once the vehicle answers, the state and polling recover.</li>
@@ -165,6 +168,8 @@ public final class VehicleLink {
             } else if (previous == LinkState.NO_VEHICLE_DATA && isVehicleConnected()) {
                 resumePlannedPids(); // they were suspended because the vehicle was silent
                 pollingStopped = false; // report that the vehicle is back, polled or not
+            } else if (current == LinkState.LINK_LOST || current == LinkState.DISCONNECTED) {
+                forgetVehicle(); // before the listeners hear of it
             }
             publishState();
         }
@@ -190,7 +195,8 @@ public final class VehicleLink {
     };
 
     /**
-     * @param store where polled and one-shot Service 01 values go; it outlives connections
+     * @param store where polled and one-shot Service 01 values go; it outlives connections, a
+     *     vehicle's values in it do not
      * @param cache supported-PID cache (spec 5.1), or null for none
      */
     public VehicleLink(ValueStore store, SupportedPidCache cache, Clock clock, PidTable table, LinkLogger log) {
@@ -265,8 +271,9 @@ public final class VehicleLink {
 
     /**
      * Opens the transport and runs initialisation (spec 4.2) on the I/O thread. A connection
-     * already open or opening is ended first, as by {@link #disconnect()}. An earlier
-     * {@link #stopPolling()} does not carry over: the new connection reports the vehicle's own state.
+     * already open or opening is ended first, as by {@link #disconnect()}. Nothing carries over
+     * from it: not an earlier {@link #stopPolling()} (the new connection reports the vehicle's own
+     * state), not the poll plan, not the vehicle's values in the store.
      *
      * @param adapterId names the adapter for the supported-PID cache when the vehicle has no VIN
      *     (Bluetooth address, host and port); null uses the adapter's identity line
@@ -285,6 +292,7 @@ public final class VehicleLink {
         Connection wanted = new Connection(opener, own);
         return replaceConnection("connect", wanted, () -> {
             closeClient();
+            forgetVehicle();
             setLinkState(LinkState.DISCONNECTED);
             if (wanted.ended) {
                 return endedResult();
@@ -334,7 +342,8 @@ public final class VehicleLink {
     }
 
     /**
-     * Stops polling and closes the transport. The plan is kept for the next connection.
+     * Stops polling and closes the transport. The poll plan and the vehicle's values in the store
+     * go with the connection; phone sensor values and every definition stay.
      *
      * <p>A connection being opened or initialised, or a request in flight, is given up at once:
      * nothing more is sent, its result is an error, and the next state is
@@ -343,6 +352,7 @@ public final class VehicleLink {
     public LinkCall<Void> disconnect() {
         return replaceConnection("disconnect", null, () -> {
             closeClient();
+            forgetVehicle();
             setLinkState(LinkState.DISCONNECTED);
             return null;
         });
@@ -715,6 +725,18 @@ public final class VehicleLink {
         if (poller != null) {
             poller.setPlan(p);
         }
+    }
+
+    /**
+     * The connection ended or is being replaced: what was read from its vehicle is no longer
+     * current, and what was polled on it may not suit the next one. May run inside a poll (a
+     * request that found the link lost), so the poller is left alone: it cannot poll a lost
+     * link, and takes the next plan like any other.
+     */
+    private void forgetVehicle() {
+        plan = null;
+        currentPlan = null;
+        store.clearVehicleValues();
     }
 
     private void closeClient() {

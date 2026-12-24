@@ -71,15 +71,18 @@ public final class ValueBoard {
 
     /**
      * Brings every row up to the store's state, for a screen coming back from a pause: the
-     * newest reading, or "n/a" when the store marked the PID unavailable meanwhile.
+     * newest reading, or "n/a" when the store marked the PID unavailable meanwhile, or no longer
+     * has the reading the row shows (the store was cleared, or the connection to the vehicle
+     * ended).
      */
     public void refresh(ValueStore store) {
         for (ShownValue row : rows) {
             ValueKey k = row.key();
-            if (store.isUnavailable(k.service(), k.pid())) {
+            DecodedValue current = ValueSelection.current(store, k);
+            if (store.isUnavailable(k.service(), k.pid()) || (current == null && row.isAvailable())) {
                 row.markUnavailable();
             } else {
-                row.update(ValueSelection.current(store, k));
+                row.update(current);
             }
         }
     }

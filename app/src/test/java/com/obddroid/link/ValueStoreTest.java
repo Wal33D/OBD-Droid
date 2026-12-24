@@ -18,6 +18,7 @@ import com.obddroid.link.value.ValueStore;
 import org.junit.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /** The value store (spec 2.2, C18, C19). */
@@ -49,6 +50,11 @@ public class ValueStoreTest {
         @Override
         public void onCleared(int service) {
             events.add("cleared " + service);
+        }
+
+        @Override
+        public void onVehicleValuesCleared() {
+            events.add("vehicle cleared");
         }
     }
 
@@ -118,6 +124,64 @@ public class ValueStoreTest {
         assertFalse(store.isUnavailable(0x02, 0x0B));
         assertTrue(log.events.contains("cleared " + ValueStore.ANY));
         assertNotNull("definitions stay", store.definition(0x01, 0xF101, "value"));
+    }
+
+    /** obd-r5j: what a connection read does not outlive it; the phone's own values do. */
+    @Test
+    public void clearingTheVehiclesValuesKeepsSensorValuesAndEveryDefinition() {
+        store.putAll(decode(0x7E8, "41 0C 1A F8"));
+        store.putAll(decode(0x7E8, "41 0D 3C"));
+        store.register(custom(0xF181));
+        store.publish(0x01, 0xF181, "value", 1.5, null);
+        store.register(sensor(0xF101));
+        store.publish(0x01, 0xF101, "value", 12.0, null);
+        store.markUnavailable(0x01, 0x0A);
+
+        store.clearVehicleValues();
+
+        assertNull(store.latest(0x01, 0x0C, "value"));
+        assertNull(store.latest(0x01, 0x0D, "value"));
+        assertNull("a custom value is computed from the vehicle's replies", store.latest(0x01, 0xF181, "value"));
+        assertFalse(store.isUnavailable(0x01, 0x0A));
+        TestSupport.assertNumber("12.00", store.latest(0x01, 0xF101, "value"));
+        assertEquals(1, store.values(ValueStore.ANY, ValueStore.ANY).size());
+        assertNotNull("definitions stay", store.definition(0x01, 0xF181, "value"));
+        assertNotNull("definitions stay", store.definition(0x01, 0xF101, "value"));
+        assertEquals(2, store.registeredDefinitions().size());
+    }
+
+    @Test
+    public void clearingTheVehiclesValuesTellsThoseWhoWatchedOne() {
+        Log all = new Log();
+        Log rpm = new Log();
+        Log marked = new Log();
+        Log sensorOnly = new Log();
+        Log other = new Log();
+        store.putAll(decode(0x7E8, "41 0C 1A F8"));
+        store.register(sensor(0xF101));
+        store.publish(0x01, 0xF101, "value", 12.0, null);
+        store.markUnavailable(0x01, 0x0A);
+        store.observeAll(all);
+        store.observe(0x01, 0x0C, rpm);
+        store.observe(0x01, 0x0A, marked);
+        store.observe(0x01, 0xF101, sensorOnly);
+        store.observe(0x01, 0x0D, other);
+
+        store.clearVehicleValues();
+
+        assertEquals(Arrays.asList("vehicle cleared"), all.events);
+        assertEquals(Arrays.asList("vehicle cleared"), rpm.events);
+        assertEquals(Arrays.asList("vehicle cleared"), marked.events);
+        assertTrue(sensorOnly.events.toString(), sensorOnly.events.isEmpty());
+        assertTrue(other.events.toString(), other.events.isEmpty());
+
+        store.clearVehicleValues();
+        assertEquals("nothing left to clear, nothing to tell", 1, all.events.size());
+    }
+
+    private static ValueDefinition sensor(int pid) {
+        return ValueDefinition.builder(ValueDefinition.Source.SENSOR, 0x01, pid, "value")
+                .label("GPS speed").unitMetric("km/h").decimals(1).mnemonic("GPS_SPEED").build();
     }
 
     @Test

@@ -96,7 +96,8 @@ public class LiveDataActivity extends AppCompatActivity {
 
     /**
      * Rebuilds the list when a value arrives under a key it does not show yet (vehicle discovery,
-     * a sensor switched on) or values are cleared. Called on the link's thread.
+     * a sensor switched on), values are cleared, or the connection to the vehicle ends. Called
+     * on the link's thread.
      */
     private final ValueStore.Observer valueObserver = new ValueStore.Observer() {
         @Override
@@ -112,6 +113,11 @@ public class LiveDataActivity extends AppCompatActivity {
 
         @Override
         public void onCleared(int service) {
+            postRefresh();
+        }
+
+        @Override
+        public void onVehicleValuesCleared() {
             postRefresh();
         }
     };

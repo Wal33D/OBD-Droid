@@ -6,6 +6,7 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -14,7 +15,9 @@ import com.obddroid.link.elm.ElmReply;
 import com.obddroid.link.elm.ElmStatus;
 import com.obddroid.link.poll.PollPlan;
 import com.obddroid.link.transport.ScriptedTransport;
+import com.obddroid.link.transport.ScriptedTransport.Reply;
 import com.obddroid.link.transport.Transport;
+import com.obddroid.link.value.ValueDefinition;
 import com.obddroid.link.value.ValueKey;
 import com.obddroid.link.value.ValueStore;
 
@@ -206,6 +209,103 @@ public class VehicleLinkTest {
         assertEquals(LinkState.VEHICLE_CONNECTED, l.state());
         assertEquals(Arrays.asList("CONNECTING", "ADAPTER_INIT", "ADAPTER_READY", "SEARCHING", "VEHICLE_CONNECTED"),
                 states);
+    }
+
+    /** obd-r5j: car A's readings and poll plan end with its connection. */
+    @Test
+    public void aDisconnectTakesTheVehiclesValuesAndThePlanWithIt() throws Exception {
+        t.on("010C0D", "41 0C 1A F8 0D 3C\r\r>");
+        VehicleLink l = connected();
+        CountDownLatch rpm = valuesOf(0x0C, 1);
+        l.poll(PollPlan.builder().add(0x0C).add(0x0D).build());
+        assertTrue("no polled values", rpm.await(WAIT, TimeUnit.SECONDS));
+        store.register(ValueDefinition.builder(ValueDefinition.Source.SENSOR, 0x01, 0xF101, "value")
+                .label("GPS speed").unitMetric("km/h").decimals(1).build());
+        store.publish(0x01, 0xF101, "value", 12.0, null);
+        List<String> storeAtDisconnected = new CopyOnWriteArrayList<>();
+        l.addListener(new LinkListener() {
+            @Override
+            public void onStateChanged(LinkState previous, LinkState current) {
+                if (current == LinkState.DISCONNECTED) {
+                    storeAtDisconnected.add(String.valueOf(store.latest(0x01, 0x0C, "value")));
+                }
+            }
+
+            @Override
+            public void onInitStep(int step, String command, String outcome) {
+            }
+        });
+
+        l.disconnect().get(WAIT, TimeUnit.SECONDS);
+
+        assertNull(store.latest(0x01, 0x0C, "value"));
+        assertNull(store.latest(0x01, 0x0D, "value"));
+        assertNull(l.pollPlan());
+        assertEquals("cleared before the listeners hear of the disconnect", Arrays.asList("null"),
+                storeAtDisconnected);
+        TestSupport.assertNumber("12.00", store.latest(0x01, 0xF101, "value"));
+        assertNotNull("definitions stay", store.definition(0x01, 0xF101, "value"));
+    }
+
+    /** obd-r5j: car B is not asked for the PIDs planned for car A, nor shown car A's values. */
+    @Test
+    public void theNextConnectionHasNeitherTheLastVehiclesValuesNorItsPlan() throws Exception {
+        t.on("010C0D", "41 0C 1A F8 0D 3C\r\r>");
+        VehicleLink l = connected();
+        CountDownLatch rpm = valuesOf(0x0C, 1);
+        l.poll(PollPlan.builder().add(0x0C).add(0x0D).build());
+        assertTrue("no polled values", rpm.await(WAIT, TimeUnit.SECONDS));
+
+        // No disconnect in between: the new connection replaces the open one.
+        ScriptedTransport t2 = new ScriptedTransport(clock);
+        expectAdapterInit(t2);
+        expectCanVehicle(t2).on("ATI", "ELM327 v1.5\r\r>");
+        assertTrue(l.connect(t2, noVin(), null).get(WAIT, TimeUnit.SECONDS).vehicleConnected());
+        l.raw("ATI", 1_000).get(WAIT, TimeUnit.SECONDS); // anything polled would have gone out by now
+
+        assertNull(l.pollPlan());
+        assertNull(store.latest(0x01, 0x0C, "value"));
+        assertNull(store.latest(0x01, 0x0D, "value"));
+        for (String sent : t2.sent()) {
+            assertFalse("polled on the next vehicle: " + t2.sent(), sent.startsWith("010C"));
+        }
+    }
+
+    /** obd-r5j: after a drop the last numbers are not current either. */
+    @Test
+    public void aLostLinkTakesTheVehiclesValuesAndThePlanWithIt() throws Exception {
+        expectAdapterInit(t);
+        expectCanVehicle(t)
+                .expect("010C", "41 0C 1A F8\r\r>")
+                .expect("010C", Reply.text("41 0C").thenEndOfStream());
+        VehicleLink l = link(null);
+        assertTrue(l.connect(t, noVin(), null).get(WAIT, TimeUnit.SECONDS).vehicleConnected());
+        CountDownLatch lost = new CountDownLatch(1);
+        List<String> storeWhenLost = new CopyOnWriteArrayList<>();
+        l.addListener(new LinkListener() {
+            @Override
+            public void onStateChanged(LinkState previous, LinkState current) {
+                if (current == LinkState.LINK_LOST) {
+                    storeWhenLost.add(String.valueOf(store.latest(0x01, 0x0C, "value")));
+                    lost.countDown();
+                }
+            }
+
+            @Override
+            public void onInitStep(int step, String command, String outcome) {
+            }
+        });
+        CountDownLatch rpm = valuesOf(0x0C, 1);
+        l.poll(PollPlan.builder().add(0x0C).build());
+        assertTrue("no polled values", rpm.await(WAIT, TimeUnit.SECONDS));
+        assertTrue("the link was not lost", lost.await(WAIT, TimeUnit.SECONDS));
+        l.clearFocus().get(WAIT, TimeUnit.SECONDS); // the poll that found the link lost is over
+
+        assertEquals(LinkState.LINK_LOST, l.state());
+        assertEquals(Arrays.asList("null"), storeWhenLost);
+        assertNull(store.latest(0x01, 0x0C, "value"));
+        assertNull(l.pollPlan());
+        assertFalse(store.isUnavailable(0x01, 0x0C));
     }
 
     @Test

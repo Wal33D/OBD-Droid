@@ -14,6 +14,7 @@ import com.obddroid.link.decode.MonitorTest;
 import com.obddroid.link.elm.ElmReply;
 import com.obddroid.link.elm.ElmSession;
 import com.obddroid.link.elm.ElmStatus;
+import com.obddroid.link.poll.PollPlan;
 import com.obddroid.link.transport.ScriptedTransport;
 import com.obddroid.link.transport.ScriptedTransport.Reply;
 import com.obddroid.link.transport.Transport;
@@ -62,6 +63,10 @@ public class CancelledCallTest {
      * way and is read later.
      */
     private Transport cancelledDuring(final String command) {
+        return cancelledDuring(t, command);
+    }
+
+    private static Transport cancelledDuring(final ScriptedTransport adapter, final String command) {
         return new Transport() {
             private boolean armed;
 
@@ -70,7 +75,7 @@ public class CancelledCallTest {
                 if (new String(data, StandardCharsets.US_ASCII).trim().equals(command)) {
                     armed = true;
                 }
-                t.write(data);
+                adapter.write(data);
             }
 
             @Override
@@ -80,12 +85,12 @@ public class CancelledCallTest {
                     Thread.currentThread().interrupt();
                     return 0;
                 }
-                return t.read(buffer, timeoutMillis);
+                return adapter.read(buffer, timeoutMillis);
             }
 
             @Override
             public void close() {
-                t.close();
+                adapter.close();
             }
         };
     }
@@ -411,6 +416,234 @@ public class CancelledCallTest {
         assertTrue(next.toString(), next.isOk());
         assertTrue(call.isCancelled());
         assertFalse("not a lost link: " + states, states.contains("LINK_LOST"));
+        assertEquals(LinkState.VEHICLE_CONNECTED, link.state());
+    }
+
+    // ---- the connect call itself --------------------------------------------------------------
+
+    /** What a connection sends with the default options: spec 4.2 steps 2-13 on the scripted CAN vehicle. */
+    private static final List<String> CONNECT_COMMANDS = Arrays.asList("ATZ", "ATE0", "ATL0", "ATS1", "ATH0",
+            "ATAT1", "ATSP0", "ATI", "AT@1", "ATRV", "0100", "ATDPN", "0902");
+
+    /** Scripts a whole connection; the reply to the VIN request is never read by these tests. */
+    private static ScriptedTransport expectConnection(ScriptedTransport adapter) {
+        expectAdapterInit(adapter);
+        expectCanVehicle(adapter);
+        return adapter.expect("0902", "NO DATA\r\r>");
+    }
+
+    /** Records the client's state changes and init steps in the order they were reported. */
+    private static List<String> eventsOf(ObdClient client) {
+        final List<String> events = new ArrayList<>();
+        client.addListener(new LinkListener() {
+            @Override
+            public void onStateChanged(LinkState previous, LinkState current) {
+                events.add(current.name());
+            }
+
+            @Override
+            public void onInitStep(int step, String command, String outcome) {
+                events.add(step + " " + command + " " + outcome);
+            }
+        });
+        return events;
+    }
+
+    @Test
+    public void aConnectCancelledDuringEchoOffSendsNothingMoreAndEndsDisconnected() {
+        expectConnection(t);
+        ObdClient client = new ObdClient(cancelledDuring("ATE0"), t.clock(), LinkOptions.builder().build(),
+                TestSupport.table(), LinkLogger.NONE);
+        List<String> events = eventsOf(client);
+
+        InitResult r = client.initialize();
+
+        assertEquals(Arrays.asList("ATZ", "ATE0"), t.sent());
+        assertEquals(LinkState.DISCONNECTED, r.state());
+        assertEquals(ObdError.CANCELLED, r.error());
+        assertFalse(r.adapterReady());
+        assertEquals(LinkState.DISCONNECTED, client.state());
+        assertTrue("the transport is closed", t.isClosed());
+        assertEquals(Arrays.asList("ADAPTER_INIT", "1 null ok", "2 ATZ ok", "3 ATE0 cancelled", "DISCONNECTED"),
+                events);
+        assertTrue("the cancel request is still on the thread for the caller", Thread.interrupted());
+    }
+
+    @Test
+    public void aConnectCancelledDuringTheVoltageReadDoesNotGoOnToTheVehicle() {
+        expectConnection(t);
+        ObdClient client = new ObdClient(cancelledDuring("ATRV"), t.clock(), LinkOptions.builder().build(),
+                TestSupport.table(), LinkLogger.NONE);
+        List<String> events = eventsOf(client);
+
+        InitResult r = client.initialize();
+
+        assertEquals(CONNECT_COMMANDS.subList(0, CONNECT_COMMANDS.indexOf("ATRV") + 1), t.sent());
+        assertEquals(LinkState.DISCONNECTED, r.state());
+        assertEquals(ObdError.CANCELLED, r.error());
+        assertEquals(LinkState.DISCONNECTED, client.state());
+        assertTrue("the transport is closed", t.isClosed());
+        assertEquals("10 ATRV cancelled", events.get(events.size() - 2));
+        assertEquals("DISCONNECTED", events.get(events.size() - 1));
+        assertFalse(events.toString(), events.contains("ADAPTER_READY"));
+        assertTrue(Thread.interrupted());
+    }
+
+    @Test
+    public void aConnectCancelledDuringAnyStepSendsNothingMoreAndEndsDisconnected() {
+        for (String command : CONNECT_COMMANDS) {
+            ScriptedTransport adapter = expectConnection(TestSupport.transport());
+            ObdClient client = new ObdClient(cancelledDuring(adapter, command), adapter.clock(),
+                    LinkOptions.builder().build(), TestSupport.table(), LinkLogger.NONE);
+            List<String> events = eventsOf(client);
+
+            InitResult r = client.initialize();
+
+            assertTrue(command, Thread.interrupted());
+            assertEquals(command, CONNECT_COMMANDS.subList(0, CONNECT_COMMANDS.indexOf(command) + 1), adapter.sent());
+            assertEquals(command, LinkState.DISCONNECTED, r.state());
+            assertEquals(command, ObdError.CANCELLED, r.error());
+            assertNull(command, r.adapter());
+            assertNull(command, r.supportedPids());
+            assertEquals(command, LinkState.DISCONNECTED, client.state());
+            assertTrue(command + ": the transport is closed", adapter.isClosed());
+            assertEquals(command + ": " + events, "DISCONNECTED", events.get(events.size() - 1));
+            for (String state : new String[] {"LINK_LOST", "NO_VEHICLE_DATA", "VEHICLE_CONNECTED"}) {
+                assertFalse(command + ": " + events, events.contains(state));
+            }
+        }
+    }
+
+    @Test
+    public void aConnectCancelledDuringACustomInitCommandDoesNotSendTheNextOne() {
+        expectAdapterInit(t, "ATAT1", "ATI", null, "AT@1", null, "ATRV", null);
+        t.expect("ATCAF1", "OK\r\r>");
+        t.on("ATCFC1", "OK\r\r>").on("ATI", "ELM327 v1.5\r\r>").on("AT@1", "?\r\r>").on("ATRV", "12.6V\r\r>");
+        ObdClient client = new ObdClient(cancelledDuring("ATCAF1"), t.clock(),
+                LinkOptions.builder().customInitCommand("ATCAF1").customInitCommand("ATCFC1").build(),
+                TestSupport.table(), LinkLogger.NONE);
+        List<String> events = eventsOf(client);
+
+        InitResult r = client.initialize();
+
+        assertEquals(Arrays.asList("ATZ", "ATE0", "ATL0", "ATS1", "ATH0", "ATAT1", "ATSP0", "ATCAF1"), t.sent());
+        assertEquals(LinkState.DISCONNECTED, r.state());
+        assertEquals(ObdError.CANCELLED, r.error());
+        assertTrue("the transport is closed", t.isClosed());
+        assertEquals("9 custom 1 cancelled", events.get(events.size() - 2));
+        assertEquals("DISCONNECTED", events.get(events.size() - 1));
+        assertTrue(Thread.interrupted());
+    }
+
+    @Test
+    public void aConnectCancelledBeforeItsFirstCommandSendsNothing() {
+        expectConnection(t);
+        ObdClient client = TestSupport.client(t, LinkOptions.builder().build());
+
+        Thread.currentThread().interrupt();
+        InitResult r = client.initialize();
+
+        assertEquals(new ArrayList<String>(), t.sent());
+        assertEquals(LinkState.DISCONNECTED, r.state());
+        assertEquals(ObdError.CANCELLED, r.error());
+        assertEquals(LinkState.DISCONNECTED, client.state());
+        assertTrue("the transport is closed", t.isClosed());
+        assertTrue(Thread.interrupted());
+    }
+
+    /** A link on the virtual clock whose state changes go to {@code states}. */
+    private VehicleLink linkReporting(final List<String> states) {
+        final VirtualClock clock = t.clock();
+        link = new VehicleLink(new ValueStore(TestSupport.table(), clock), null, clock, TestSupport.table(), null,
+                (lock, ms) -> clock.advance(ms));
+        link.addListener(new LinkListener() {
+            @Override
+            public void onStateChanged(LinkState previous, LinkState current) {
+                states.add(current.name());
+            }
+
+            @Override
+            public void onInitStep(int step, String command, String outcome) {
+            }
+        });
+        return link;
+    }
+
+    private static void assertCancelled(LinkCall<?> call) throws Exception {
+        try {
+            call.get(WAIT, TimeUnit.SECONDS);
+            fail("cancelled call returned a value");
+        } catch (CancellationException expected) {
+            // as it should
+        }
+    }
+
+    @Test
+    public void cancellingTheConnectCallOnTheLinkEndsItLikeADisconnect() throws Exception {
+        expectConnection(t);
+        final List<String> states = new CopyOnWriteArrayList<>();
+        final List<String> own = new CopyOnWriteArrayList<>();
+        linkReporting(states);
+        CountDownLatch waiting = new CountDownLatch(1);
+
+        LinkCall<InitResult> call = link.connect(() -> waitingForACancelDuring("ATE0", waiting),
+                LinkOptions.builder().build(), null, new LinkListener() {
+                    @Override
+                    public void onStateChanged(LinkState previous, LinkState current) {
+                        own.add(current.name());
+                    }
+
+                    @Override
+                    public void onInitStep(int step, String command, String outcome) {
+                    }
+                });
+        assertTrue(waiting.await(WAIT, TimeUnit.SECONDS));
+        assertTrue(call.cancel(true));
+        assertCancelled(call);
+        // The next call runs once the cancelled one has left the I/O thread.
+        ObdResult<List<DecodedValue>> next = link.readCurrent(0x0C).get(WAIT, TimeUnit.SECONDS);
+
+        assertEquals(Arrays.asList("ATZ", "ATE0"), t.sent());
+        assertTrue("the transport is closed", t.isClosed());
+        assertEquals(Arrays.asList("CONNECTING", "ADAPTER_INIT", "DISCONNECTED"), states);
+        assertEquals("the connection's own listener hears the end too", states, own);
+        assertEquals(LinkState.DISCONNECTED, link.state());
+        assertNull(link.adapterInfo());
+        assertEquals("as when not connected", ObdError.NOT_SUPPORTED, next.error());
+        assertTrue(call.isCancelled());
+    }
+
+    @Test
+    public void aConnectCallCancelledWhileSearchingLeavesNothingOfTheConnectionOnTheLink() throws Exception {
+        expectConnection(t);
+        final List<String> states = new CopyOnWriteArrayList<>();
+        linkReporting(states);
+        CountDownLatch waiting = new CountDownLatch(1);
+
+        LinkCall<InitResult> call = link.connect(waitingForACancelDuring("ATDPN", waiting),
+                LinkOptions.builder().build(), null);
+        assertTrue(waiting.await(WAIT, TimeUnit.SECONDS));
+        assertTrue(call.cancel(true));
+        assertCancelled(call);
+        link.poll(PollPlan.builder().add(0x0C, 100).build()).get(WAIT, TimeUnit.SECONDS);
+        ObdResult<List<DecodedValue>> next = link.readCurrent(0x0C).get(WAIT, TimeUnit.SECONDS);
+
+        assertEquals(CONNECT_COMMANDS.subList(0, CONNECT_COMMANDS.indexOf("ATDPN") + 1), t.sent());
+        assertTrue("the transport is closed", t.isClosed());
+        assertEquals(Arrays.asList("CONNECTING", "ADAPTER_INIT", "ADAPTER_READY", "SEARCHING", "DISCONNECTED"), states);
+        assertEquals(LinkState.DISCONNECTED, link.state());
+        assertNull(link.adapterInfo());
+        assertNull(link.protocol());
+        assertNull(link.supportedPids());
+        assertEquals(ObdError.NOT_SUPPORTED, next.error());
+
+        // The link is free for the next connection.
+        ScriptedTransport second = new ScriptedTransport(t.clock());
+        expectAdapterInit(second);
+        expectCanVehicle(second);
+        InitResult r = link.connect(second, LinkOptions.builder().readVinAtInit(false).build(), null)
+                .get(WAIT, TimeUnit.SECONDS);
+        assertTrue("connected again: " + r.error(), r.vehicleConnected());
         assertEquals(LinkState.VEHICLE_CONNECTED, link.state());
     }
 }

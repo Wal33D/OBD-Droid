@@ -239,6 +239,11 @@ public final class ObdClient {
      * Runs the whole initialisation sequence of spec 4.2, steps 1–13. If the adapter does not answer
      * or the link is lost, the transport is closed and the client cannot be used afterwards.
      *
+     * <p>An interrupt of the calling thread cancels the connection (spec 12): whichever step it
+     * lands in, nothing more is sent, the transport is closed and the result is
+     * {@link LinkState#DISCONNECTED} with {@link ObdError#CANCELLED}, as after {@link #close()}.
+     * The interrupt stays on the thread for the caller.
+     *
      * <p>The reset puts the adapter back on functional addressing, so an ECU selected before the
      * call is no longer selected after it, and it is not selected again (spec 4.5): the caller
      * calls {@link #selectEcu} again if it still wants one ECU.
@@ -249,7 +254,11 @@ public final class ObdClient {
         selectedEcu = EcuMessage.UNKNOWN_ECU;
         replyFilterSet = false;
         setState(LinkState.ADAPTER_INIT);
-        if (session.drain(DRAIN_SILENCE_MILLIS, DRAIN_MAX_MILLIS) < 0) {
+        int drained = session.drain(DRAIN_SILENCE_MILLIS, DRAIN_MAX_MILLIS);
+        if (connectCancelled()) {
+            return cancelledResult();
+        }
+        if (drained < 0) {
             return linkLostResult();
         }
         step(1, null, "ok");
@@ -258,6 +267,9 @@ public final class ObdClient {
         if (!reset.isOk() && !reset.status().isLinkFailure()) {
             step(2, "ATZ", outcome(reset));
             reset = send("ATWS", RESET_TIMEOUT_MILLIS);
+        }
+        if (connectCancelled()) {
+            return cancelledResult();
         }
         if (reset.status().isLinkFailure()) {
             return linkLostResult();
@@ -279,6 +291,9 @@ public final class ObdClient {
         String atCommand = wanted == LinkOptions.AdaptiveTiming.ADAPTER ? "ATAT1"
                 : wanted == LinkOptions.AdaptiveTiming.ADAPTER_AGGRESSIVE ? "ATAT2" : "ATAT0";
         ElmReply at = initStep(7, atCommand);
+        if (connectCancelled()) {
+            return cancelledResult();
+        }
         timing = wanted;
         if ((wanted == LinkOptions.AdaptiveTiming.ADAPTER || wanted == LinkOptions.AdaptiveTiming.ADAPTER_AGGRESSIVE)
                 && (at == null || !at.isOk())) {
@@ -294,6 +309,9 @@ public final class ObdClient {
 
         int n = 0;
         for (String command : options.customInitCommands()) {
+            if (connectCancelled()) {
+                return cancelledResult();
+            }
             n++;
             if (options.isDisabled(command)) {
                 step(9, "custom " + n, "skipped");
@@ -316,12 +334,15 @@ public final class ObdClient {
         }
         ElmReply rv = initStep(10, "ATRV");
         voltage = rv != null && rv.isOk() ? AdapterInfo.parseVoltage(rv.firstLine()) : null;
+        if (connectCancelled()) {
+            return cancelledResult();
+        }
         if (isLinkGone()) {
             return linkLostResult();
         }
         adapterReady = true;
         setState(LinkState.ADAPTER_READY);
-        return connectVehicle();
+        return connectVehicle(!reinitializing);
     }
 
     /**
@@ -329,8 +350,19 @@ public final class ObdClient {
      * {@code ATDPN}, walk the supported-PID ranges and read the VIN. Partial results allowed.
      */
     public synchronized InitResult connectVehicle() {
+        return connectVehicle(false);
+    }
+
+    /**
+     * @param connecting these steps end the connect call itself ({@link #initialize}), so a
+     *     cancelled call ends the connection; otherwise a cancelled call leaves the link open
+     */
+    private InitResult connectVehicle(boolean connecting) {
         setState(LinkState.SEARCHING);
         Classified first = detect();
+        if (connecting && connectCancelled()) {
+            return cancelledResult();
+        }
         if (isLinkGone()) {
             return linkLostResult();
         }
@@ -368,6 +400,9 @@ public final class ObdClient {
         if (!vinRead && options.readVinAtInit()) {
             ObdResult<List<VehicleInfo>> v = readVehicleInfo(VehicleInfo.VIN);
             vinInfo = v.isOk() ? v.value() : null;
+        }
+        if (connecting && connectCancelled()) {
+            return cancelledResult();
         }
         step(13, null, "ok");
         if (isLinkGone()) {
@@ -1182,10 +1217,14 @@ public final class ObdClient {
         return reply;
     }
 
+    /** One step of {@link #initialize}; null when it was not sent: disabled, or the connection cancelled. */
     private ElmReply initStep(int step, String command) {
         if (options.isDisabled(command)) {
             step(step, command, "skipped");
             return null;
+        }
+        if (connectCancelled()) {
+            return null; // not a step any more: initialize() ends the connection
         }
         ElmReply r = send(command, AT_TIMEOUT_MILLIS);
         step(step, command, outcome(r));
@@ -1356,6 +1395,20 @@ public final class ObdClient {
         } finally {
             reinitializing = false;
         }
+    }
+
+    /**
+     * True when the call that is connecting was cancelled (spec 12): its thread is interrupted.
+     * Never during a re-initialisation, which runs inside another request on an open link.
+     */
+    private boolean connectCancelled() {
+        return !reinitializing && Thread.currentThread().isInterrupted();
+    }
+
+    /** A cancelled connection ends as after {@link #close()}: transport closed, nothing more sent. */
+    private InitResult cancelledResult() {
+        setState(LinkState.DISCONNECTED);
+        return new InitResult(LinkState.DISCONNECTED, ObdError.CANCELLED, null, null, null);
     }
 
     private InitResult linkLostResult() {

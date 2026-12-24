@@ -175,6 +175,25 @@ public class NewEngineLinkTest {
     }
 
     @Test
+    public void usbConnectionsAskForTheChosenSerialSpeed() {
+        // obd-007: the picker's "Serial speed" reaches the USB transport, read at each connection.
+        assertEquals("no source: only the usual speeds", 0, link.currentUsbSpeed());
+        int[] saved = {500000};
+        link.setUsbSpeed(() -> saved[0]);
+        assertEquals(500000, link.currentUsbSpeed());
+        saved[0] = 9600;
+        assertEquals(9600, link.currentUsbSpeed());
+        saved[0] = -5;
+        assertEquals(0, link.currentUsbSpeed());
+        link.setUsbSpeed(() -> {
+            throw new IllegalStateException("no preferences");
+        });
+        assertEquals(0, link.currentUsbSpeed());
+        link.setUsbSpeed(null);
+        assertEquals(0, link.currentUsbSpeed());
+    }
+
+    @Test
     public void unreadableSettingsConnectOnTheDefaults() throws Exception {
         List<String> received = new CopyOnWriteArrayList<>();
         try (ServerSocket server = new ServerSocket(0)) {

@@ -63,6 +63,58 @@ public class AndroidTransportsTest {
         assertEquals("tcp:192.168.0.10:35000", TcpTransport.adapterId(" 192.168.0.10 ", 35000));
     }
 
+    /** Records which kind of socket each try asked for; the kinds in {@code failing} do not connect. */
+    private static BluetoothSppTransport.Attempt<String> sockets(List<Boolean> asked, Boolean... failing) {
+        return secure -> {
+            asked.add(secure);
+            if (Arrays.asList(failing).contains(secure)) {
+                throw new IOException(secure ? "no bond" : "refused");
+            }
+            return secure ? "secure socket" : "insecure socket";
+        };
+    }
+
+    @Test
+    public void theSecureSwitchDecidesWhichBluetoothSocketIsTriedFirst() throws IOException {
+        // obd-007: the picker's "Try a secure Bluetooth connection first".
+        List<Boolean> asked = new ArrayList<>();
+        assertEquals("secure socket", BluetoothSppTransport.connectInOrder(true, sockets(asked)));
+        assertEquals(Collections.singletonList(true), asked);
+
+        asked.clear();
+        assertEquals("insecure socket", BluetoothSppTransport.connectInOrder(false, sockets(asked)));
+        assertEquals(Collections.singletonList(false), asked);
+    }
+
+    @Test
+    public void theOtherKindOfBluetoothSocketIsTheFallback() throws IOException {
+        // Spec 3.1: a secure socket that fails is retried once insecure.
+        List<Boolean> asked = new ArrayList<>();
+        assertEquals("insecure socket", BluetoothSppTransport.connectInOrder(true, sockets(asked, true)));
+        assertEquals(Arrays.asList(true, false), asked);
+
+        asked.clear();
+        assertEquals("secure socket", BluetoothSppTransport.connectInOrder(false, sockets(asked, false)));
+        assertEquals(Arrays.asList(false, true), asked);
+    }
+
+    @Test
+    public void whenNeitherBluetoothSocketConnectsBothFailuresAreNamed() {
+        for (boolean secureFirst : new boolean[] {true, false}) {
+            List<Boolean> asked = new ArrayList<>();
+            try {
+                BluetoothSppTransport.connectInOrder(secureFirst, sockets(asked, true, false));
+                fail("connected");
+            } catch (IOException e) {
+                assertEquals("Bluetooth connection failed (secure: no bond; insecure: refused)", e.getMessage());
+                // The last failure is the cause, the first one is kept beside it.
+                assertEquals(secureFirst ? "refused" : "no bond", e.getCause().getMessage());
+                assertEquals(secureFirst ? "no bond" : "refused", e.getSuppressed()[0].getMessage());
+            }
+            assertEquals(Arrays.asList(secureFirst, !secureFirst), asked);
+        }
+    }
+
     @Test
     public void cancellingClosesTheSocketBeingConnected() throws IOException {
         AtomicInteger closed = new AtomicInteger();

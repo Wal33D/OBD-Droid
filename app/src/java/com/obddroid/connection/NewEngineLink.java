@@ -43,6 +43,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.function.Function;
+import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import java.util.logging.Logger;
 
@@ -103,6 +104,7 @@ public final class NewEngineLink extends AbstractObdLink {
     private volatile boolean demo;
     private volatile Supplier<LinkOptions> options = LinkOptions::defaults;
     private volatile Supplier<LiveSelection> selection = LiveSelection::all;
+    private volatile IntSupplier usbSpeed = () -> 0;
 
     private final LinkListener engineListener = new LinkListener() {
         @Override
@@ -161,6 +163,15 @@ public final class NewEngineLink extends AbstractObdLink {
         this.selection = source != null ? source : LiveSelection::all;
     }
 
+    /**
+     * Where a USB connection takes the serial speed to try first from, asked at each connection
+     * (the adapter picker's "Serial speed", {@code comm_baudrate}). Without a source, or with 0,
+     * only the usual speeds are tried (spec 3.3).
+     */
+    public void setUsbSpeed(IntSupplier source) {
+        this.usbSpeed = source != null ? source : () -> 0;
+    }
+
     /** The engine underneath, for callers moved onto it directly. */
     public VehicleLink vehicleLink() {
         return link;
@@ -180,7 +191,8 @@ public final class NewEngineLink extends AbstractObdLink {
 
     @Override
     public void connectBluetooth(BluetoothDevice device, boolean secure) {
-        // The SPP transport always opens a secure RFCOMM socket; "secure" is the old engine's choice.
+        // "secure" is the picker's "Try a secure Bluetooth connection first": it sets which kind of
+        // RFCOMM socket is tried first; the other kind is the fallback (spec 3.1).
         BluetoothAdapter adapter = null;
         if (context != null) {
             BluetoothManager bm = (BluetoothManager) context.getSystemService(Context.BLUETOOTH_SERVICE);
@@ -189,7 +201,7 @@ public final class NewEngineLink extends AbstractObdLink {
         final BluetoothAdapter bt = adapter;
         String address = device != null ? device.getAddress() : null;
         open(ConnectionMedium.BLUETOOTH, bluetoothName(device), address,
-                BluetoothSppTransport.opener(bt, device));
+                BluetoothSppTransport.opener(bt, device, secure));
     }
 
     @Override
@@ -204,7 +216,7 @@ public final class NewEngineLink extends AbstractObdLink {
             if (manager == null || device == null) {
                 throw new IOException("no USB device");
             }
-            return UsbSerialTransport.open(manager, device, Clock.SYSTEM);
+            return UsbSerialTransport.open(manager, device, Clock.SYSTEM, currentUsbSpeed());
         });
     }
 
@@ -236,6 +248,16 @@ public final class NewEngineLink extends AbstractObdLink {
         } catch (RuntimeException e) {
             log.warning("adapter settings unreadable, using defaults: " + e);
             return LinkOptions.defaults();
+        }
+    }
+
+    /** The speed the user chose for USB adapters, or 0 for none. */
+    int currentUsbSpeed() {
+        try {
+            return Math.max(0, usbSpeed.getAsInt());
+        } catch (RuntimeException e) {
+            log.warning("USB serial speed unreadable, probing the usual speeds: " + e);
+            return 0;
         }
     }
 

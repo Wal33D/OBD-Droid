@@ -17,7 +17,8 @@ import java.io.IOException;
 /**
  * USB serial transport (spec 3.3) through usb-serial-for-android (MIT): FTDI, CP210x, CH34x,
  * PL2303 and CDC-ACM bridges. The line is 8-N-1 at 38400 baud [ELM327 default]; if no prompt
- * arrives there, 9600 and 115200 are tried ({@link BaudProbe}).
+ * arrives there, 9600 and 115200 are tried ({@link BaudProbe}). A speed the user chose is tried
+ * before all three.
  *
  * <p>The app must already hold USB permission for the device. Opening blocks for up to a few
  * seconds while probing: call it on the link's I/O thread.
@@ -34,9 +35,11 @@ public final class UsbSerialTransport {
     /**
      * Opens the first port of the device and finds its line speed.
      *
+     * @param preferredBaud the line speed the user chose, tried first; 0 or less for none
      * @throws IOException if no driver matches, permission is missing, or the port fails
      */
-    public static Transport open(UsbManager manager, UsbDevice device, Clock clock) throws IOException {
+    public static Transport open(UsbManager manager, UsbDevice device, Clock clock, int preferredBaud)
+            throws IOException {
         UsbSerialDriver driver = UsbSerialProber.getDefaultProber().probeDevice(device);
         if (driver == null || driver.getPorts().isEmpty()) {
             throw new IOException("no USB serial driver for this device");
@@ -71,7 +74,7 @@ public final class UsbSerialTransport {
             }
         }, "obd-usb-pump");
         try {
-            int rate = BaudProbe.find(transport, r -> setRate(port, r), clock);
+            int rate = BaudProbe.find(transport, r -> setRate(port, r), clock, preferredBaud);
             if (rate < 0) {
                 // No prompt at any speed: stay at the default and let initialisation report
                 // "adapter not responding" (spec 4.2 step 2).

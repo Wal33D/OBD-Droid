@@ -10,6 +10,9 @@ import java.io.InterruptedIOException;
  * then 9600 and 115200. A speed is right when a bare carriage return draws the {@code >}
  * prompt and everything before it is plain text. At a wrong speed the adapter's answer
  * arrives as noise, which this check rejects.
+ *
+ * <p>A speed the user chose (the adapter picker's "Serial speed") is tried before those three:
+ * an adapter set to another speed, 500000 for example, answers at no other.
  */
 public final class BaudProbe {
 
@@ -33,13 +36,58 @@ public final class BaudProbe {
      * @throws IOException if the transport failed (link lost) or the thread was interrupted
      */
     public static int find(Transport transport, Control control, Clock clock) throws IOException {
-        for (int rate : RATES) {
-            control.setBaudRate(rate);
+        return find(transport, control, clock, 0);
+    }
+
+    /**
+     * As {@link #find(Transport, Control, Clock)}, trying the user's speed before the others.
+     * A chosen speed the port refuses (an {@link IllegalArgumentException} or
+     * {@link UnsupportedOperationException} from {@code control}) is skipped, so a wrong choice
+     * still ends in the usual search.
+     *
+     * @param preferred the speed the user chose; 0 or less for none
+     */
+    public static int find(Transport transport, Control control, Clock clock, int preferred) throws IOException {
+        for (int rate : order(preferred)) {
+            if (rate == preferred && !isStandard(rate)) {
+                try {
+                    control.setBaudRate(rate);
+                } catch (IllegalArgumentException | UnsupportedOperationException refused) {
+                    continue;
+                }
+            } else {
+                control.setBaudRate(rate);
+            }
             if (answersPrompt(transport, clock, PROMPT_TIMEOUT_MILLIS)) {
                 return rate;
             }
         }
         return -1;
+    }
+
+    /** The speeds to try: the user's first when there is one, then {@link #RATES}, each once. */
+    static int[] order(int preferred) {
+        if (preferred <= 0) {
+            return RATES.clone();
+        }
+        int[] out = new int[RATES.length + (isStandard(preferred) ? 0 : 1)];
+        int n = 0;
+        out[n++] = preferred;
+        for (int rate : RATES) {
+            if (rate != preferred) {
+                out[n++] = rate;
+            }
+        }
+        return out;
+    }
+
+    private static boolean isStandard(int rate) {
+        for (int r : RATES) {
+            if (r == rate) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Sends a carriage return and waits for a clean {@code >} prompt. */

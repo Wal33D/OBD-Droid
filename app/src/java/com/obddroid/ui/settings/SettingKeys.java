@@ -4,13 +4,15 @@ import com.obddroid.connection.LiveSelection;
 import com.obddroid.connection.LiveValues;
 import com.obddroid.recording.CsvFormat;
 import com.obddroid.services.telemetry.RemoteTelemetryManager;
+import com.obddroid.ui.model.UiPreferences;
 
 /**
  * The preference keys of the settings screen (docs/ui-spec.md 3.2).
  *
  * <p>Keys that OBD-Droid's own code or protocol-spec section 11 fixes are kept as they are. The
  * keys marked "new" are this screen's own; obd-7ba.9 moves saved values to them (ui-spec open
- * question 3).
+ * question 3). A key that another screen reads is named once, in {@link UiPreferences}, and
+ * referred to here.
  */
 public final class SettingKeys {
 
@@ -20,10 +22,10 @@ public final class SettingKeys {
     // General
     public static final String MEASURE_SYSTEM = LiveValues.PREF_MEASURE_SYSTEM;
     /** New: hide the system bars on every screen (ui-spec 2.8). */
-    public static final String IMMERSIVE_MODE = "ui_immersive_mode";
+    public static final String IMMERSIVE_MODE = UiPreferences.KEY_IMMERSIVE;
 
     // Connection
-    public static final String AUTO_RECONNECT_ON_STARTUP = "auto_reconnect_on_startup";
+    public static final String AUTO_RECONNECT_ON_STARTUP = UiPreferences.KEY_AUTO_RECONNECT;
 
     // Remote telemetry
     public static final String REMOTE_HOST = RemoteTelemetryManager.PREF_HOST;
@@ -85,5 +87,5 @@ public final class SettingKeys {
 
     // Debugging
     /** New: a {@link java.util.logging.Level} name. */
-    public static final String LOGGING_LEVEL = "logging_level";
+    public static final String LOGGING_LEVEL = UiPreferences.KEY_LOG_LEVEL;
 }

@@ -2,6 +2,8 @@ package com.obddroid.ui.picker;
 
 import android.content.SharedPreferences;
 
+import com.obddroid.ui.model.UiPreferences;
+
 import java.util.HashMap;
 import java.util.Map;
 
@@ -13,8 +15,8 @@ import java.util.Map;
  * main screen, read here to mark the recent adapter), {@code device_nickname_<address>},
  * {@code DEVICE_ADDRESS} and {@code DEVICE_PORT} (int), {@code protocol} (the ELM327
  * protocol number as a decimal string, 0 = automatic), {@code comm_baudrate} and
- * {@code bt_secure_connection}. {@link #KEY_IMMERSIVE} is the new immersive-mode key
- * (ui-spec 2.8, 3.2).
+ * {@code bt_secure_connection}. {@link #KEY_IMMERSIVE} is the immersive-mode key the settings
+ * screen writes (ui-spec 2.8, 3.2), taken from {@link UiPreferences}.
  */
 public final class PickerSettings {
 
@@ -43,7 +45,7 @@ public final class PickerSettings {
     public static final String KEY_BAUD = "comm_baudrate";
     public static final String KEY_SECURE_BLUETOOTH = "bt_secure_connection";
     /** Hide the system bars (ui-spec 2.8); replaces the old screens' full-screen key. */
-    public static final String KEY_IMMERSIVE = "immersive_mode";
+    public static final String KEY_IMMERSIVE = UiPreferences.KEY_IMMERSIVE;
 
     /** The usual address and port of ELM327 Wi-Fi adapters, used until the user saves others. */
     public static final String DEFAULT_HOST = "192.168.0.10";

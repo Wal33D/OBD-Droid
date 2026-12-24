@@ -52,6 +52,7 @@ import com.obddroid.utils.SnackbarHelper;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
@@ -335,6 +336,8 @@ public class HomeActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         links.addListener(linkListener);
+        // Again on every return: the settings screen is opened from here and may have changed both.
+        applyLogLevel();
         applyImmersive();
         catchUp();
         refreshStatus();
@@ -647,9 +650,9 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     private void applyLogLevel() {
-        if (prefs.contains(UiPreferences.KEY_LOG_LEVEL)) {
-            Logger.getLogger("").setLevel(
-                    UiPreferences.logLevel(prefs.getString(UiPreferences.KEY_LOG_LEVEL, null)));
+        Level chosen = UiPreferences.storedLogLevel(prefs);
+        if (chosen != null) {
+            Logger.getLogger("").setLevel(chosen);
         }
     }
 

@@ -27,6 +27,26 @@ included when the upstream mirror is cached. Lines naming ids, strings, layouts 
 views that only derived files declare still count. Without --base in the history the
 vocabulary cannot be built and XML idioms count. ``--count-idioms`` counts them.
 
+In Java and Kotlin, a line that traces to a derived path is not counted when it names
+only API vocabulary (obd-2d1, the overlap gate's obd-1oo rule; mayor, 2026-12-24): every
+name on it is declared by a non-derived file of OBD-Droid at merge-base(rev, --base)
+other than the file under check, or is an SDK name (declared by no derived and no
+AndrOBD file), and the rest is literals. ``-C -C`` traces a call to OBD-Droid's own
+helper to a derived file as soon as a derived file makes the same call. Such a line is
+the caller's vocabulary, not derived text. These keep counting:
+
+- a line that traces to the fork or re-import commit;
+- a line AndrOBD also holds (the overlap gate's comparison with AndrOBD);
+- a line with a comment on it, a prose string literal, or no name at all;
+- a line naming something only derived files declare. Here "derived files" also means
+  the version of the derived file the line is traced to, so a declaration moved out of
+  a derived file keeps counting after the derived file has lost it.
+
+The rule needs AndrOBD's lines and names. If the upstream mirror is not cached (blame
+never fetches it) or --base is not in the history, API vocabulary lines count;
+``--no-upstream`` applies the rule without AndrOBD. Each file with such lines is
+printed as ``NOT-COUNTED`` with its count. ``--count-vocabulary`` counts them.
+
 Blame needs history. In a shallow clone every line older than the shallow boundary is
 blamed on the boundary commit, so the gate cannot tell where it came from: such lines
 are reported as unverifiable and the gate exits 2. Run ``git fetch --unshallow`` first.
@@ -107,35 +127,90 @@ def counts(text: str, allow: Set[str]) -> bool:
     return norm is not None and not pc.is_boilerplate(norm, allow)
 
 
-def xml_vocabulary(
+def load_vocabulary(
     repo: str, rev_sha: str, args: argparse.Namespace
-) -> Tuple[Optional[pc.Vocabulary], str]:
-    """The overlap gate's vocabulary at merge-base(rev, --base), and a note for the report.
+) -> Tuple[Optional[pc.Vocabulary], Optional[Set[str]], str]:
+    """The overlap gate's vocabulary at merge-base(rev, --base), AndrOBD's lines, a note.
 
-    Returns (None, reason) when --base is not in this history: XML idioms then count.
-    AndrOBD's declarations come from the upstream mirror if it is cached (never fetched
-    here); without it a custom view only AndrOBD declares passes as vocabulary.
+    Returns (None, None, reason) when --base is not in this history: XML idioms and API
+    vocabulary lines then count. AndrOBD's declarations and normalised lines come from
+    the upstream mirror if it is cached (never fetched here). Without it a custom view
+    only AndrOBD declares passes as XML vocabulary, and the second value is None: the
+    Java and Kotlin rule cannot tell which lines AndrOBD holds, so it is not applied.
+    With --no-upstream the second value is an empty set and the rule is applied.
     """
     if pc.resolve_commit(repo, args.base) is None:
-        return None, "base %s not found, so XML layout idioms count" % args.base
+        return None, None, (
+            "base %s not found, so XML layout idioms and API vocabulary lines count" % args.base
+        )
     base_sha = pc.merge_base(repo, rev_sha, args.base)
     declared: Set[str] = set()
-    note = "XML vocabulary at merge base %s" % base_sha[:10]
+    upstream: Optional[Dict[str, Tuple[str, str]]] = None
+    note = "vocabulary at merge base %s" % base_sha[:10]
     cache = overlap_check.cache_path(args.cache)
+    missing = ""
     if args.no_upstream:
-        note += ", AndrOBD names not loaded (--no-upstream)"
+        upstream = {}
+        note += ", AndrOBD names and lines not loaded (--no-upstream)"
     elif not os.path.isdir(cache) or pc.is_inside(cache, repo):
-        note += ", AndrOBD names not loaded (no upstream mirror at %s)" % cache
+        missing = "no upstream mirror at %s" % cache
     else:
         try:
             resolved = overlap_check.ensure_upstream(
                 cache, overlap_check.UPSTREAM_URL, list(overlap_check.UPSTREAM_REFS), False, True
             )
         except pc.GateError as exc:
-            note += ", AndrOBD names not loaded (%s)" % exc
+            missing = str(exc)
         else:
-            overlap_check.upstream_reference({}, cache, resolved, None, declared)
-    return overlap_check.build_vocabulary(repo, base_sha, rev_sha, declared), note
+            upstream = {}
+            overlap_check.upstream_reference(upstream, cache, resolved, None, declared)
+    if missing:
+        note += ", AndrOBD names not loaded (%s), so API vocabulary lines count" % missing
+    lines = None if upstream is None else set(upstream)
+    return overlap_check.build_vocabulary(repo, base_sha, rev_sha, declared), lines, note
+
+
+class VocabularyRule:
+    """Decides whether a Java or Kotlin line traced to a derived path counts (obd-2d1).
+
+    The overlap gate's API vocabulary rule (provenance_common.is_api_vocabulary), with
+    two additions that blame's evidence allows: a line with a comment on it always
+    counts, and the names the traced version of the derived file declares are derived
+    names, whether or not a derived file still declares them at the merge base.
+    """
+
+    def __init__(self, repo: str, vocab: pc.Vocabulary, upstream_lines: Set[str]) -> None:
+        self.repo = repo
+        self.vocab = vocab
+        self.upstream_lines = upstream_lines
+        self._origins: Dict[Tuple[str, str], pc.Vocabulary] = {}
+
+    def _vocab_for(self, commit: str, origin: str) -> pc.Vocabulary:
+        key = (commit, origin)
+        if key not in self._origins:
+            text = pc.show_file(self.repo, commit, origin)
+            names = set() if text is None else pc.declared_identifiers(
+                text, origin, locals_too=True, skip_overrides=True
+            )
+            widened = pc.Vocabulary()
+            widened.api = self.vocab.api
+            widened.res = self.vocab.res
+            widened.derived_res = self.vocab.derived_res
+            widened.aliases = self.vocab.aliases
+            widened.derived_names = self.vocab.derived_names | names
+            self._origins[key] = widened
+        return self._origins[key]
+
+    def is_vocabulary(
+        self, norm: str, code: Optional[str], path: str, commit: str, origin: str
+    ) -> bool:
+        """``norm``: the blamed line, normalised. ``code``: the same line of the file
+        with comments stripped (None if nothing is left)."""
+        if pc.extension(path) not in pc.DECLARING_EXTENSIONS:
+            return False
+        if code != norm or norm in self.upstream_lines:
+            return False
+        return pc.is_api_vocabulary(norm, self._vocab_for(commit, origin), path)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -149,8 +224,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--allowlist", default=pc.ALLOWLIST_FILE, help="boilerplate allowlist file")
     ap.add_argument("--all-lines", action="store_true", help="also count blank, import, package, brace-only, short, allowlisted and idiom lines")
     ap.add_argument("--count-idioms", action="store_true", help="also count res XML layout idioms (obd-i33)")
-    ap.add_argument("--cache", help="AndrOBD mirror for the XML vocabulary (default as overlap_check.py; read only if present)")
-    ap.add_argument("--no-upstream", action="store_true", help="build the XML vocabulary without AndrOBD's declarations")
+    ap.add_argument("--count-vocabulary", action="store_true", help="also count Java and Kotlin lines that trace to a derived path and name only API vocabulary (obd-2d1)")
+    ap.add_argument("--cache", help="AndrOBD mirror for the vocabulary (default as overlap_check.py; read only if present)")
+    ap.add_argument("--no-upstream", action="store_true", help="build the vocabulary without AndrOBD's declarations and lines")
     path_check.add_extra_arguments(ap)
     args = ap.parse_args(argv)
 
@@ -177,16 +253,28 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         allow = pc.load_allowlist(args.allowlist)
         vocab: Optional[pc.Vocabulary] = None
         vocab_note = ""
-        if not (args.all_lines or args.count_idioms) and any(pc.is_res_xml(p) for p in files):
-            vocab, vocab_note = xml_vocabulary(repo, rev_sha, args)
+        rule: Optional[VocabularyRule] = None
+        want_xml = not (args.all_lines or args.count_idioms) and any(pc.is_res_xml(p) for p in files)
+        want_api = not (args.all_lines or args.count_vocabulary) and any(
+            pc.extension(p) in pc.DECLARING_EXTENSIONS for p in files
+        )
+        if want_xml or want_api:
+            vocab, upstream_lines, vocab_note = load_vocabulary(repo, rev_sha, args)
+            if want_api and vocab is not None and upstream_lines is not None:
+                rule = VocabularyRule(repo, vocab, upstream_lines)
+            if not want_xml:
+                vocab = None
 
         bad: Dict[str, List[Tuple[int, Dict[str, object], str]]] = {}
+        spared: Dict[str, List[Tuple[int, Dict[str, object], str]]] = {}
         unverifiable: Dict[str, int] = {}
         skipped = 0
         skipped_xml = 0
         for path in files:
             xml = vocab is not None and pc.is_res_xml(path)
-            for lineno, rec in enumerate(blame_file(repo, rev_sha, path), 1):
+            records = blame_file(repo, rev_sha, path)
+            code_lines: Optional[Dict[int, str]] = None
+            for lineno, rec in enumerate(records, 1):
                 text = str(rec.get("text", ""))
                 if not args.all_lines and not counts(text, allow):
                     skipped += 1
@@ -201,6 +289,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     reason = "commit %s" % commit[:10]
                 elif pc.matches_any(origin, entries) or origin in former:
                     reason = "derived path %s" % origin
+                    if rule is not None:
+                        if code_lines is None:
+                            whole = "\n".join(str(r.get("text", "")) for r in records)
+                            code_lines = dict(pc.normalise_numbered(whole, path))
+                        norm = pc.normalise_line(text)
+                        if norm is not None and rule.is_vocabulary(
+                            norm, code_lines.get(lineno), path, commit, origin
+                        ):
+                            spared.setdefault(path, []).append((lineno, rec, reason))
+                            continue
                 elif rec["boundary"] and shallow:
                     unverifiable[path] = unverifiable.get(path, 0) + 1
                 if reason:
@@ -220,6 +318,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(
             "blame: %d res XML line(s) are layout idioms; not counted (--count-idioms counts them)"
             % skipped_xml
+        )
+    for path in sorted(spared):
+        print(
+            "NOT-COUNTED %s: %d line(s) trace to a derived path but name only API vocabulary"
+            % (path, len(spared[path]))
+        )
+        if args.show:
+            for lineno, rec, reason in spared[path]:
+                print("        %d (from %s line %s): %s" % (lineno, reason, rec["orig_line"], rec.get("text", "")))
+    if spared:
+        print(
+            "blame: %d Java or Kotlin line(s) in %d file(s) name only API vocabulary; not counted "
+            "(--count-vocabulary counts them)" % (sum(len(v) for v in spared.values()), len(spared))
         )
     for path in sorted(bad):
         print("FAIL %s: %d line(s) trace to derived code" % (path, len(bad[path])))

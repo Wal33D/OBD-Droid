@@ -249,6 +249,25 @@ python3 tools/provenance/blame_check.py   --base origin/main --integrator
   (blame never fetches it; `--cache` names it, `--no-upstream` leaves it out). If
   `--base` is not in the history the vocabulary cannot be built and XML idioms count.
   `--count-idioms` (or `--all-lines`) counts them.
+- **API vocabulary in blame** (obd-2d1, mayor's ruling 2026-12-24). `-C -C` traces a
+  call to OBD-Droid's own helper to a derived file as soon as a derived file makes the
+  same call. So in Java and Kotlin the blame gate does not count a line traced to a
+  derived path when the overlap gate's API vocabulary rule (above) accepts it: every
+  name on it is declared by a non-derived file at merge-base(rev, `--base`) other than
+  the file under check, or is an SDK name, and the rest is literals. Blame is stricter
+  than the overlap gate in two ways:
+  - a line with a comment on it always counts;
+  - the names declared by the version of the derived file the line is traced to are
+    derived names, so a declaration moved out of a derived file keeps counting after
+    the derived file has lost it.
+
+  These also keep counting: lines traced to the fork or re-import commit, lines AndrOBD
+  also holds, prose string literals, lines with no name, and lines naming something
+  only derived files or AndrOBD declare. The rule needs the upstream mirror: if it is
+  not cached, or `--base` is not in the history, API vocabulary lines count and the run
+  says so (`--no-upstream` applies the rule without AndrOBD). Each file with such lines
+  is printed as `NOT-COUNTED <file>: <n> line(s)`, and `--show` prints the lines.
+  `--count-vocabulary` (or `--all-lines`) counts them.
 - **Shallow clones.** Blame cannot see past a shallow boundary. Lines blamed on it are
   reported as `UNVERIFIED` and the gate exits 2.
 

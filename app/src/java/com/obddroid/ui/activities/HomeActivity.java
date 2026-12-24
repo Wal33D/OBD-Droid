@@ -292,6 +292,8 @@ public class HomeActivity extends AppCompatActivity {
         footer = findViewById(R.id.vehicle_footer);
         overlay = new ConnectionOverlayController(this, session.connection,
                 () -> footer != null && footer.hasVehicleData(), log);
+        // How the wait for the vehicle ends is kept for the screen that replaces this one.
+        overlay.setStateListener(session::noteOverlay);
         if (footer != null) {
             footer.setOverlayView(findViewById(R.id.footer_overlay));
             footer.setVehicleInfoReadyListener(() -> overlay.onFooterVehicleInfoReady());
@@ -321,7 +323,10 @@ public class HomeActivity extends AppCompatActivity {
 
         testScreen.showGrid();
         syncOverlay();
-        handleIntent(getIntent());
+        // A recreated screen gets the intent of the one before it again: that is not a new request.
+        Intent first = getIntent();
+        handleIntent(first, HomeIntents.isSeenBefore(savedInstanceState != null,
+                first != null ? first.getFlags() : 0));
     }
 
     @Override
@@ -329,7 +334,7 @@ public class HomeActivity extends AppCompatActivity {
         super.onNewIntent(intent);
         // A notification brings the screen back: the connection stays as it is.
         setIntent(intent);
-        handleIntent(intent);
+        handleIntent(intent, false);
     }
 
     @Override
@@ -527,23 +532,18 @@ public class HomeActivity extends AppCompatActivity {
         }
     }
 
+    /** Shows the overlay this connection is at: on a new screen, and for a link found running. */
     private void syncOverlay() {
-        OperatingMode mode = session.mode();
-        if (mode == OperatingMode.OFFLINE) {
-            overlay.setState(ConnectionOverlayController.State.OFFLINE);
-        } else if (mode != OperatingMode.ONLINE
-                || (footer != null && footer.hasVehicleData())) {
-            overlay.setState(ConnectionOverlayController.State.READY);
-        } else if (session.vehicleStatus().isVehicleConnected()) {
-            overlay.setState(ConnectionOverlayController.State.DECODING);
-        } else {
-            overlay.setState(ConnectionOverlayController.State.CONNECTING);
-        }
+        overlay.setState(session.startingOverlay(footer != null && footer.hasVehicleData()));
     }
 
-    private void handleIntent(Intent intent) {
+    /**
+     * @param seenBefore true when a screen before this one was already given this intent
+     */
+    private void handleIntent(Intent intent, boolean seenBefore) {
         String action = intent != null ? intent.getAction() : null;
-        if (HomeIntents.actionFor(action, connector.isLinkUp()) == HomeIntents.Action.OFFER_USB_CONNECT) {
+        if (HomeIntents.actionFor(action, seenBefore, connector.isLinkUp())
+                == HomeIntents.Action.OFFER_USB_CONNECT) {
             dialogBuilder().setTitle(R.string.home_usb_attached_title)
                     .setMessage(R.string.home_usb_attached_message)
                     .setPositiveButton(R.string.home_usb_attached_connect, (d, w) -> openPicker())

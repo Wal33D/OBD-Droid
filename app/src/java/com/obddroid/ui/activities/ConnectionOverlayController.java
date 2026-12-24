@@ -71,6 +71,14 @@ final class ConnectionOverlayController {
         boolean hasVehicleData();
     }
 
+    /**
+     * Hears each state the overlay enters: the ones the screen sets, and the ones that follow a
+     * vehicle event or the timeout, which the screen does not see otherwise.
+     */
+    interface StateListener {
+        void onOverlayState(State state);
+    }
+
     /** Give up waiting for the vehicle after this long. */
     static final long VEHICLE_INFO_TIMEOUT_MS = 15000L;
 
@@ -90,6 +98,7 @@ final class ConnectionOverlayController {
     private VehicleManager.VehicleChangeListener vehicleListener;
     private Runnable timeoutRunnable;
     private State state = State.OFFLINE;
+    private volatile StateListener stateListener;
 
     ConnectionOverlayController(Activity activity, MainConnectionState connection, FooterData footer, Logger log) {
         this(activity, connection, footer, log, VehicleManager::getInstance, activity::runOnUiThread);
@@ -135,6 +144,11 @@ final class ConnectionOverlayController {
     /** After the VIN decoded: ready when the footer already shows it, otherwise still finalizing. */
     static State afterVehicleDecoded(boolean footerHasData) {
         return footerHasData ? State.READY : State.FINALIZING;
+    }
+
+    /** The listener hears every state from now on, whoever sets it; null stops that. */
+    void setStateListener(StateListener listener) {
+        stateListener = listener;
     }
 
     State getState() {
@@ -204,6 +218,10 @@ final class ConnectionOverlayController {
 
     void setState(State newState) {
         state = newState;
+        StateListener listener = stateListener;
+        if (listener != null) {
+            listener.onOverlayState(newState);
+        }
         Step step = plan(newState, connection.getMode() == MainActivity.MODE.DEMO);
 
         if (step.timeout == Timeout.CANCEL) {

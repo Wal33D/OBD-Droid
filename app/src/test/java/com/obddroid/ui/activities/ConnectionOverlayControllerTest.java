@@ -247,6 +247,29 @@ public class ConnectionOverlayControllerTest {
     }
 
     @Test
+    public void theStateListenerHearsEveryStateWhoeverSetIt() {
+        VehicleManager vehicles = VehicleManager.getInstance();
+        ConnectionOverlayController overlay = controller(true, VehicleManager::getInstance);
+        List<State> heard = new ArrayList<>();
+        overlay.setStateListener(heard::add);
+
+        overlay.bindViews();
+        overlay.setState(State.DECODING);
+        overlay.onVehicleInfoTimeout();
+        overlay.setState(State.READY);
+        overlay.setState(State.DECODING);
+        vehicles.handleVINTimeout();
+
+        assertEquals(List.of(State.OFFLINE, State.DECODING, State.FAILED, State.READY, State.DECODING,
+                State.FAILED), heard);
+
+        overlay.setStateListener(null);
+        overlay.setState(State.READY);
+        assertEquals(6, heard.size());
+        overlay.release();
+    }
+
+    @Test
     public void showingAndHidingChangeTheOverlayAndLogEachChange() {
         ConnectionOverlayController overlay = controller(true, VehicleManager::getInstance);
         overlay.bindViews();

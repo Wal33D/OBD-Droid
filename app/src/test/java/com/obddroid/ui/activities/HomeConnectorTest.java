@@ -12,6 +12,7 @@ import com.obddroid.link.decode.VehicleInfo;
 import com.obddroid.link.decode.VehicleInfoDecoder;
 import com.obddroid.link.elm.EcuMessage;
 import com.obddroid.services.VehicleManager;
+import com.obddroid.ui.activities.ConnectionOverlayController.State;
 import com.obddroid.ui.model.OperatingMode;
 
 import org.junit.Before;
@@ -523,11 +524,12 @@ public class HomeConnectorTest {
         link.calls.clear();
 
         // The logging and scan notifications carry no action; the launcher carries MAIN.
-        assertEquals(HomeIntents.Action.NOTHING, HomeIntents.actionFor(null, connector.isLinkUp()));
         assertEquals(HomeIntents.Action.NOTHING,
-                HomeIntents.actionFor("android.intent.action.MAIN", connector.isLinkUp()));
+                HomeIntents.actionFor(null, false, connector.isLinkUp()));
         assertEquals(HomeIntents.Action.NOTHING,
-                HomeIntents.actionFor(HomeIntents.ACTION_USB_ATTACHED, connector.isLinkUp()));
+                HomeIntents.actionFor("android.intent.action.MAIN", false, connector.isLinkUp()));
+        assertEquals(HomeIntents.Action.NOTHING,
+                HomeIntents.actionFor(HomeIntents.ACTION_USB_ATTACHED, false, connector.isLinkUp()));
         assertTrue(link.calls.isEmpty());
         assertEquals(OperatingMode.ONLINE, session.mode());
     }
@@ -535,6 +537,110 @@ public class HomeConnectorTest {
     @Test
     public void usbAttachedWhileOfflineOffersToConnect() {
         assertEquals(HomeIntents.Action.OFFER_USB_CONNECT,
-                HomeIntents.actionFor(HomeIntents.ACTION_USB_ATTACHED, connector.isLinkUp()));
+                HomeIntents.actionFor(HomeIntents.ACTION_USB_ATTACHED, false, connector.isLinkUp()));
+    }
+
+    @Test
+    public void usbAttachedIsOfferedOnceNotAgainWhenTheScreenIsRecreated() {
+        // The screen is created for the attach intent: nothing was restored, the flags are plain.
+        boolean seenBefore = HomeIntents.isSeenBefore(false, 0);
+        assertFalse(seenBefore);
+        assertEquals(HomeIntents.Action.OFFER_USB_CONNECT,
+                HomeIntents.actionFor(HomeIntents.ACTION_USB_ATTACHED, seenBefore, connector.isLinkUp()));
+
+        // The user declines and changes the font size: the system creates the screen again from
+        // its saved state and hands it the same intent. Still offline, but no second prompt.
+        seenBefore = HomeIntents.isSeenBefore(true, 0);
+        assertTrue(seenBefore);
+        assertEquals(HomeIntents.Action.NOTHING,
+                HomeIntents.actionFor(HomeIntents.ACTION_USB_ATTACHED, seenBefore, connector.isLinkUp()));
+    }
+
+    @Test
+    public void usbAttachedIntentReplayedFromRecentsIsNotOfferedAgain() {
+        // Reopened from the recent apps list, the task starts with its first intent again; the
+        // system marks it with FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY and restores no state.
+        assertEquals(0x00100000, HomeIntents.FLAG_LAUNCHED_FROM_HISTORY);
+        boolean seenBefore = HomeIntents.isSeenBefore(false,
+                0x10000000 | HomeIntents.FLAG_LAUNCHED_FROM_HISTORY);
+        assertTrue(seenBefore);
+        assertEquals(HomeIntents.Action.NOTHING,
+                HomeIntents.actionFor(HomeIntents.ACTION_USB_ATTACHED, seenBefore, connector.isLinkUp()));
+
+        // Other launch flags (here NEW_TASK) say nothing about a replay.
+        assertFalse(HomeIntents.isSeenBefore(false, 0x10000000));
+    }
+
+    // ---- The overlay a newly created screen starts with (ui-spec 3.1, Other behaviour) ----------
+
+    private void connectToAVehicle() {
+        connector.onPickerResult("BLUETOOTH", "00:11:22:33:44:55", null, 0);
+        link.state = ConnectionState.CONNECTED;
+        connector.onVehicleStatus(VehicleStatus.CONNECTED);
+    }
+
+    @Test
+    public void aNewScreenStartsWithTheOverlayOfItsConnection() {
+        assertEquals(State.OFFLINE, session.startingOverlay(false));
+        assertEquals(State.OFFLINE, session.startingOverlay(true));
+
+        connector.onPickerResult("BLUETOOTH", "00:11:22:33:44:55", null, 0);
+        assertEquals(State.CONNECTING, session.startingOverlay(false));
+        link.state = ConnectionState.CONNECTED;
+        connector.onVehicleStatus(VehicleStatus.CONNECTED);
+        assertEquals(State.DECODING, session.startingOverlay(false));
+        assertEquals("the footer shows the vehicle", State.READY, session.startingOverlay(true));
+
+        connector.disconnect();
+        connector.onPickerResult("DEMO", null, null, 0);
+        assertEquals("the demo has no vehicle to wait for", State.READY, session.startingOverlay(false));
+    }
+
+    @Test
+    public void aNewScreenDoesNotWaitAgainForAVinThatAlreadyFailed() {
+        connectToAVehicle();
+        // The vehicle has no Service 09: the wait fails, and the failure stays on screen.
+        session.noteOverlay(State.DECODING);
+        session.noteOverlay(State.FAILED);
+        assertEquals("a failure nobody dismissed is shown again, without a new wait",
+                State.FAILED, session.startingOverlay(false));
+
+        // The user taps it away, then changes the font size: the overlay stays hidden.
+        session.noteOverlay(State.READY);
+        assertEquals(State.READY, session.startingOverlay(false));
+        // The new screen passes through OFFLINE while it binds its views; that changes nothing.
+        session.noteOverlay(State.OFFLINE);
+        session.noteOverlay(State.READY);
+        assertEquals(State.READY, session.startingOverlay(false));
+    }
+
+    @Test
+    public void aDecodeThatStartsAfterAFailureIsWaitedForAgain() {
+        connectToAVehicle();
+        session.noteOverlay(State.FAILED);
+        session.noteOverlay(State.READY);
+
+        // The VIN arrives late and decoding starts: the overlay is back, and so is the wait.
+        session.noteOverlay(State.DECODING);
+        assertEquals(State.DECODING, session.startingOverlay(false));
+        session.noteOverlay(State.FAILED);
+        session.noteOverlay(State.FINALIZING);
+        assertEquals(State.DECODING, session.startingOverlay(false));
+    }
+
+    @Test
+    public void theFailedVinIsForgottenWithItsConnection() {
+        connectToAVehicle();
+        session.noteOverlay(State.FAILED);
+        session.noteOverlay(State.READY);
+
+        // The link drops: back to the connect prompt.
+        link.state = ConnectionState.OFFLINE;
+        assertTrue(connector.onConnectionState(ConnectionState.OFFLINE));
+        assertEquals(State.OFFLINE, session.startingOverlay(false));
+
+        // The next connection may be to another car: its VIN is waited for again.
+        connectToAVehicle();
+        assertEquals(State.DECODING, session.startingOverlay(false));
     }
 }

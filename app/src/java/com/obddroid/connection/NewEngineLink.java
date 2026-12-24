@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothManager;
 import android.content.Context;
 import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbManager;
+import android.net.ConnectivityManager;
 
 import com.hoho.android.usbserial.driver.UsbSerialPort;
 import com.obddroid.link.ClearConfirmation;
@@ -23,6 +24,7 @@ import com.obddroid.link.VehicleLink;
 import com.obddroid.link.android.BluetoothSppTransport;
 import com.obddroid.link.android.TcpTransport;
 import com.obddroid.link.android.UsbSerialTransport;
+import com.obddroid.link.android.WifiNetwork;
 import com.obddroid.link.decode.ControlTestId;
 import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.decode.Dtc;
@@ -177,8 +179,10 @@ public final class NewEngineLink extends AbstractObdLink {
 
     @Override
     public void connectNetwork(String host, int port) {
+        ConnectivityManager networks = context != null
+                ? (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE) : null;
         open(ConnectionMedium.NETWORK, host + ":" + port, TcpTransport.adapterId(host, port),
-                TcpTransport.opener(host, port));
+                TcpTransport.opener(() -> WifiNetwork.socketFactory(networks), host, port));
     }
 
     private void open(ConnectionMedium medium, String name, String adapterId, VehicleLink.TransportOpener opener) {

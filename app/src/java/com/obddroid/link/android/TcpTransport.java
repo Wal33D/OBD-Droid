@@ -7,6 +7,7 @@ import com.obddroid.link.transport.Transport;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.util.function.Supplier;
 
 import javax.net.SocketFactory;
 
@@ -15,8 +16,8 @@ import javax.net.SocketFactory;
  * timeout. A read of -1 means the link is lost.
  *
  * <p>An adapter's Wi-Fi network has no internet, so Android may route a plain socket over mobile
- * data instead. Pass the Wi-Fi network's socket factory ({@code Network.getSocketFactory()}) to
- * keep the connection on the adapter's network. Opening blocks: call it on the link's I/O thread.
+ * data instead. {@link WifiNetwork} finds the socket factory that keeps the connection on the
+ * adapter's network. Opening blocks: call it on the link's I/O thread.
  */
 public final class TcpTransport {
 
@@ -39,27 +40,18 @@ public final class TcpTransport {
         }
     }
 
-    /** Connects with the default socket factory. */
-    public static Transport open(String host, int port) throws IOException {
-        return open(SocketFactory.getDefault(), host, port);
-    }
-
     /**
-     * Connects through {@code factory}, for example the Wi-Fi network's.
+     * Connects to the address, for a link that may give the connection up while it opens.
      *
-     * @throws IOException if the connection fails or times out
+     * @param network the socket factory of the network to connect through, asked when the
+     *                connection opens: {@link WifiNetwork#socketFactory}
      */
-    public static Transport open(SocketFactory factory, String host, int port) throws IOException {
-        return open(factory, host, port, new PendingSocket());
-    }
-
-    /** As {@link #open(String, int)}, for a link that may give the connection up while it opens. */
-    public static VehicleLink.TransportOpener opener(String host, int port) {
+    public static VehicleLink.TransportOpener opener(Supplier<SocketFactory> network, String host, int port) {
         PendingSocket pending = new PendingSocket();
         return new VehicleLink.TransportOpener() {
             @Override
             public Transport open() throws IOException {
-                return TcpTransport.open(SocketFactory.getDefault(), host, port, pending);
+                return TcpTransport.open(network.get(), host, port, pending);
             }
 
             @Override

@@ -209,7 +209,8 @@ public class EcuManager {
             String descLower = description.toLowerCase(Locale.ROOT);
             String valueStr = valueText.trim();
 
-            log.fine("EcuManager: Processing Mode 9 data: " + description + " = " + valueStr);
+            // Name only: the value can be the VIN
+            log.fine("EcuManager: Processing Mode 9 data: " + description);
 
             // ECU Name (PID 0x0A)
             if (descLower.contains("ecu name") || descLower.contains("electronic control")) {

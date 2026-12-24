@@ -30,6 +30,7 @@ import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
@@ -224,15 +225,50 @@ public class NewEngineLinkTest {
         }
     }
 
+    @Test
+    public void openingLiveDataAgainAfterIgnitionOffPollsAgain() throws Exception {
+        List<String> received = new CopyOnWriteArrayList<>();
+        AtomicBoolean ignition = new AtomicBoolean(true);
+        try (ServerSocket server = new ServerSocket(0)) {
+            startVehicle(server, received, ignition);
+            link.connectNetwork("127.0.0.1", server.getLocalPort());
+            awaitStatus("VEHICLE_CONNECTED");
+            link.startLiveData();
+            await("a polled request", received, () -> received.contains("010C"));
+
+            ignition.set(false);
+            awaitStatus("NO_VEHICLE_DATA");
+            assertFalse(VehicleStatus.of(lastStatus()).isVehicleConnected());
+            assertEquals("the adapter is still there", ConnectionState.CONNECTED, link.state());
+            link.stopActivity();
+
+            ignition.set(true);
+            statuses.clear();
+            received.clear();
+            link.startLiveData();
+            awaitStatus("VEHICLE_CONNECTED");
+            await("a polled request", received, () -> received.contains("010C"));
+            link.disconnect();
+        }
+    }
+
     private String lastStatus() {
         return statuses.get(statuses.size() - 1);
     }
 
     /** Starts {@link #fakeElm} with an engine ECU behind it that supports PID 0C only. */
     private void startVehicle(ServerSocket server, List<String> received) {
+        startVehicle(server, received, new AtomicBoolean(true));
+    }
+
+    /** As above; the ECU answers only while {@code ignition} is on. */
+    private void startVehicle(ServerSocket server, List<String> received, AtomicBoolean ignition) {
         Thread adapter = new Thread(() -> fakeElm(server, received, command -> {
             if (command.equals("ATDPN")) {
                 return "A6";
+            }
+            if (!ignition.get()) {
+                return null;
             }
             if (command.startsWith("0100")) {
                 return "41 00 00 10 00 00";

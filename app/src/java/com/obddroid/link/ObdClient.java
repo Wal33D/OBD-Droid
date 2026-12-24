@@ -87,6 +87,7 @@ public final class ObdClient {
     private Boolean multiPid;
     private int consecutiveTimeouts;
     private int consecutiveErrors;
+    private int consecutiveNoBus;
     private boolean reinitializing;
     private boolean pollingSlowed;
     private final Map<Integer, Integer> pidFailures = new HashMap<>();
@@ -187,6 +188,14 @@ public final class ObdClient {
     public synchronized void resume(int pid) {
         suspendedPids.remove(pid);
         pidFailures.remove(pid);
+    }
+
+    /**
+     * Asks whether any ECU still answers ({@code 0100}, which every OBD-II vehicle supports), and
+     * moves the state to or from {@link LinkState#NO_VEHICLE_DATA} accordingly (spec 10).
+     */
+    public synchronized void checkVehicle() {
+        askSupported01();
     }
 
     /** The current {@code ATST} value when app-side timing is in effect. */
@@ -525,7 +534,8 @@ public final class ObdClient {
     private ObdResult<SupportedPids> discover(int service, int frame) {
         SupportedPids sp = new SupportedPids();
         List<EcuFailure> failures = new ArrayList<>();
-        ObdResponse r = exchange(rangeRequest(service, 0x00, frame), normalTimeout(), true);
+        ObdResponse r = service == 0x01
+                ? askSupported01() : exchange(rangeRequest(service, 0x00, frame), normalTimeout(), true);
         Classified c = classify(r, service);
         failures.addAll(c.failures);
         if (c.error != null) {
@@ -542,6 +552,30 @@ public final class ObdClient {
         }
         countOutcome(null);
         return ObdResult.ok(sp, failures);
+    }
+
+    /** {@code 0100}: no ECU answering this one means that no ECU answers at all. */
+    private ObdResponse askSupported01() {
+        ObdResponse r = exchange("0100", normalTimeout(), true);
+        if (r.error == ObdError.NO_DATA || r.error == ObdError.NO_VEHICLE_BUS || r.error == ObdError.BUS_INIT_FAILED) {
+            vehicleSilent();
+        }
+        return r;
+    }
+
+    private void vehicleSilent() {
+        if (state == LinkState.VEHICLE_CONNECTED || state == LinkState.ECU_SELECTED) {
+            log.debug("no ECU answers any more");
+            setState(LinkState.NO_VEHICLE_DATA);
+        }
+    }
+
+    /** An ECU answered: a vehicle that was connected before and fell silent is back. */
+    private void vehicleAnswered() {
+        consecutiveNoBus = 0;
+        if (state == LinkState.NO_VEHICLE_DATA && supported01 != null) {
+            setState(selectedEcu == EcuMessage.UNKNOWN_ECU ? LinkState.VEHICLE_CONNECTED : LinkState.ECU_SELECTED);
+        }
     }
 
     /** Walks the ranges after {@code fromBase}; true if every announced range was read. */
@@ -915,7 +949,9 @@ public final class ObdClient {
             return ObdResult.failure(errorOf(h.isOk() ? f.status() : h.status()));
         }
         selectedEcu = ecu;
-        setState(LinkState.ECU_SELECTED);
+        if (state != LinkState.NO_VEHICLE_DATA) { // only the adapter answered, not the vehicle
+            setState(LinkState.ECU_SELECTED);
+        }
         return ObdResult.ok(ecu);
     }
 
@@ -931,7 +967,9 @@ public final class ObdClient {
             return ObdResult.failure(errorOf(h.isOk() ? f.status() : h.status()));
         }
         selectedEcu = EcuMessage.UNKNOWN_ECU;
-        setState(LinkState.VEHICLE_CONNECTED);
+        if (state != LinkState.NO_VEHICLE_DATA) {
+            setState(LinkState.VEHICLE_CONNECTED);
+        }
         return ObdResult.ok(EcuMessage.UNKNOWN_ECU);
     }
 
@@ -1011,7 +1049,8 @@ public final class ObdClient {
     /**
      * Sends an OBD request with the error handling of spec 9: one resend after STOPPED or a
      * timeout; link lost after three timeouts in a row; re-init after an adapter reset;
-     * protocol detection once more after CAN ERROR.
+     * protocol detection once more after CAN ERROR. {@code data_disable_max} replies in a row that
+     * the vehicle bus cannot be reached mean {@link LinkState#NO_VEHICLE_DATA} (spec 10).
      */
     private ObdResponse exchange(String request, long timeoutMillis, boolean redetectOnCanError) {
         if (state == LinkState.LINK_LOST || session.isLinkLost()) {
@@ -1049,6 +1088,18 @@ public final class ObdClient {
         List<EcuMessage> messages = status == ElmStatus.OK
                 ? FrameAssembler.assemble(reply.lines(), session.headersOn(), protocol)
                 : Collections.<EcuMessage>emptyList();
+        if (status == ElmStatus.UNABLE_TO_CONNECT || status == ElmStatus.BUS_INIT_ERROR) {
+            if (++consecutiveNoBus >= options.dataDisableMax()) {
+                vehicleSilent();
+            }
+        } else {
+            for (EcuMessage m : messages) {
+                if (!m.isMalformed()) {
+                    vehicleAnswered();
+                    break;
+                }
+            }
+        }
         return new ObdResponse(errorOf(status), status, messages, reply);
     }
 

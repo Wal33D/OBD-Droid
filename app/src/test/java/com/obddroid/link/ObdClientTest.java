@@ -596,6 +596,52 @@ public class ObdClientTest {
     }
 
     @Test
+    public void noAnswerToSupportedPidsIsNoVehicleData() {
+        ObdClient client = connectedCan(t);
+        t.expect("010C", "NO DATA\r\r>").expect("0100", "NO DATA\r\r>");
+        client.readCurrent(0x0C);
+        assertEquals("one PID without data says nothing about the vehicle", LinkState.VEHICLE_CONNECTED,
+                client.state());
+        assertEquals(ObdError.NO_DATA, client.discoverSupported(0x01).error());
+        assertEquals(LinkState.NO_VEHICLE_DATA, client.state());
+
+        // Any answer from an ECU, even a refusal, brings the vehicle back.
+        t.expect("010C", "7F 01 22\r\r>");
+        client.readCurrent(0x0C);
+        assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    @Test
+    public void unreachableVehicleBusIsNoVehicleData() {
+        ObdClient client = connectedCan(t);
+        t.expect("010C", "UNABLE TO CONNECT\r\r>").expect("010C", "BUS INIT: ...ERROR\r\r>")
+                .expect("010C", "41 0C 1A F8\r\r>");
+        client.readCurrent(0x0C);
+        client.readCurrent(0x0C);
+        client.readCurrent(0x0C); // an answer: the count starts again
+        for (int i = 0; i < 3; i++) {
+            assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
+            t.expect("010C", "UNABLE TO CONNECT\r\r>");
+            client.readCurrent(0x0C);
+        }
+        assertEquals(LinkState.NO_VEHICLE_DATA, client.state());
+    }
+
+    @Test
+    public void selectingAnEcuDoesNotMakeASilentVehicleConnected() {
+        ObdClient client = connectedCan(t);
+        t.expect("0100", "NO DATA\r\r>");
+        client.checkVehicle();
+        t.expect("ATSH7E0", "OK\r\r>").expect("ATCRA7E8", "OK\r\r>");
+        assertTrue(client.selectEcu(0x7E8).isOk());
+        assertEquals(LinkState.NO_VEHICLE_DATA, client.state());
+        t.expect("0100", "41 00 BE 3E B8 10\r\r>");
+        client.checkVehicle();
+        assertEquals(LinkState.ECU_SELECTED, client.state());
+    }
+
+    @Test
     public void resetOnErrorCountRunsInitAgain() {
         ObdClient client = connectedCan(t, LinkOptions.builder().resetOnErrorCount(2));
         t.expect("010C", "7F 01 22\r\r>").expect("010C", "7F 01 22\r\r>");

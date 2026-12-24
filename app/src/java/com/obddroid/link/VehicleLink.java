@@ -18,7 +18,9 @@ import com.obddroid.link.value.ValueStore;
 
 import java.io.IOException;
 import java.util.ArrayDeque;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
@@ -33,6 +35,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
  *       next one: one-shot requests pre-empt polling but never interrupt a request.</li>
  *   <li>{@link #state()} is the client's link state (spec 10), plus {@link LinkState#CONNECTING}
  *       while the transport opens and {@link LinkState#STOPPED} after {@link #stopPolling()}.</li>
+ *   <li>When every polled PID is suspended the link asks whether the vehicle answers at all; if
+ *       not, the state is {@link LinkState#NO_VEHICLE_DATA}. It then asks again now and then, less
+ *       and less often; once the vehicle answers, the state and polling recover.</li>
  * </ul>
  *
  * <p>Listeners and callbacks run on the I/O thread; UI code must post to the main thread.
@@ -56,6 +61,10 @@ public final class VehicleLink {
 
     private static final Idler WAIT = (lock, millis) -> lock.wait(millis);
 
+    /** First wait before asking a silent vehicle again; it doubles up to {@link #RECHECK_MAX_MILLIS}. */
+    static final long RECHECK_FIRST_MILLIS = 5_000L;
+    static final long RECHECK_MAX_MILLIS = 60_000L;
+
     private final ValueStore store;
     private final SupportedPidCache cache;
     private final Clock clock;
@@ -76,6 +85,9 @@ public final class VehicleLink {
     private PollPlan plan;
     private boolean pollingStopped;
     private boolean pollIdle;
+    private boolean asleep;
+    private long recheckDelay;
+    private long recheckAt;
     private LinkState clientState = LinkState.DISCONNECTED;
 
     // Snapshots for any thread.
@@ -89,6 +101,13 @@ public final class VehicleLink {
         @Override
         public void onStateChanged(LinkState previous, LinkState current) {
             clientState = current;
+            if (current == LinkState.NO_VEHICLE_DATA) {
+                recheckDelay = RECHECK_FIRST_MILLIS;
+                recheckAt = clock.nowMillis() + recheckDelay;
+            } else if (previous == LinkState.NO_VEHICLE_DATA && isVehicleConnected()) {
+                resumePlannedPids(); // they were suspended because the vehicle was silent
+                pollingStopped = false; // report that the vehicle is back, polled or not
+            }
             publishState();
         }
 
@@ -192,6 +211,7 @@ public final class VehicleLink {
         return enqueue("connect", () -> {
             closeClient();
             pollingStopped = false;
+            asleep = false;
             setLinkState(LinkState.CONNECTING);
             Transport transport;
             try {
@@ -243,11 +263,25 @@ public final class VehicleLink {
 
     // ---- polling (spec 5.2, C6) --------------------------------------------------------------
 
-    /** Polls this plan from now on, replacing any other; leaves {@link LinkState#STOPPED}. */
+    /**
+     * Polls this plan from now on, replacing any other; leaves {@link LinkState#STOPPED}. This is a
+     * user action (spec 5.2): it re-enables the plan's suspended PIDs, and in
+     * {@link LinkState#NO_VEHICLE_DATA} it tries the vehicle again.
+     */
     public LinkCall<Void> poll(PollPlan newPlan) {
         return enqueue("poll", () -> {
             setPlan(newPlan);
+            resumePlannedPids();
             pollingStopped = false;
+            asleep = false;
+            if (client != null && clientState == LinkState.NO_VEHICLE_DATA) {
+                if (client.supportedPids() == null) {
+                    client.connectVehicle(); // never reached since connecting: detect it first
+                } else {
+                    client.checkVehicle();
+                }
+                snapshot();
+            }
             publishState();
             return null;
         });
@@ -263,10 +297,22 @@ public final class VehicleLink {
         });
     }
 
+    /** {@link #stopPolling()}, and a silent vehicle is not asked again until the next poll or connection. */
+    public LinkCall<Void> sleep() {
+        return enqueue("sleep", () -> {
+            setPlan(null);
+            pollingStopped = true;
+            asleep = true;
+            publishState();
+            return null;
+        });
+    }
+
     /** Polls one PID exclusively, back to back (focus mode), until {@link #clearFocus()}. */
     public LinkCall<Void> focus(int pid) {
         return enqueue("focus", () -> {
             setPlan(plan == null ? PollPlan.builder().focus(pid).build() : plan.withFocus(pid));
+            resumeIfUnavailable(pid);
             return null;
         });
     }
@@ -283,14 +329,7 @@ public final class VehicleLink {
     /** Re-enables a PID suspended after {@code data_disable_max} failures (a user action, spec 5.2). */
     public LinkCall<Void> resume(int pid) {
         return enqueue("resume", () -> {
-            if (client != null) {
-                client.resume(pid);
-            }
-            if (poller != null) {
-                poller.forget(pid);
-            }
-            store.clearUnavailable(0x01, pid);
-            pollIdle = false;
+            resumePid(pid);
             return null;
         });
     }
@@ -427,10 +466,12 @@ public final class VehicleLink {
     private void loop() {
         while (true) {
             LinkCall<?> call;
+            boolean recheck;
             synchronized (lock) {
                 while (true) {
                     call = queue.poll();
-                    if (call != null || canPoll()) {
+                    recheck = canRecheck();
+                    if (call != null || recheck || canPoll()) {
                         break;
                     }
                     if (shutdown) {
@@ -449,7 +490,10 @@ public final class VehicleLink {
             }
             long next;
             try {
-                next = poller.runOnce();
+                next = recheck ? recheckVehicle() : poller.runOnce();
+                if (next == Poller.IDLE && anyPlannedPidSuspended()) {
+                    client.checkVehicle(); // only these PIDs, or the whole vehicle?
+                }
             } catch (RuntimeException e) {
                 log.debug("polling failed: " + e);
                 next = Poller.IDLE;
@@ -474,7 +518,72 @@ public final class VehicleLink {
     /** Called with {@link #lock} held, on the I/O thread. */
     private boolean canPoll() {
         return !shutdown && client != null && poller != null && plan != null && !pollIdle
-                && (clientState == LinkState.VEHICLE_CONNECTED || clientState == LinkState.ECU_SELECTED);
+                && isVehicleConnected();
+    }
+
+    /** Called with {@link #lock} held, on the I/O thread: a vehicle that answered before fell silent. */
+    private boolean canRecheck() {
+        return !shutdown && !asleep && client != null && clientState == LinkState.NO_VEHICLE_DATA
+                && client.supportedPids() != null;
+    }
+
+    /** Asks a silent vehicle again when that is due; returns the wait until then, or {@link Poller#RAN}. */
+    private long recheckVehicle() {
+        long wait = recheckAt - clock.nowMillis();
+        if (wait > 0) {
+            return wait;
+        }
+        recheckDelay = Math.min(recheckDelay * 2, RECHECK_MAX_MILLIS);
+        recheckAt = clock.nowMillis() + recheckDelay;
+        client.checkVehicle();
+        return Poller.RAN;
+    }
+
+    private boolean isVehicleConnected() {
+        return clientState == LinkState.VEHICLE_CONNECTED || clientState == LinkState.ECU_SELECTED;
+    }
+
+    private Set<Integer> plannedPids() {
+        Set<Integer> pids = new LinkedHashSet<>();
+        if (plan != null) {
+            pids.addAll(plan.periods().keySet());
+            if (plan.hasFocus()) {
+                pids.add(plan.focusPid());
+            }
+        }
+        return pids;
+    }
+
+    private boolean anyPlannedPidSuspended() {
+        for (int pid : plannedPids()) {
+            if (client.isSuspended(pid)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void resumePlannedPids() {
+        for (int pid : plannedPids()) {
+            resumeIfUnavailable(pid);
+        }
+    }
+
+    private void resumeIfUnavailable(int pid) {
+        if (store.isUnavailable(0x01, pid) || (client != null && client.isSuspended(pid))) {
+            resumePid(pid);
+        }
+    }
+
+    private void resumePid(int pid) {
+        if (client != null) {
+            client.resume(pid);
+        }
+        if (poller != null) {
+            poller.forget(pid);
+        }
+        store.clearUnavailable(0x01, pid);
+        pollIdle = false;
     }
 
     private void setPlan(PollPlan p) {

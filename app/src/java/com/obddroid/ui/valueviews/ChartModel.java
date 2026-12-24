@@ -25,7 +25,8 @@ import java.util.Locale;
  *       the display preferences or the definition, else derived from the values seen.</li>
  *   <li><b>Gaps.</b> A reading that is not available or has no number adds no point and ends
  *       the line's current segment, so the line shows a gap (UI-CHART-02). The chart never
- *       reads display text: only {@link DecodedValue#value()} when {@link DecodedValue#hasNumber()}.</li>
+ *       reads display text: only {@link DecodedValue#value()} when {@link DecodedValue#hasNumber()}.
+ *       The time the screen was paused is a gap in every line ({@link #screenPaused}).</li>
  *   <li><b>Frozen.</b> After a zoom, a pan or a long press the visible window stops following;
  *       points are still recorded. Resuming jumps to the newest data (UI-CHART-04).</li>
  * </ul>
@@ -240,6 +241,33 @@ public final class ChartModel {
             ValueKey k = s.key();
             if ((service == ValueStore.ANY || k.service() == service) && (pid == ValueStore.ANY || k.pid() == pid)) {
                 s.value.markUnavailable();
+                s.breakLine();
+            }
+        }
+    }
+
+    /**
+     * The screen was paused, so no readings reach the chart until it is back: every line ends
+     * its segment here. The time away then shows as a gap, not as a straight line to the next
+     * reading (3.5, 2.6). This is not the frozen state: a frozen chart keeps recording.
+     */
+    public void screenPaused() {
+        for (Series s : series) {
+            s.breakLine();
+        }
+    }
+
+    /**
+     * The screen is back from a pause. Every value is brought up to the store's state, as
+     * {@link ValueBoard#refresh(ValueStore)} does for the gauges: a derived range takes in the newest
+     * reading, and a value that became unavailable meanwhile (the PID stopped answering, the
+     * store was cleared, or the connection to the vehicle ended) gets a gap. No point is added
+     * for a reading taken while away.
+     */
+    public void screenResumed(ValueStore store) {
+        for (Series s : series) {
+            ValueBoard.refresh(s.value, store);
+            if (!s.value.isAvailable()) {
                 s.breakLine();
             }
         }

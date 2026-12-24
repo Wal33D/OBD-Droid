@@ -219,7 +219,9 @@ public final class ValueDisplayEditor {
     /**
      * Checks the scale fields (ui-spec 3.6, UI-DISP-03): each is empty or a number in the device
      * locale; the minimum must be below the maximum, taking an empty end from the standard
-     * range; when the value has no standard range, both ends must be set or neither.
+     * range; when the value has no standard range, both ends must be set or neither. Below means
+     * below as the float numbers a gauge draws with ({@link ScaleRange#drawable}), so 100 to
+     * 100.000001 is refused like 100 to 100.
      */
     public Validation validate() {
         FieldError minError = null;
@@ -248,7 +250,7 @@ public final class ValueDisplayEditor {
                 minError = FieldError.NEEDS_BOTH_ENDS;
             } else if (Double.isNaN(hi)) {
                 maxError = FieldError.NEEDS_BOTH_ENDS;
-            } else if (!(lo < hi)) {
+            } else if (!ScaleRange.drawable(lo, hi)) { // as the gauge sees the ends (obd-n9t)
                 if (maxSet) {
                     maxError = FieldError.MIN_NOT_BELOW_MAX;
                 } else {

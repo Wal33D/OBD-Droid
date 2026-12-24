@@ -262,6 +262,27 @@ public class ValueDisplayEditorTest {
     }
 
     @Test
+    public void uiDisp03_endsThatAreOneFloatNumberAreRefused() {
+        // obd-n9t: the gauge takes float numbers; 100 and 100.000001 are the same one
+        ValueDisplayEditor e = open(RPM, RPM_DEF);
+        e.setMinText("100");
+        e.setMaxText("100.000001");
+        Validation v = e.save();
+        assertFalse(v.isValid());
+        assertNull(v.minError());
+        assertEquals(FieldError.MIN_NOT_BELOW_MAX, v.maxError());
+        assertNull(v.preferences());
+
+        e.setMinText("16383.7499999"); // against the standard maximum 16383.75
+        e.setMaxText("");
+        v = e.save();
+        assertEquals(FieldError.MIN_NOT_BELOW_MAX, v.minError());
+        assertNull(v.maxError());
+        assertSame(DisplayPreferences.NONE, store.get(RPM));
+        assertTrue(heard.isEmpty());
+    }
+
+    @Test
     public void uiDisp03_oneEndIsCheckedAgainstTheStandardRange() {
         ValueDisplayEditor e = open(RPM, RPM_DEF);
         e.setMinText("20000"); // above the standard maximum 16383.75

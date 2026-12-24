@@ -8,6 +8,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import com.obddroid.link.decode.Units;
+import com.obddroid.link.value.ValueDefinition;
 import com.obddroid.ui.model.DisplayPreferences;
 
 import org.junit.Test;
@@ -28,6 +29,9 @@ public class GaugeFaceTest {
     private final ValueFixtures f = new ValueFixtures();
     private final FakeDial dial = new FakeDial();
     private final GaugeFace face = new GaugeFace(dial);
+    private static final ValueDefinition RPM_DEFINITION = ValueDefinition
+            .builder(ValueDefinition.Source.STANDARD, 0x01, 0x0C, "value")
+            .label("Engine speed").unitMetric("rpm").unitImperial("rpm").decimals(0).range(0, 8000).build();
 
     @Test
     public void aNewCardIsAnEmptyDial() {
@@ -196,6 +200,67 @@ public class GaugeFaceTest {
         face.show(board.rows().get(0), METRIC, true);
 
         assertEquals(Arrays.asList("noScale", "noNeedle"), dial.calls);
+    }
+
+    // ---- obd-n9t: the dial takes float numbers, so a scale counts only as floats ----------------
+
+    @Test
+    public void aChosenScaleWhoseEndsAreOneFloatNumberIsDerivedFromTheValuesSeen() {
+        // 100 and 100.000001 differ as doubles and are the same float number
+        ShownValue rpm = new ShownValue(RPM, RPM_DEFINITION, new DisplayPreferences(null, null, 100, 100.000001),
+                0xFF00FF00, null);
+        face.show(rpm, METRIC, false);
+        assertTrue("nothing seen yet", dial.hasNoScale());
+
+        rpm.update(ValueFixtures.reading(RPM, 3000));
+        face.show(rpm, METRIC, false);
+
+        assertFalse("a scale to read the value on", dial.hasNoScale());
+        assertTrue(dial.lo < 3000f && dial.hi > 3000f);
+        assertEquals(3000f, dial.needle, 0f);
+    }
+
+    @Test
+    public void aDerivedScaleOfTwoNearlyEqualValuesKeepsAWidth() {
+        ValueBoard board = f.board(MAF);
+        board.onValue(MAF, ValueFixtures.reading(MAF, 100));
+        board.onValue(MAF, ValueFixtures.reading(MAF, 100.000001));
+
+        face.show(board.rows().get(0), METRIC, false);
+
+        assertFalse(dial.hasNoScale());
+        assertTrue(dial.lo < 100f && dial.hi > 100f);
+        assertEquals(100f, dial.needle, 0f);
+    }
+
+    @Test
+    public void aScaleWhoseEndsMeetOnlyInTheShownUnitsIsNoScaleThere() {
+        // two neighbouring float numbers in km/h that are one float number in mph
+        double lo = 240;
+        double hi = Math.nextUp(240f);
+        assertEquals((float) (lo / Units.KM_PER_MILE), (float) (hi / Units.KM_PER_MILE), 0f);
+        f.preferences.save(SPEED, DisplayPreferences.NONE.withScale(lo, hi));
+        ValueBoard board = f.board(SPEED);
+        board.onValue(SPEED, ValueFixtures.reading(SPEED, 240));
+
+        face.show(board.rows().get(0), METRIC, false);
+        assertFalse(dial.hasNoScale());
+
+        face.show(board.rows().get(0), Units.UnitSystem.IMPERIAL, false);
+        assertTrue(dial.hasNoScale());
+        assertTrue(dial.hasNoNeedle());
+    }
+
+    @Test
+    public void aScaleTooWideForFloatNumbersIsNoScale() {
+        ValueBoard board = f.board(MAF);
+        board.onValue(MAF, ValueFixtures.reading(MAF, -1e39)); // beyond the float range
+        board.onValue(MAF, ValueFixtures.reading(MAF, 1e39));
+
+        face.show(board.rows().get(0), METRIC, false);
+
+        assertTrue(dial.hasNoScale());
+        assertTrue(dial.hasNoNeedle());
     }
 
     /** Records what the face asked for; NaN stands for "none". */

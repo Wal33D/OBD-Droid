@@ -85,10 +85,11 @@ public final class DisplayPreferences {
 
     /**
      * True when the chosen scale can be stored: each end unset or finite, and when both are set,
-     * the minimum below the maximum (ui-spec 3.6, UI-DISP-03).
+     * the minimum below the maximum (ui-spec 3.6, UI-DISP-03) as a gauge sees them
+     * ({@link ScaleRange#drawable}).
      */
     public boolean hasValidScale() {
-        return Double.isNaN(scaleMin) || Double.isNaN(scaleMax) || scaleMin < scaleMax;
+        return Double.isNaN(scaleMin) || Double.isNaN(scaleMax) || ScaleRange.drawable(scaleMin, scaleMax);
     }
 
     @Override

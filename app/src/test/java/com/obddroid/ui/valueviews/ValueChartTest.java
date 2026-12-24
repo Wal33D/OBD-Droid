@@ -10,7 +10,9 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.decode.Units;
+import com.obddroid.link.value.ValueKey;
 import com.obddroid.ui.model.DisplayPreferences;
 import com.obddroid.ui.model.ValuePalette;
 
@@ -21,6 +23,7 @@ import org.junit.rules.TemporaryFolder;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
@@ -151,6 +154,131 @@ public class ValueChartTest {
         ChartModel.Series maf = model.series().get(0);
         double y = maf.normalised(maf.newest());
         assertTrue(y > 0 && y < 100);
+    }
+
+    // ---- obd-vmw: the screen was paused, so no readings reached the chart ----------------------
+
+    /** As the chart screen does while it is shown: store events go to the model. */
+    private ValueFeed shown(ChartModel model, ValueKey... keys) {
+        ValueFeed feed = new ValueFeed(Arrays.asList(keys));
+        feed.start(f.store, Runnable::run, new ValueFeed.Sink() {
+            @Override
+            public void onValue(ValueKey key, DecodedValue value, long atMillis) {
+                model.onValue(key, value, atMillis);
+            }
+
+            @Override
+            public void onUnavailable(int service, int pid) {
+                model.onUnavailable(service, pid);
+            }
+        });
+        return feed;
+    }
+
+    @Test
+    public void chart02_theTimeTheScreenWasPausedIsAGap() {
+        ChartModel model = chart(RPM, SPEED);
+        ValueFeed feed = shown(model, RPM, SPEED);
+        f.put(RPM, 1000);
+        f.put(SPEED, 10);
+        f.clock.advance(1000);
+        f.put(RPM, 1100);
+        f.put(SPEED, 11);
+
+        feed.stop(); // the user leaves the app for 30 s; the car keeps answering
+        model.screenPaused();
+        f.clock.advance(30_000);
+        f.put(RPM, 3000);
+        f.put(SPEED, 50);
+        feed = shown(model, RPM, SPEED);
+        model.screenResumed(f.store);
+        f.clock.advance(1000);
+        f.put(RPM, 3100);
+        f.put(SPEED, 51);
+        f.clock.advance(1000);
+        f.put(RPM, 3200);
+        f.put(SPEED, 52);
+        feed.stop();
+
+        for (ChartModel.Series s : model.series()) {
+            List<List<ChartModel.Point>> segments = s.segments();
+            assertEquals("no line across the time away", 2, segments.size());
+            assertEquals(2, segments.get(0).size());
+            assertEquals(1.0, segments.get(0).get(1).x, 1e-9);
+            assertEquals(2, segments.get(1).size());
+            assertEquals(32.0, segments.get(1).get(0).x, 1e-9);
+        }
+        assertEquals("readings taken while away are not plotted", 4, model.series().get(0).size());
+    }
+
+    @Test
+    public void chart02_aPauseBeforeTheFirstPointAddsNothing() {
+        ChartModel model = chart(RPM);
+        model.screenPaused();
+        model.screenResumed(f.store);
+        model.screenPaused();
+        model.screenResumed(f.store);
+        model.onValue(RPM, ValueFixtures.reading(RPM, 1000), T0);
+        model.onValue(RPM, ValueFixtures.reading(RPM, 1100), T0 + 1000);
+
+        assertEquals(1, model.series().get(0).segments().size());
+        assertEquals(2, model.series().get(0).size());
+    }
+
+    @Test
+    public void chart02_aValueThatBecameUnavailableWhileAwayIsFoundOnReturn() {
+        ChartModel model = chart(RPM, SPEED);
+        ValueFeed feed = shown(model, RPM, SPEED);
+        f.put(RPM, 1000);
+        f.put(SPEED, 10);
+        feed.stop();
+
+        f.store.markUnavailable(0x01, 0x0C); // not heard: nobody was listening
+        feed = shown(model, RPM, SPEED);
+        model.screenResumed(f.store); // the check alone, without the gap of screenPaused()
+        f.clock.advance(1000);
+        f.put(RPM, 1200); // the engine speed answers again
+        f.put(SPEED, 11);
+        feed.stop();
+
+        assertEquals("a gap where it was unavailable", 2, model.series().get(0).segments().size());
+        assertEquals("the other value never stopped", 1, model.series().get(1).segments().size());
+    }
+
+    @Test
+    public void chart02_aConnectionThatEndedWhileAwayIsFoundOnReturn() {
+        ChartModel model = chart(RPM);
+        ValueFeed feed = shown(model, RPM);
+        f.put(RPM, 1000);
+        feed.stop();
+
+        f.store.clearVehicleValues();
+        feed = shown(model, RPM);
+        model.screenResumed(f.store);
+        f.clock.advance(1000);
+        f.put(RPM, 1200);
+        feed.stop();
+
+        assertEquals(2, model.series().get(0).segments().size());
+    }
+
+    @Test
+    public void chart02_aDerivedRangeTakesInTheNewestReadingOnReturn() {
+        ChartModel model = chart(MAF);
+        ValueFeed feed = shown(model, MAF);
+        f.put(MAF, 10);
+        f.clock.advance(1000);
+        f.put(MAF, 20);
+        feed.stop();
+        model.screenPaused();
+
+        f.put(MAF, 60);
+        feed = shown(model, MAF);
+        model.screenResumed(f.store);
+        feed.stop();
+
+        assertEquals("Air flow (g/s) 10.0\u201360.0", model.series().get(0).legend(METRIC, Locale.US));
+        assertEquals("no point for a reading taken while away", 2, model.series().get(0).size());
     }
 
     // ---- UI-CHART-03 --------------------------------------------------------------------------

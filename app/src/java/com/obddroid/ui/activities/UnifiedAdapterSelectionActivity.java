@@ -360,9 +360,12 @@ public class UnifiedAdapterSelectionActivity extends AppCompatActivity implement
     protected void onResume() {
         super.onResume();
         resumed = true;
+        // Bluetooth may have been switched on, an adapter paired or plugged in, or the
+        // permission granted while the picker was in the background
+        picker.resume();
+        ui.removeCallbacks(usbRescan);
         if (picker.tab() == PickerTab.USB) {
-            ui.removeCallbacks(usbRescan);
-            usbRescan.run();
+            ui.postDelayed(usbRescan, USB_RESCAN_MS);
         }
     }
 

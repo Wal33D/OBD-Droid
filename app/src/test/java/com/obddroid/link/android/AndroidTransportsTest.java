@@ -2,12 +2,29 @@ package com.obddroid.link.android;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.fail;
+
+import com.obddroid.link.VehicleLink;
 
 import org.junit.Test;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.net.SocketAddress;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+
+import javax.net.SocketFactory;
 
 /**
  * Construction checks of the Android transports (docs/rewrite/PLAN.md 3.4: thin, no JVM tests
@@ -67,6 +84,108 @@ public class AndroidTransportsTest {
         pending.connected();
         pending.cancel();
         assertEquals(0, closed.get());
+    }
+
+    @Test
+    public void tcpConnectsThroughTheNetworkGiven() throws IOException {
+        FakeNetwork wifi = new FakeNetwork();
+        AtomicInteger asked = new AtomicInteger();
+        VehicleLink.TransportOpener opener = TcpTransport.opener(() -> {
+            asked.incrementAndGet();
+            return wifi;
+        }, " 192.168.0.10 ", 35000);
+        assertEquals("the network is looked up when the connection opens", 0, asked.get());
+        opener.open().close();
+        assertEquals(1, asked.get());
+        assertEquals(Collections.singletonList("192.168.0.10:35000 in 5000 ms"), wifi.connections);
+    }
+
+    @Test
+    public void wifiIsChosenOverTheDefaultNetwork() {
+        SocketFactory mobile = new FakeNetwork();
+        SocketFactory wifi = new FakeNetwork();
+        assertSame(wifi, WifiNetwork.choose(Arrays.asList(
+                new WifiNetwork.Candidate(mobile, false, false, true),
+                new WifiNetwork.Candidate(wifi, true, false, false))));
+        // An adapter that joined the home network: that Wi-Fi has internet.
+        assertSame(wifi, WifiNetwork.choose(Arrays.asList(
+                new WifiNetwork.Candidate(mobile, false, false, true),
+                new WifiNetwork.Candidate(wifi, true, false, true))));
+    }
+
+    @Test
+    public void ofTwoWifiNetworksTheOneWithoutInternetIsTheAdapters() {
+        WifiNetwork.Candidate home = new WifiNetwork.Candidate(new FakeNetwork(), true, false, true);
+        WifiNetwork.Candidate adapter = new WifiNetwork.Candidate(new FakeNetwork(), true, false, false);
+        assertSame(adapter.factory, WifiNetwork.choose(Arrays.asList(home, adapter)));
+        assertSame(adapter.factory, WifiNetwork.choose(Arrays.asList(adapter, home)));
+    }
+
+    @Test
+    public void aVpnOverWifiIsNotTheWifiNetwork() {
+        WifiNetwork.Candidate vpn = new WifiNetwork.Candidate(new FakeNetwork(), true, true, false);
+        WifiNetwork.Candidate wifi = new WifiNetwork.Candidate(new FakeNetwork(), true, false, true);
+        assertSame(wifi.factory, WifiNetwork.choose(Arrays.asList(vpn, wifi)));
+        assertSame(SocketFactory.getDefault(), WifiNetwork.choose(Collections.singletonList(vpn)));
+    }
+
+    @Test
+    public void withoutWifiTheDefaultNetworkIsUsed() {
+        assertSame(SocketFactory.getDefault(), WifiNetwork.choose(Collections.singletonList(
+                new WifiNetwork.Candidate(new FakeNetwork(), false, false, true))));
+        assertSame(SocketFactory.getDefault(), WifiNetwork.choose(Collections.emptyList()));
+        assertSame(SocketFactory.getDefault(), WifiNetwork.socketFactory(null));
+    }
+
+    /** A network whose sockets only record where they were asked to connect. */
+    private static final class FakeNetwork extends SocketFactory {
+        final List<String> connections = new ArrayList<>();
+
+        @Override
+        public Socket createSocket() {
+            return new Socket() {
+                @Override
+                public void setTcpNoDelay(boolean on) {
+                    // no real socket
+                }
+
+                @Override
+                public void connect(SocketAddress address, int timeoutMillis) {
+                    InetSocketAddress to = (InetSocketAddress) address;
+                    connections.add(to.getHostString() + ":" + to.getPort() + " in " + timeoutMillis + " ms");
+                }
+
+                @Override
+                public InputStream getInputStream() {
+                    return new ByteArrayInputStream(new byte[0]);
+                }
+
+                @Override
+                public OutputStream getOutputStream() {
+                    return new ByteArrayOutputStream();
+                }
+            };
+        }
+
+        @Override
+        public Socket createSocket(String host, int port) {
+            throw new AssertionError("connects without the timeout");
+        }
+
+        @Override
+        public Socket createSocket(String host, int port, InetAddress localHost, int localPort) {
+            throw new AssertionError("connects without the timeout");
+        }
+
+        @Override
+        public Socket createSocket(InetAddress host, int port) {
+            throw new AssertionError("connects without the timeout");
+        }
+
+        @Override
+        public Socket createSocket(InetAddress host, int port, InetAddress localHost, int localPort) {
+            throw new AssertionError("connects without the timeout");
+        }
     }
 
     private interface Step {

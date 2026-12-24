@@ -2,6 +2,7 @@ package com.obddroid.connection;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import com.obddroid.link.LinkOptions;
@@ -264,6 +265,84 @@ public class NewEngineLinkTest {
         }
     }
 
+    /** Live Data opened and left at once: the stop comes while discovery waits for its reply. */
+    @Test
+    public void stoppingDuringDiscoveryCancelsTheStart() throws Exception {
+        leavingDuringDiscoveryPollsNothing(link::stopActivity);
+    }
+
+    @Test
+    public void sleepingDuringDiscoveryCancelsTheStart() throws Exception {
+        leavingDuringDiscoveryPollsNothing(link::sleep);
+    }
+
+    private void leavingDuringDiscoveryPollsNothing(Runnable leave) throws Exception {
+        List<String> received = new CopyOnWriteArrayList<>();
+        HeldReply held = new HeldReply("0100");
+        try (ServerSocket server = new ServerSocket(0)) {
+            connectVehicle(server, received, held);
+            held.hold();
+            link.startLiveData();
+            await("discovery", received, () -> received.contains("0100"));
+            assertTrue("a pending start counts as active", link.isActive());
+            leave.run();
+            assertFalse(link.isActive());
+            held.release();
+            awaitQueue();
+            assertNull(link.vehicleLink().pollPlan());
+            assertEquals("STOPPED", lastStatus());
+            assertFalse("sent: " + received, received.contains("010C"));
+            link.disconnect();
+        } finally {
+            held.release();
+        }
+    }
+
+    /** The stop comes while discovery still waits for its turn: it is never sent. */
+    @Test
+    public void stoppingBeforeDiscoveryBeginsSendsNothing() throws Exception {
+        List<String> received = new CopyOnWriteArrayList<>();
+        HeldReply held = new HeldReply("ATRV");
+        try (ServerSocket server = new ServerSocket(0)) {
+            connectVehicle(server, received, held);
+            held.hold();
+            link.sendRaw("ATRV");
+            await("ATRV", received, () -> received.contains("ATRV"));
+            link.startLiveData();
+            link.stopActivity();
+            held.release();
+            awaitQueue();
+            assertNull(link.vehicleLink().pollPlan());
+            assertFalse("sent: " + received, received.contains("0100"));
+            assertFalse("sent: " + received, received.contains("010C"));
+            link.disconnect();
+        } finally {
+            held.release();
+        }
+    }
+
+    /** Left and opened again before discovery is over: the stop cancels only the start before it. */
+    @Test
+    public void startingAgainAfterACancelledStartPolls() throws Exception {
+        List<String> received = new CopyOnWriteArrayList<>();
+        HeldReply held = new HeldReply("0100");
+        try (ServerSocket server = new ServerSocket(0)) {
+            connectVehicle(server, received, held);
+            held.hold();
+            link.startLiveData();
+            await("discovery", received, () -> received.contains("0100"));
+            link.stopActivity();
+            link.startLiveData();
+            assertTrue(link.isActive());
+            held.release();
+            await("a polled request", received, () -> received.contains("010C"));
+            assertTrue(link.isActive());
+            link.disconnect();
+        } finally {
+            held.release();
+        }
+    }
+
     @Test
     public void disconnectingDuringInitialisationEndsItAtOnce() throws Exception {
         List<String> received = new CopyOnWriteArrayList<>();
@@ -351,6 +430,62 @@ public class NewEngineLinkTest {
         assertEquals(Arrays.asList("ATZ", "ATWS", CLOSED), received);
         assertEquals(Arrays.asList(ConnectionState.CONNECTING, ConnectionState.CONNECTED, ConnectionState.OFFLINE),
                 states);
+    }
+
+    /** Connects to a vehicle that supports PID 0C and waits until the engine is idle; clears {@code received}. */
+    private void connectVehicle(ServerSocket server, List<String> received, HeldReply held) throws Exception {
+        Thread adapter = new Thread(() -> fakeElm(server, received, command -> {
+            held.pass(command);
+            if (command.equals("ATDPN")) {
+                return "A6";
+            }
+            if (command.startsWith("0100")) {
+                return "41 00 00 10 00 00";
+            }
+            return command.startsWith("010C") ? "41 0C 1A F8" : null;
+        }), "fake-elm");
+        adapter.setDaemon(true);
+        adapter.start();
+        link.connectNetwork("127.0.0.1", server.getLocalPort());
+        awaitStatus("VEHICLE_CONNECTED");
+        awaitQueue();
+        received.clear();
+    }
+
+    /** Waits until the engine has run every call queued so far, and those that they queued. */
+    private void awaitQueue() throws Exception {
+        for (int i = 0; i < 2; i++) {
+            link.vehicleLink().raw("ATI", WAIT_MS).get(WAIT_MS, TimeUnit.MILLISECONDS);
+        }
+    }
+
+    /** Keeps the fake adapter from answering one command between {@link #hold} and {@link #release}. */
+    private static final class HeldReply {
+        private final String command;
+        private volatile CountDownLatch latch = new CountDownLatch(0);
+
+        HeldReply(String command) {
+            this.command = command;
+        }
+
+        void hold() {
+            latch = new CountDownLatch(1);
+        }
+
+        void release() {
+            latch.countDown();
+        }
+
+        /** Called by the adapter with each command, before it answers. */
+        void pass(String received) {
+            if (received.startsWith(command)) {
+                try {
+                    latch.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }
     }
 
     private String lastStatus() {

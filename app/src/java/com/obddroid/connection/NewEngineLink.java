@@ -83,6 +83,11 @@ public final class NewEngineLink extends AbstractObdLink {
     /** The adapter connection asked for last; null once disconnected. Events of others are dropped. */
     private AdapterConnection current;
 
+    /** Guards {@link #starting}, and the order in which a start and a stop reach the engine. */
+    private final Object liveDataLock = new Object();
+    /** The discovery of a live data start that has not begun polling yet, or null. */
+    private LinkCall<ObdResult<SupportedPids>> starting;
+
     private volatile boolean demo;
     private volatile Supplier<LinkOptions> options = LinkOptions::defaults;
 
@@ -230,7 +235,10 @@ public final class NewEngineLink extends AbstractObdLink {
 
     @Override
     public void sleep() {
-        link.sleep();
+        synchronized (liveDataLock) {
+            cancelStart();
+            link.sleep();
+        }
     }
 
     @Override
@@ -327,34 +335,85 @@ public final class NewEngineLink extends AbstractObdLink {
 
     @Override
     public void startLiveData() {
-        link.discoverSupported(SERVICE_01).whenDone(result -> {
-            if (result == null || !result.isOk() || result.value() == null) {
-                log.info("new engine: no supported Service 01 PIDs to poll: "
-                        + (result == null ? "no result" : result.error()));
-                return;
+        LinkCall<ObdResult<SupportedPids>> discovery;
+        synchronized (liveDataLock) {
+            cancelStart();
+            discovery = link.discoverSupported(SERVICE_01);
+            starting = discovery;
+        }
+        discovery.whenDone(new LinkCall.Callback<ObdResult<SupportedPids>>() {
+            @Override
+            public void onResult(ObdResult<SupportedPids> result) {
+                finishStart(discovery, livePlan(result));
             }
-            PollPlan.Builder plan = PollPlan.builder();
-            int count = 0;
-            for (int pid : result.value().all()) {
-                // Skip the "supported PIDs" bitmaps (00, 20, 40, ...): discovery has them already
-                if (pid % 0x20 != 0) {
-                    plan.add(pid);
-                    count++;
-                }
-            }
-            if (count > 0) {
-                link.poll(plan.build());
+
+            @Override
+            public void onFailure(Throwable error) {
+                log.warning("new engine: PID discovery failed: " + error);
+                finishStart(discovery, null);
             }
         });
     }
 
-    @Override
-    public void stopActivity() {
-        link.stopPolling();
+    /** Polls the plan (null for nothing to poll), unless the start was stopped or replaced meanwhile. */
+    private void finishStart(LinkCall<ObdResult<SupportedPids>> discovery, PollPlan plan) {
+        synchronized (liveDataLock) {
+            if (starting != discovery) {
+                return;
+            }
+            starting = null;
+            if (plan != null) {
+                link.poll(plan);
+            }
+        }
+    }
+
+    /**
+     * Drops a start that has not begun polling. A discovery already on the wire finishes, so the
+     * adapter is not cut off in a reply. Called with {@link #liveDataLock} held.
+     */
+    private void cancelStart() {
+        if (starting != null) {
+            starting.cancel(false);
+            starting = null;
+        }
+    }
+
+    /** All the supported PIDs, or null if there are none to poll. */
+    private static PollPlan livePlan(ObdResult<SupportedPids> result) {
+        if (result == null || !result.isOk() || result.value() == null) {
+            log.info("new engine: no supported Service 01 PIDs to poll: "
+                    + (result == null ? "no result" : result.error()));
+            return null;
+        }
+        PollPlan.Builder plan = PollPlan.builder();
+        int count = 0;
+        for (int pid : result.value().all()) {
+            // Skip the "supported PIDs" bitmaps (00, 20, 40, ...): discovery has them already
+            if (pid % 0x20 != 0) {
+                plan.add(pid);
+                count++;
+            }
+        }
+        return count > 0 ? plan.build() : null;
     }
 
     @Override
+    public void stopActivity() {
+        synchronized (liveDataLock) {
+            cancelStart();
+            link.stopPolling();
+        }
+    }
+
+    /** Also true while a live data start is pending, so callers that stop only an active link stop it. */
+    @Override
     public boolean isActive() {
+        synchronized (liveDataLock) {
+            if (starting != null) {
+                return true;
+            }
+        }
         LinkState s = link.state();
         return link.pollPlan() != null && s != LinkState.STOPPED && s != LinkState.DISCONNECTED;
     }

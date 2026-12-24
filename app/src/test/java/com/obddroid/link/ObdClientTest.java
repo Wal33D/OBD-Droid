@@ -16,6 +16,7 @@ import static org.junit.Assert.fail;
 import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.decode.Dtc;
 import com.obddroid.link.decode.VehicleInfo;
+import com.obddroid.link.elm.EcuMessage;
 import com.obddroid.link.elm.ElmProtocol;
 import com.obddroid.link.elm.ElmReply;
 import com.obddroid.link.elm.ElmStatus;
@@ -886,12 +887,98 @@ public class ObdClientTest {
     public void selectOneEcuAndBack() {
         ObdClient client = connectedCan(t);
         t.expect("ATSH7E0", "OK\r\r>").expect("ATCRA7E8", "OK\r\r>")
-                .expect("ATSH7DF", "OK\r\r>").expect("ATCRA", "OK\r\r>");
+                .expect("ATCRA", "OK\r\r>").expect("ATSH7DF", "OK\r\r>");
         assertTrue(client.selectEcu(0x7E8).isOk());
         assertEquals(LinkState.ECU_SELECTED, client.state());
         assertEquals(0x7E8, client.selectedEcu());
         assertTrue(client.selectAllEcus().isOk());
         assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
+        assertEquals(EcuMessage.UNKNOWN_ECU, client.selectedEcu());
+    }
+
+    @Test
+    public void selectEcuWorksOnAnAdapterWithoutTheReplyFilter() { // spec 4.5: ATCRA is optional
+        ObdClient client = connectedCan(t);
+        t.expect("ATSH7E0", "OK\r\r>").expect("ATCRA7E8", "?\r\r>");
+        ObdResult<Integer> one = client.selectEcu(0x7E8);
+        assertTrue("select failed: " + one.error(), one.isOk());
+        assertEquals(LinkState.ECU_SELECTED, client.state());
+        assertEquals(0x7E8, client.selectedEcu());
+
+        t.expect("ATCRA", "?\r\r>").expect("ATSH7DF", "OK\r\r>");
+        ObdResult<Integer> all = client.selectAllEcus();
+        assertTrue("select all failed: " + all.error(), all.isOk());
+        assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
+        assertEquals(EcuMessage.UNKNOWN_ECU, client.selectedEcu());
+
+        // both "?" answers are remembered: only the headers are sent from now on
+        t.expect("ATSH7E0", "OK\r\r>").expect("ATSH7DF", "OK\r\r>");
+        assertTrue(client.selectEcu(0x7E8).isOk());
+        assertTrue(client.selectAllEcus().isOk());
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    @Test
+    public void selectEcuWorksWithTheReplyFilterDisabledInSettings() {
+        ObdClient client = connectedCan(t, LinkOptions.builder().disableCommand("ATCRA"));
+        t.expect("ATSH7E0", "OK\r\r>");
+        assertTrue(client.selectEcu(0x7E8).isOk());
+        assertEquals(LinkState.ECU_SELECTED, client.state());
+        t.expect("ATSH7DF", "OK\r\r>");
+        assertTrue(client.selectAllEcus().isOk());
+        assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    @Test
+    public void selectEcuGoesBackToAllEcusWhenTheReplyFilterGetsNoAnswer() {
+        ObdClient client = connectedCan(t);
+        t.expect("ATSH7E0", "OK\r\r>").expect("ATCRA7E8", Reply.silence())
+                .expect("ATCRA", "OK\r\r>").expect("ATSH7DF", "OK\r\r>");
+        assertEquals(ObdError.TIMEOUT, client.selectEcu(0x7E8).error());
+        assertEquals(0, t.remainingExpectations());
+        assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
+        assertEquals(EcuMessage.UNKNOWN_ECU, client.selectedEcu());
+    }
+
+    @Test
+    public void selectEcuGoesBackToAllEcusWhenTheNewReplyFilterIsRejected() {
+        ObdClient client = connectedCan(t);
+        t.expect("ATSH7E0", "OK\r\r>").expect("ATCRA7E8", "OK\r\r>");
+        assertTrue(client.selectEcu(0x7E8).isOk());
+        // the filter still lets only 7E8 through: 7E9 cannot be selected without its own
+        t.expect("ATSH7E1", "OK\r\r>").expect("ATCRA7E9", "?\r\r>")
+                .expect("ATCRA", "OK\r\r>").expect("ATSH7DF", "OK\r\r>");
+        assertEquals(ObdError.UNSUPPORTED_COMMAND, client.selectEcu(0x7E9).error());
+        assertEquals(0, t.remainingExpectations());
+        assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
+        assertEquals(EcuMessage.UNKNOWN_ECU, client.selectedEcu());
+    }
+
+    @Test
+    public void selectAllEcusChangesNothingWhenTheReplyFilterCannotBeCleared() {
+        ObdClient client = connectedCan(t);
+        t.expect("ATSH7E0", "OK\r\r>").expect("ATCRA7E8", "OK\r\r>");
+        assertTrue(client.selectEcu(0x7E8).isOk());
+        t.expect("ATCRA", "?\r\r>"); // the header is not touched: still one ECU, as reported
+        assertEquals(ObdError.UNSUPPORTED_COMMAND, client.selectAllEcus().error());
+        assertEquals(0, t.remainingExpectations());
+        assertEquals(LinkState.ECU_SELECTED, client.state());
+        assertEquals(0x7E8, client.selectedEcu());
+    }
+
+    @Test
+    public void adapterResetForgetsTheSetReplyFilter() {
+        ObdClient client = connectedCan(t);
+        t.expect("ATSH7E0", "OK\r\r>").expect("ATCRA7E8", "OK\r\r>");
+        assertTrue(client.selectEcu(0x7E8).isOk());
+        t.expect("010C", "LV RESET\r\r>");
+        expectAdapterInit(t, "ATAT1", "AT@1", null);
+        expectCanVehicle(t);
+        client.readCurrent(0x0C);
+        t.expect("ATCRA", "?\r\r>").expect("ATSH7DF", "OK\r\r>"); // the reset cleared the filter
+        assertTrue(client.selectAllEcus().isOk());
+        assertEquals(0, t.remainingExpectations());
     }
 
     @Test

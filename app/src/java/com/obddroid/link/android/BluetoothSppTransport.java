@@ -17,7 +17,9 @@ import java.util.UUID;
 /**
  * Bluetooth Classic transport (spec 3.1): an RFCOMM socket to the Serial Port service, secure
  * first and, if that fails, once more insecure (many clone adapters cannot pair with MITM
- * protection). A read of -1 or an {@link IOException} afterwards means the link is lost.
+ * protection). The adapter picker's "Try a secure Bluetooth connection first" switch decides the
+ * order: switched off, the insecure socket is tried first and the secure one second. Either way
+ * both kinds get one try. A read of -1 or an {@link IOException} afterwards means the link is lost.
  *
  * <p>Opening blocks for seconds: call {@link #open} on the link's I/O thread (for example from a
  * {@code VehicleLink.TransportOpener}), never on the main thread. The app must hold
@@ -48,23 +50,27 @@ public final class BluetoothSppTransport {
      *
      * @param adapter the phone's Bluetooth adapter, used to stop a running discovery (which slows
      *     connecting); may be null
+     * @param secureFirst true to try the secure socket before the insecure one (the user's
+     *     choice in the adapter picker), false for the other order
      * @throws IOException if neither the secure nor the insecure socket connects, or a permission
      *     is missing
      */
-    public static Transport open(BluetoothAdapter adapter, BluetoothDevice device) throws IOException {
-        return open(adapter, device, new PendingSocket());
+    public static Transport open(BluetoothAdapter adapter, BluetoothDevice device, boolean secureFirst)
+            throws IOException {
+        return open(adapter, device, secureFirst, new PendingSocket());
     }
 
     /**
-     * As {@link #open(BluetoothAdapter, BluetoothDevice)}, for a link that may give the connection up
-     * while it opens: closing the socket aborts its connect().
+     * As {@link #open(BluetoothAdapter, BluetoothDevice, boolean)}, for a link that may give the
+     * connection up while it opens: closing the socket aborts its connect().
      */
-    public static VehicleLink.TransportOpener opener(BluetoothAdapter adapter, BluetoothDevice device) {
+    public static VehicleLink.TransportOpener opener(BluetoothAdapter adapter, BluetoothDevice device,
+            boolean secureFirst) {
         PendingSocket pending = new PendingSocket();
         return new VehicleLink.TransportOpener() {
             @Override
             public Transport open() throws IOException {
-                return BluetoothSppTransport.open(adapter, device, pending);
+                return BluetoothSppTransport.open(adapter, device, secureFirst, pending);
             }
 
             @Override
@@ -75,8 +81,8 @@ public final class BluetoothSppTransport {
     }
 
     @SuppressLint("MissingPermission") // the caller holds requiredPermissions(); SecurityException is handled
-    private static Transport open(BluetoothAdapter adapter, BluetoothDevice device, PendingSocket pending)
-            throws IOException {
+    private static Transport open(BluetoothAdapter adapter, BluetoothDevice device, boolean secureFirst,
+            PendingSocket pending) throws IOException {
         if (device == null) {
             throw new IOException("no Bluetooth device");
         }
@@ -87,21 +93,36 @@ public final class BluetoothSppTransport {
         } catch (SecurityException e) {
             // BLUETOOTH_SCAN missing: connecting may be slower, but can still work.
         }
-        BluetoothSocket socket;
+        BluetoothSocket socket = connectInOrder(secureFirst, secure -> connect(device, secure, pending));
+        return PumpedTransport.ofStreams(socket.getInputStream(), socket.getOutputStream(), socket,
+                "obd-bluetooth-pump");
+    }
+
+    /** One try at connecting a socket, secure or insecure. */
+    interface Attempt<T> {
+        T connect(boolean secure) throws IOException;
+    }
+
+    /**
+     * Tries the kind of socket the user wants first and, if that fails, the other kind once.
+     *
+     * @throws IOException naming both failures, if neither connects
+     */
+    static <T> T connectInOrder(boolean secureFirst, Attempt<T> attempt) throws IOException {
         try {
-            socket = connect(device, true, pending);
-        } catch (IOException secureFailure) {
+            return attempt.connect(secureFirst);
+        } catch (IOException first) {
             try {
-                socket = connect(device, false, pending); // fails at once if cancelled
-            } catch (IOException insecureFailure) {
+                return attempt.connect(!secureFirst); // fails at once if cancelled
+            } catch (IOException second) {
+                IOException secureFailure = secureFirst ? first : second;
+                IOException insecureFailure = secureFirst ? second : first;
                 IOException e = new IOException("Bluetooth connection failed (secure: " + secureFailure.getMessage()
-                        + "; insecure: " + insecureFailure.getMessage() + ")", insecureFailure);
-                e.addSuppressed(secureFailure);
+                        + "; insecure: " + insecureFailure.getMessage() + ")", second);
+                e.addSuppressed(first);
                 throw e;
             }
         }
-        return PumpedTransport.ofStreams(socket.getInputStream(), socket.getOutputStream(), socket,
-                "obd-bluetooth-pump");
     }
 
     @SuppressLint("MissingPermission") // SecurityException becomes an IOException below

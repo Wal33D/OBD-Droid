@@ -16,6 +16,7 @@ import com.obddroid.link.decode.PidTable;
 import com.obddroid.link.value.ValueDefinition;
 import com.obddroid.link.value.ValueStore;
 import com.obddroid.services.ObdServiceCoordinator;
+import com.obddroid.ui.picker.PickerSettings;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -255,6 +256,8 @@ public final class LinkService {
                     PreferenceManager.getDefaultSharedPreferences(appContext)));
             ((NewEngineLink) link).setLiveSelection(() -> LiveSelection.load(
                     PreferenceManager.getDefaultSharedPreferences(appContext), values));
+            ((NewEngineLink) link).setUsbSpeed(() -> PickerSettings.over(
+                    PreferenceManager.getDefaultSharedPreferences(appContext)).baudRate());
         }
         link.addListener(forwarder);
         if (!customValues.isEmpty()) {

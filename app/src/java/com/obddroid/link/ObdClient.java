@@ -394,6 +394,10 @@ public final class ObdClient {
      * until an ECU refuses a multi-PID request; from then on single-PID requests are used for
      * the session (spec 5.2, quirk Q-09).
      *
+     * <p>Only PIDs whose data length the PID table knows share a request ({@link #canBatch}).
+     * A PID of unknown length is always requested alone: in a shared reply nothing says where
+     * its bytes end, so the PIDs after it could not be told apart from its data.
+     *
      * @param pids PIDs 0x00–0xFF; custom and sensor values are never sent (spec 6.4)
      */
     public synchronized ObdResult<List<DecodedValue>> readCurrent(int... pids) {
@@ -411,9 +415,15 @@ public final class ObdClient {
         Set<Integer> done = new HashSet<>();
         ObdError firstError = null;
         int firstNrc = -1;
-        if (wanted.size() > 1 && protocol != null && protocol.isCan() && !Boolean.FALSE.equals(multiPid)) {
-            for (int i = 0; i < wanted.size() && !Boolean.FALSE.equals(multiPid); i += MAX_PIDS_PER_REQUEST) {
-                List<Integer> batch = wanted.subList(i, Math.min(i + MAX_PIDS_PER_REQUEST, wanted.size()));
+        List<Integer> batchable = new ArrayList<>();
+        for (int pid : wanted) {
+            if (canBatch(pid)) {
+                batchable.add(pid);
+            }
+        }
+        if (batchable.size() > 1 && protocol != null && protocol.isCan() && !Boolean.FALSE.equals(multiPid)) {
+            for (int i = 0; i < batchable.size() && !Boolean.FALSE.equals(multiPid); i += MAX_PIDS_PER_REQUEST) {
+                List<Integer> batch = batchable.subList(i, Math.min(i + MAX_PIDS_PER_REQUEST, batchable.size()));
                 if (batch.size() < 2) {
                     break;
                 }
@@ -462,6 +472,14 @@ public final class ObdClient {
             return ObdResult.failure(firstError == null ? ObdError.NO_DATA : firstError, firstNrc, failures);
         }
         return ObdResult.ok(values, failures);
+    }
+
+    /**
+     * Whether a Service 01 PID may share a request with other PIDs: only when the PID table
+     * gives its data length, which is what splits a multi-PID reply.
+     */
+    public boolean canBatch(int pid) {
+        return decoder.table().dataLength(pid) >= 0;
     }
 
     private ObdResult<List<DecodedValue>> requestService01(List<Integer> pids) {

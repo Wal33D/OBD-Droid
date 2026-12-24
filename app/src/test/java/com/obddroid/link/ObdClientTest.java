@@ -5,6 +5,7 @@ import static com.obddroid.link.TestSupport.client;
 import static com.obddroid.link.TestSupport.connectedCan;
 import static com.obddroid.link.TestSupport.expectAdapterInit;
 import static com.obddroid.link.TestSupport.expectCanVehicle;
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -446,6 +447,59 @@ public class ObdClientTest {
                 .expect("0105", "41 05 7B\r\r>");
         assertEquals(3, client.readCurrent(0x0C, 0x0D, 0x05).value().size());
         assertEquals(Boolean.FALSE, client.multiPidAccepted());
+    }
+
+    @Test
+    public void pidOfUnknownLengthIsRequestedAloneAndBatchingStaysOn() {
+        // obd-cj3: the PID table lists neither 64 nor 66, so nothing says where their data ends
+        // in a shared reply. The vehicle supports 0C, 0D, 64 and 66.
+        ObdClient client = connectedCan(t);
+        assertTrue(client.canBatch(0x0C));
+        assertFalse(client.canBatch(0x64));
+        assertFalse(client.canBatch(0x66));
+        t.expect("010C0D", "41 0C 1A F8 0D 3C\r\r>")
+                .expect("0164", "41 64 7D 7E 7F 80 81\r\r>")
+                .expect("0166", "41 66 01 0A 0B 0C 0D\r\r>");
+
+        ObdResult<List<DecodedValue>> r = client.readCurrent(0x0C, 0x0D, 0x64, 0x66);
+
+        assertEquals(0, t.remainingExpectations());
+        assertEquals(list("010C0D", "0164", "0166"), tail(t.sent(), 3));
+        assertEquals(Boolean.TRUE, client.multiPidAccepted());
+        assertEquals(4, r.value().size());
+        assertNumber("1726.00", r.value().get(0));
+        assertNumber("60", r.value().get(1));
+        // Each unknown PID holds its own bytes and nothing of the other.
+        assertEquals(0x64, r.value().get(2).pid());
+        assertArrayEquals(new int[] {0x7D, 0x7E, 0x7F, 0x80, 0x81}, r.value().get(2).raw());
+        assertEquals(0x66, r.value().get(3).pid());
+        assertArrayEquals(new int[] {0x01, 0x0A, 0x0B, 0x0C, 0x0D}, r.value().get(3).raw());
+
+        // The next round still shares one request.
+        t.expect("010C0D", "41 0C 1A F8 0D 3C\r\r>");
+        assertEquals(2, client.readCurrent(0x0C, 0x0D).value().size());
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    @Test
+    public void pidOfUnknownLengthBetweenKnownOnesDoesNotSplitTheirRequest() {
+        ObdClient client = connectedCan(t);
+        t.expect("010C0D", "41 0C 1A F8 0D 3C\r\r>")
+                .expect("0164", "41 64 7D 7E 7F 80 81\r\r>");
+        assertEquals(3, client.readCurrent(0x0C, 0x64, 0x0D).value().size());
+        assertEquals(0, t.remainingExpectations());
+        assertEquals(Boolean.TRUE, client.multiPidAccepted());
+    }
+
+    @Test
+    public void oneKnownAndOneUnknownPidGoSinglyAndDecideNothingAboutBatching() {
+        ObdClient client = connectedCan(t);
+        t.expect("010C", "41 0C 1A F8\r\r>")
+                .expect("0164", "41 64 7D 7E 7F 80 81\r\r>");
+        assertEquals(2, client.readCurrent(0x0C, 0x64).value().size());
+        assertEquals(0, t.remainingExpectations());
+        // No multi-PID request was made, so the ECU has neither accepted nor refused one.
+        assertNull(client.multiPidAccepted());
     }
 
     @Test

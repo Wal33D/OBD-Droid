@@ -173,7 +173,11 @@ public final class ObdClient {
         return pollingSlowed;
     }
 
-    /** True once a CAN ECU answered a multi-PID request; false once one refused (quirk Q-09). */
+    /**
+     * True once a CAN ECU answered a multi-PID request in full; false once one answered a PID
+     * alone that it left out of a multi-PID request, having never accepted one (quirk Q-09);
+     * null while neither has happened.
+     */
     public synchronized Boolean multiPidAccepted() {
         return multiPid;
     }
@@ -394,6 +398,12 @@ public final class ObdClient {
      * until an ECU refuses a multi-PID request; from then on single-PID requests are used for
      * the session (spec 5.2, quirk Q-09).
      *
+     * <p>An ECU has refused when a shared request left a PID unanswered and the single-PID
+     * request sent right after it is answered, before any shared request was answered in full.
+     * A shared request that fails together with its single-PID requests decides nothing (with
+     * the ignition off every request gets {@code NO DATA}), and an ECU that answered a shared
+     * request in full once keeps getting them.
+     *
      * <p>Only PIDs whose data length the PID table knows share a request ({@link #canBatch}).
      * A PID of unknown length is always requested alone: in a shared reply nothing says where
      * its bytes end, so the PIDs after it could not be told apart from its data.
@@ -421,8 +431,11 @@ public final class ObdClient {
                 batchable.add(pid);
             }
         }
+        // PIDs that a shared request of this call left unanswered. Their single-PID requests
+        // below settle what that meant (quirk Q-09).
+        Set<Integer> unansweredInShared = new HashSet<>();
         if (batchable.size() > 1 && protocol != null && protocol.isCan() && !Boolean.FALSE.equals(multiPid)) {
-            for (int i = 0; i < batchable.size() && !Boolean.FALSE.equals(multiPid); i += MAX_PIDS_PER_REQUEST) {
+            for (int i = 0; i < batchable.size(); i += MAX_PIDS_PER_REQUEST) {
                 List<Integer> batch = batchable.subList(i, Math.min(i + MAX_PIDS_PER_REQUEST, batchable.size()));
                 if (batch.size() < 2) {
                     break;
@@ -436,16 +449,20 @@ public final class ObdClient {
                     values.addAll(r.value());
                     failures.addAll(r.ecuFailures());
                 }
-                if (r.isOk() && got.containsAll(batch)) {
-                    multiPid = Boolean.TRUE;
-                } else {
-                    multiPid = Boolean.FALSE;
-                    log.debug("multi-PID request refused (" + r + "): single-PID requests for this session");
-                }
                 for (int pid : got) {
                     markAnswered(pid);
                 }
                 done.addAll(got);
+                if (got.containsAll(batch)) {
+                    multiPid = Boolean.TRUE;
+                } else {
+                    // Failed or incomplete. Alone this decides nothing: with the ignition off
+                    // every request gets NO DATA. The rest of this call goes one PID at a time.
+                    unansweredInShared.addAll(batch);
+                    unansweredInShared.removeAll(got);
+                    log.debug("multi-PID request not answered in full (" + r + "): asking for the rest singly");
+                    break;
+                }
             }
         }
         for (int pid : wanted) {
@@ -457,6 +474,14 @@ public final class ObdClient {
                 values.addAll(r.value());
                 failures.addAll(r.ecuFailures());
                 markAnswered(pid);
+                if (multiPid == null && unansweredInShared.contains(pid)) {
+                    // The ECU answers this PID alone but did not in the shared request, and it
+                    // never accepted a shared request: Q-09.
+                    multiPid = Boolean.FALSE;
+                    log.debug(String.format(java.util.Locale.ROOT,
+                            "PID %02X answered alone but not in a multi-PID request: single-PID requests for this session",
+                            pid));
+                }
             } else {
                 failures.addAll(r.ecuFailures());
                 if (firstError == null) {

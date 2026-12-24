@@ -270,6 +270,153 @@ public class HomeConnectorTest {
         assertEquals(OperatingMode.OFFLINE, session.mode());
     }
 
+    // ---- ui-spec 3.1: the screen comes back and reads the link again (obd-6vd) -----------------
+
+    @Test
+    public void connectedWhileTheScreenWasAwayIsHandledOnReturn() {
+        connector.onPickerResult("BLUETOOTH", "00:11:22:33:44:55", null, 0);
+        connector.onConnectionState(ConnectionState.CONNECTING);
+        // Settings is open: the adapter connects and the vehicle answers, unheard.
+        link.state = ConnectionState.CONNECTED;
+
+        HomeConnector.Missed missed = connector.catchUp(VehicleStatus.CONNECTED);
+        assertFalse(missed.adopted);
+        assertEquals(ConnectionState.CONNECTED, missed.state);
+        assertEquals(VehicleStatus.CONNECTED, missed.status);
+        assertTrue("the adapter session still has to start", connector.claimAdapterStart(missed.state));
+        assertFalse(connector.onConnectionState(missed.state));
+        connector.onVehicleStatus(missed.status);
+        assertEquals(OperatingMode.ONLINE, session.mode());
+        assertTrue("the VIN is asked for now", session.claimVehicleInfoRequest());
+
+        // The CONNECTED event itself may still arrive, and the screen may come back again.
+        assertFalse(connector.claimAdapterStart(ConnectionState.CONNECTED));
+        HomeConnector.Missed again = connector.catchUp(VehicleStatus.CONNECTED);
+        assertNull(again.status);
+        assertFalse(connector.claimAdapterStart(again.state));
+    }
+
+    @Test
+    public void aLinkLostWhileTheScreenWasAwayIsLostOnReturn() {
+        connector.onPickerResult("BLUETOOTH", "00:11:22:33:44:55", null, 0);
+        connector.onConnectionState(ConnectionState.CONNECTED);
+        connector.onVehicleStatus(VehicleStatus.CONNECTED);
+        // Live Data is open: the link drops, unheard.
+        link.state = ConnectionState.OFFLINE;
+
+        HomeConnector.Missed missed = connector.catchUp(VehicleStatus.DISCONNECTED);
+        assertEquals(ConnectionState.OFFLINE, missed.state);
+        assertNull("no vehicle status of a link that is gone", missed.status);
+        assertTrue(connector.onConnectionState(missed.state));
+        assertEquals(OperatingMode.OFFLINE, session.mode());
+        assertTrue(session.isLinkLost());
+
+        HomeConnector.Missed again = connector.catchUp(VehicleStatus.DISCONNECTED);
+        assertFalse(again.adopted);
+        assertNull(again.state);
+        assertNull(again.status);
+    }
+
+    @Test
+    public void aConnectThatFailedWhileTheScreenWasAwayIsLostOnReturn() {
+        connector.onPickerResult("NETWORK", null, "192.168.0.10", 0);
+        // Back from the picker: the link is opening, read on resume before any event.
+        HomeConnector.Missed opening = connector.catchUp(VehicleStatus.DISCONNECTED);
+        assertEquals(ConnectionState.CONNECTING, opening.state);
+        assertNull("the last connection's status is not this one's", opening.status);
+        assertFalse(connector.claimAdapterStart(opening.state));
+        assertFalse(connector.onConnectionState(opening.state));
+
+        link.state = ConnectionState.OFFLINE;
+        assertEquals(ConnectionState.OFFLINE, connector.catchUp(VehicleStatus.DISCONNECTED).state);
+    }
+
+    @Test
+    public void aConnectJustAskedForIsNotLostBeforeTheLinkShowsIt() {
+        connector.onPickerResult("BLUETOOTH", "00:11:22:33:44:55", null, 0);
+        // A link that reports CONNECTING only later still shows the end of the last connection.
+        link.state = ConnectionState.OFFLINE;
+
+        HomeConnector.Missed missed = connector.catchUp(VehicleStatus.DISCONNECTED);
+        assertNull(missed.state);
+        assertNull(missed.status);
+        assertEquals(OperatingMode.ONLINE, session.mode());
+        assertFalse(session.isLinkLost());
+    }
+
+    @Test
+    public void aLinkAlreadyRunningIsAdoptedWithItsVehicleStatus() {
+        link.state = ConnectionState.CONNECTED;
+
+        HomeConnector.Missed missed = connector.catchUp(VehicleStatus.ECUS_DETECTED);
+        assertTrue(missed.adopted);
+        assertEquals(OperatingMode.ONLINE, session.mode());
+        assertEquals(ConnectionState.CONNECTED, missed.state);
+        assertEquals(VehicleStatus.ECUS_DETECTED, missed.status);
+        assertFalse("a link in use is not started again", connector.claimAdapterStart(missed.state));
+        assertTrue(session.claimVehicleInfoRequest());
+
+        connector.onVehicleStatus(missed.status);
+        assertFalse(connector.catchUp(VehicleStatus.ECUS_DETECTED).adopted);
+    }
+
+    @Test
+    public void aRunningDemoIsAdoptedAsDemo() {
+        link.demo = true;
+
+        HomeConnector.Missed missed = connector.catchUp(VehicleStatus.CONNECTED);
+        assertTrue(missed.adopted);
+        assertEquals(OperatingMode.DEMO, session.mode());
+        assertNull("the demo has no adapter state", missed.state);
+        assertEquals(VehicleStatus.CONNECTED, missed.status);
+    }
+
+    @Test
+    public void aStatusLeftByTheLastConnectionIsNotHandledAgain() {
+        // The demo was just picked; the link still holds the status of the connection before.
+        connector.onPickerResult("DEMO", null, null, 0);
+        assertNull(connector.catchUp(VehicleStatus.DISCONNECTED).status);
+        assertNull(connector.catchUp(VehicleStatus.NONE).status);
+
+        connector.onPickerResult("BLUETOOTH", "00:11:22:33:44:55", null, 0);
+        link.state = ConnectionState.CONNECTED;
+        assertNull(connector.catchUp(VehicleStatus.DISCONNECTED).status);
+        assertEquals(VehicleStatus.SEARCHING, connector.catchUp(VehicleStatus.SEARCHING).status);
+    }
+
+    @Test
+    public void nothingMissedLeavesNothingToHandle() {
+        HomeConnector.Missed offline = connector.catchUp(VehicleStatus.NONE);
+        assertFalse(offline.adopted);
+        assertNull(offline.state);
+        assertNull(offline.status);
+        assertEquals(OperatingMode.OFFLINE, session.mode());
+
+        connector.onPickerResult("DEMO", null, null, 0);
+        connector.onVehicleStatus(VehicleStatus.CONNECTED);
+        HomeConnector.Missed demo = connector.catchUp(VehicleStatus.CONNECTED);
+        assertFalse(demo.adopted);
+        assertNull(demo.state);
+        assertNull(demo.status);
+    }
+
+    @Test
+    public void theAdapterSessionIsStartedOncePerConnection() {
+        assertFalse("nothing connecting", connector.claimAdapterStart(ConnectionState.CONNECTED));
+
+        connector.onPickerResult("BLUETOOTH", "00:11:22:33:44:55", null, 0);
+        assertFalse(connector.claimAdapterStart(ConnectionState.CONNECTING));
+        assertTrue(connector.claimAdapterStart(ConnectionState.CONNECTED));
+        assertFalse(connector.claimAdapterStart(ConnectionState.CONNECTED));
+
+        connector.onConnectionState(ConnectionState.OFFLINE);
+        connector.reconnect(false, 0);
+        assertTrue("the next connection starts its own", connector.claimAdapterStart(ConnectionState.CONNECTED));
+
+        connector.onPickerResult("DEMO", null, null, 0);
+        assertFalse("the demo has no adapter", connector.claimAdapterStart(ConnectionState.CONNECTED));
+    }
+
     // ---- UI-MAIN-05: auto-reconnect -----------------------------------------------------------
 
     @Test

@@ -107,6 +107,25 @@ final class HomeConnector {
         }
     }
 
+    /**
+     * What the link did while the screen was not listening. A paused screen gets no link events
+     * and they are not repeated, so a screen that comes back handles these like the events.
+     */
+    static final class Missed {
+        /** A link that was already running became this session's connection. */
+        final boolean adopted;
+        /** The adapter state to handle now, or null when there is none to handle. */
+        final ConnectionState state;
+        /** The vehicle status the screen has not handled yet, or null. */
+        final VehicleStatus status;
+
+        private Missed(boolean adopted, ConnectionState state, VehicleStatus status) {
+            this.adopted = adopted;
+            this.state = state;
+            this.status = status;
+        }
+    }
+
     private final HomeSession session;
     private final Link link;
     private final Settings settings;
@@ -167,6 +186,50 @@ final class HomeConnector {
     }
 
     /**
+     * Reads the link again for a screen that comes back to the front (ui-spec 3.1).
+     *
+     * @param current the vehicle status the link reports now
+     */
+    Missed catchUp(VehicleStatus current) {
+        boolean adopted = adoptRunningLink();
+        ConnectionState now = link.state();
+        boolean open = now == ConnectionState.CONNECTED;
+        ConnectionState state = null;
+        if (session.mode() == OperatingMode.ONLINE) {
+            if (open || now == ConnectionState.CONNECTING) {
+                state = now;
+            } else if (session.wasLinkSeenUp()) {
+                // Only a link that was seen up can be lost: a connect that was just asked for
+                // may not show in the link's state yet.
+                state = ConnectionState.OFFLINE;
+            }
+        }
+        VehicleStatus status = null;
+        boolean vehicleSide = open || link.isDemoRunning();
+        // NONE and DISCONNECTED on a running link are what the last connection left behind.
+        boolean ofThisConnection = current != null && current != VehicleStatus.NONE
+                && current != VehicleStatus.DISCONNECTED;
+        if (vehicleSide && session.mode() != OperatingMode.OFFLINE && state != ConnectionState.OFFLINE
+                && ofThisConnection && current != session.vehicleStatus()) {
+            status = current;
+        }
+        return new Missed(adopted, state, status);
+    }
+
+    /** A link already running that this session did not start (another screen) counts. */
+    private boolean adoptRunningLink() {
+        if (session.mode() != OperatingMode.OFFLINE || !isLinkUp()) {
+            return false;
+        }
+        session.startConnection(link.isDemoRunning() ? OperatingMode.DEMO : OperatingMode.ONLINE);
+        if (link.state() == ConnectionState.CONNECTED) {
+            // Already in use: its adapter session is not started a second time.
+            session.claimAdapterStart();
+        }
+        return true;
+    }
+
+    /**
      * Drops whatever is connected, without asking (the connect icon, before the picker opens).
      */
     void dropConnection() {
@@ -210,11 +273,27 @@ final class HomeConnector {
      * @return true when the connection dropped without the user asking (show "connection lost")
      */
     boolean onConnectionState(ConnectionState state) {
-        if (state == ConnectionState.OFFLINE && session.mode() == OperatingMode.ONLINE) {
+        if (session.mode() != OperatingMode.ONLINE) {
+            return false;
+        }
+        if (state == ConnectionState.OFFLINE) {
             session.endConnection(true);
             return true;
         }
+        if (state == ConnectionState.CONNECTING || state == ConnectionState.CONNECTED) {
+            session.markLinkSeenUp();
+        }
         return false;
+    }
+
+    /**
+     * Whether the adapter session has to be started now: the adapter connection is open and this
+     * connection has not asked yet. A state that arrives twice, as an event and read on resume,
+     * asks once.
+     */
+    boolean claimAdapterStart(ConnectionState state) {
+        return state == ConnectionState.CONNECTED && session.mode() == OperatingMode.ONLINE
+                && session.claimAdapterStart();
     }
 
     /** The link reported a vehicle status; a selected ECU is remembered. */

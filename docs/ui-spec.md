@@ -465,6 +465,11 @@ by label. The stored entries are `ValueKey` strings. Today the stored entries us
 old engine's item names, and the GPS and motion telemetry managers add their own
 entries to `data_items` when the user has a saved selection; obd-7ba.9 moves those
 managers onto the new format.
+Each manager adds its values once: the first time its sensor is switched on
+while a selection is saved, and it remembers that in a setting of its own
+(`gps_telemetry_values_offered`, `sensor_telemetry_values_offered`). A later switch-on
+adds nothing, so a value the user unticked stays unticked. With no saved selection
+nothing is written and nothing is remembered (obd-0d4).
 
 In both lists, ticking every value and ticking none mean the same: every value. Neither
 is stored (the key is removed), so for "values to publish" no tick publishes everything.

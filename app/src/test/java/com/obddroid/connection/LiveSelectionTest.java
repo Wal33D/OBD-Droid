@@ -147,4 +147,49 @@ public class LiveSelectionTest {
             assertEquals(String.valueOf(saved), choices.isAll(saved), selection.isAll());
         }
     }
+
+    /** A sensor's values join a saved selection the first time the sensor is switched on (obd-0d4). */
+    @Test
+    public void aSensorsValuesAreAddedToASavedSelectionOnce() {
+        Set<String> handedOut = Collections.unmodifiableSet(set(RPM));
+        MemoryPreferences preferences = new MemoryPreferences().with(LiveSelection.PREF_KEY, handedOut);
+        ValueKey x = ValueKey.of(SERVICE_01, 0xF120, "acc_x");
+        ValueKey y = ValueKey.of(SERVICE_01, 0xF121, "acc_y");
+
+        assertTrue(LiveSelection.offerOnce(preferences, "offered", Arrays.asList(x, y)));
+
+        assertEquals(set(RPM, "01/F120/acc_x", "01/F121/acc_y"),
+                preferences.getStringSet(LiveSelection.PREF_KEY, null));
+        assertTrue(preferences.getBoolean("offered", false));
+        assertEquals(1, preferences.writes);
+        assertEquals(set(RPM), handedOut);
+
+        // The user unticks one; the next switch-on leaves the selection alone
+        preferences.edit().putStringSet(LiveSelection.PREF_KEY, set(RPM, "01/F121/acc_y")).apply();
+        assertFalse(LiveSelection.offerOnce(preferences, "offered", Arrays.asList(x, y)));
+        assertEquals(set(RPM, "01/F121/acc_y"), preferences.getStringSet(LiveSelection.PREF_KEY, null));
+        assertEquals(2, preferences.writes);
+    }
+
+    @Test
+    public void withoutASavedSelectionNothingIsAddedAndTheSensorIsNotMarked() {
+        ValueKey x = ValueKey.of(SERVICE_01, 0xF120, "acc_x");
+        for (MemoryPreferences preferences : new MemoryPreferences[] {
+                new MemoryPreferences(),
+                new MemoryPreferences().with(LiveSelection.PREF_KEY, set()),
+                // Not a set: unreadable, read as every value
+                new MemoryPreferences().with(LiveSelection.PREF_KEY, "junk")}) {
+            assertFalse(LiveSelection.offerOnce(preferences, "offered", Collections.singleton(x)));
+            assertEquals(0, preferences.writes);
+            assertFalse(preferences.contains("offered"));
+            assertTrue(LiveSelection.load(preferences, store).isAll());
+        }
+
+        // The first switch-on after the user saves a selection adds the values
+        MemoryPreferences preferences = new MemoryPreferences();
+        assertFalse(LiveSelection.offerOnce(preferences, "offered", Collections.singleton(x)));
+        preferences.edit().putStringSet(LiveSelection.PREF_KEY, set(RPM)).apply();
+        assertTrue(LiveSelection.offerOnce(preferences, "offered", Collections.singleton(x)));
+        assertTrue(LiveSelection.load(preferences, store).includes(store, x));
+    }
 }

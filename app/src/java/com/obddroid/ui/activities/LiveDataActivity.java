@@ -215,7 +215,7 @@ public class LiveDataActivity extends AppCompatActivity {
         super.onResume();
 
         // The values to read may have changed in Settings; polling starts again with them below
-        selection = LiveSelection.load(PreferenceManager.getDefaultSharedPreferences(this), store);
+        loadSelection();
 
         // Observe the live values
         if (valueSubscription == null) {
@@ -307,6 +307,14 @@ public class LiveDataActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Reads the values to read from the settings. Called when the screen comes to the front and
+     * after a sensor is switched on, which may add the sensor's values to a saved selection.
+     */
+    private void loadSelection() {
+        selection = LiveSelection.load(PreferenceManager.getDefaultSharedPreferences(this), store);
+    }
+
     /** Rebuilds the list from the value store. */
     private void refreshList() {
         refreshPending.set(false);
@@ -394,6 +402,7 @@ public class LiveDataActivity extends AppCompatActivity {
                     prefs.edit().putBoolean("gps_telemetry_enabled", true).apply();
 
                     // Refresh adapter and menu
+                    loadSelection();
                     refreshList();
                     invalidateOptionsMenu();
                 }
@@ -433,6 +442,7 @@ public class LiveDataActivity extends AppCompatActivity {
         }
 
         // Refresh adapter to show/hide fields
+        loadSelection();
         refreshList();
 
         // Update menu
@@ -459,6 +469,7 @@ public class LiveDataActivity extends AppCompatActivity {
         }
 
         // Refresh adapter to show/hide fields
+        loadSelection();
         refreshList();
 
         // Update menu
@@ -487,6 +498,7 @@ public class LiveDataActivity extends AppCompatActivity {
         }
 
         // Refresh adapter after auto-start
+        loadSelection();
         refreshList();
     }
 

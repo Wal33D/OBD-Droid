@@ -27,6 +27,7 @@ import com.obddroid.ui.picker.AdapterPickerController;
 import com.obddroid.ui.picker.AdapterSettingsDialog;
 import com.obddroid.ui.picker.AndroidDeviceSource;
 import com.obddroid.ui.picker.AndroidUsbAccess;
+import com.obddroid.ui.picker.PickerRequest;
 import com.obddroid.ui.picker.PickerResult;
 import com.obddroid.ui.picker.PickerRow;
 import com.obddroid.ui.picker.PickerRowAdapter;
@@ -46,8 +47,10 @@ import java.util.concurrent.Executors;
  * serial adapters, a Wi-Fi adapter by address and port, or the demo source. The logic lives
  * in {@link AdapterPickerController}; this class draws it and talks to Android.
  *
- * <p>Started for a result by the main screen. The result carries the extras named in
- * {@link PickerResult}; a USB result also leaves the driver port in {@link #selectedUsbPort}.
+ * <p>Started for a result by the main screen, with the extras of a {@link PickerRequest} when
+ * it should start on another tab than Bluetooth or choose a plugged-in USB adapter. The result
+ * carries the extras named in {@link PickerResult}; a USB result also leaves the driver port in
+ * {@link #selectedUsbPort}.
  */
 public class UnifiedAdapterSelectionActivity extends AppCompatActivity implements AdapterPickerController.Host {
 
@@ -106,11 +109,21 @@ public class UnifiedAdapterSelectionActivity extends AppCompatActivity implement
         usbAccess = new AndroidUsbAccess(this);
         picker = new AdapterPickerController(this, devices, usbAccess, settings, usbScanner, ui::post);
 
+        Intent asked = getIntent();
+        PickerRequest request = PickerRequest.fromExtras(
+                asked != null ? asked.getStringExtra(PickerRequest.EXTRA_START_TAB) : null,
+                asked != null ? asked.getStringExtra(PickerRequest.EXTRA_CHOOSE_USB) : null,
+                state != null);
+        PickerTab start = request.tab();
+
         bindViews();
         TabLayout tabs = findViewById(R.id.picker_tabs);
-        tabs.addTab(tabs.newTab().setText(R.string.picker_tab_bluetooth).setTag(PickerTab.BLUETOOTH));
-        tabs.addTab(tabs.newTab().setText(R.string.picker_tab_usb).setTag(PickerTab.USB));
-        tabs.addTab(tabs.newTab().setText(R.string.picker_tab_network).setTag(PickerTab.NETWORK));
+        tabs.addTab(tabs.newTab().setText(R.string.picker_tab_bluetooth).setTag(PickerTab.BLUETOOTH),
+                start == PickerTab.BLUETOOTH);
+        tabs.addTab(tabs.newTab().setText(R.string.picker_tab_usb).setTag(PickerTab.USB),
+                start == PickerTab.USB);
+        tabs.addTab(tabs.newTab().setText(R.string.picker_tab_network).setTag(PickerTab.NETWORK),
+                start == PickerTab.NETWORK);
         tabs.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
             @Override
             public void onTabSelected(TabLayout.Tab t) {
@@ -126,7 +139,9 @@ public class UnifiedAdapterSelectionActivity extends AppCompatActivity implement
                 openTab((PickerTab) t.getTag());
             }
         });
-        openTab(PickerTab.BLUETOOTH);
+        // The tab strip already shows the starting tab; the listener above was not there to hear it.
+        drawTab(start);
+        picker.open(request);
     }
 
     /** Hides the system bars when the immersive setting is on; a swipe shows them briefly. */
@@ -166,13 +181,18 @@ public class UnifiedAdapterSelectionActivity extends AppCompatActivity implement
         connect.setOnClickListener(v -> picker.connectNetwork(hostField.getText().toString(), portField.getText().toString()));
     }
 
-    private void openTab(PickerTab tab) {
+    /** Shows the panels of a tab, with its list still empty. */
+    private void drawTab(PickerTab tab) {
         boolean network = tab == PickerTab.NETWORK;
         listPanel.setVisibility(network ? View.GONE : View.VISIBLE);
         networkPanel.setVisibility(network ? View.VISIBLE : View.GONE);
         usbBar.setVisibility(tab == PickerTab.USB ? View.VISIBLE : View.GONE);
         emptyPanel.setVisibility(View.GONE);
         rows.submit(Collections.<PickerRow>emptyList());
+    }
+
+    private void openTab(PickerTab tab) {
+        drawTab(tab);
         ui.removeCallbacks(usbRescan);
         picker.show(tab);
         if (tab == PickerTab.USB && resumed) {

@@ -2,6 +2,7 @@ package com.obddroid.services;
 
 import com.obddroid.connection.LinkService;
 import com.obddroid.connection.ObdLink;
+import com.obddroid.connection.ProtocolEngine;
 import com.obddroid.ecu.EcuManager;
 import com.obddroid.obd.ObdProt;
 
@@ -29,7 +30,7 @@ import java.util.logging.Logger;
  * 1. Stop the current service
  * 2. Clear all OBD data collections (PidPvs, VidPvs, TidPvs, etc.)
  * 3. Clear the ECU addresses the engine learned
- * 4. Reset ELM327 adapter state if needed
+ * 4. Reset ELM327 adapter state if needed (old engine only, see {@link #resetsAdapter})
  * 5. Clear application-level caches
  * 6. Validate that cleanup succeeded
  */
@@ -250,6 +251,26 @@ public class StateManager {
     }
 
     /**
+     * True when the cleanup at {@code level} sends reset commands to an adapter that
+     * {@code engine} drives.
+     *
+     * <p>On the new engine it never does. That engine sets the adapter up while it connects
+     * (protocol spec 4.2) and turns headers off again itself after every request that needed
+     * them (4.5), so its screens leave nothing behind to reset. A reset sent past it would turn
+     * echo back on and drop the timing mode and the user's own init commands, and the engine,
+     * not knowing, would send none of them again before the next connection.
+     */
+    public static boolean resetsAdapter(CleanupLevel level, ProtocolEngine engine) {
+        return engine != ProtocolEngine.NEW && (level == CleanupLevel.HARD || level == CleanupLevel.FULL);
+    }
+
+    /** As {@link #resetsAdapter(CleanupLevel, ProtocolEngine)}, for the adapter link the app holds now. */
+    public static boolean resetsAdapter(CleanupLevel level) {
+        ObdLink link = LinkService.get().current();
+        return link != null && resetsAdapter(level, link.engine());
+    }
+
+    /**
      * Step 4: Reset ELM327 adapter state
      */
     private static boolean resetAdapterState(CleanupLevel level) {
@@ -262,35 +283,49 @@ public class StateManager {
                 return true;
             }
 
-            if (level == CleanupLevel.FULL) {
-                // FULL reset: ATZ (complete adapter reboot)
-                log.info("  → Sending ATZ (full reset)");
-                link.sendRaw("ATZ");
-                Thread.sleep(2000); // Wait for adapter to restart
-
-                log.info("  → Sending ATD (reset to defaults)");
-                link.sendRaw("ATD");
-                Thread.sleep(500);
-
-            } else if (level == CleanupLevel.HARD) {
-                // HARD reset: ATD (reset to defaults)
-                log.info("  → Sending ATD (reset to defaults)");
-                link.sendRaw("ATD");
-                Thread.sleep(500);
-            }
-
-            // Always ensure headers are disabled
-            log.info("  → Disabling headers (ATH0)");
-            link.sendRaw("ATH0");
-            Thread.sleep(200);
-
-            log.info("  ✓ Adapter state reset");
+            resetAdapter(link, level);
             return true;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             log.severe("  ✗ Failed to reset adapter: " + e.getMessage());
             return false;
         }
+    }
+
+    /**
+     * Sends the reset commands of step 4 over {@code link}, or nothing where
+     * {@link #resetsAdapter(CleanupLevel, ProtocolEngine)} says the cleanup sends none.
+     * Blocks while the adapter restarts.
+     */
+    public static void resetAdapter(ObdLink link, CleanupLevel level) throws InterruptedException {
+        if (!resetsAdapter(level, link.engine())) {
+            log.info("  → No reset sent: the engine keeps the adapter's settings itself");
+            return;
+        }
+
+        if (level == CleanupLevel.FULL) {
+            // FULL reset: ATZ (complete adapter reboot)
+            log.info("  → Sending ATZ (full reset)");
+            link.sendRaw("ATZ");
+            Thread.sleep(2000); // Wait for adapter to restart
+
+            log.info("  → Sending ATD (reset to defaults)");
+            link.sendRaw("ATD");
+            Thread.sleep(500);
+
+        } else if (level == CleanupLevel.HARD) {
+            // HARD reset: ATD (reset to defaults)
+            log.info("  → Sending ATD (reset to defaults)");
+            link.sendRaw("ATD");
+            Thread.sleep(500);
+        }
+
+        // Always ensure headers are disabled
+        log.info("  → Disabling headers (ATH0)");
+        link.sendRaw("ATH0");
+        Thread.sleep(200);
+
+        log.info("  ✓ Adapter state reset");
     }
 
     /**

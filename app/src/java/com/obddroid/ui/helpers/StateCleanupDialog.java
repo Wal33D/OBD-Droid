@@ -73,11 +73,12 @@ public class StateCleanupDialog {
         StateManager.CleanupLevel level = StateManager.determineCleanupLevel(fromService);
         String serviceName = String.format(java.util.Locale.ROOT, "service %02X", fromService);
 
-        // Set initial title based on cleanup level
-        if (level == StateManager.CleanupLevel.FULL) {
+        // Set initial title based on cleanup level; no reset is announced where none is sent
+        boolean resetsAdapter = StateManager.resetsAdapter(level);
+        if (resetsAdapter && level == StateManager.CleanupLevel.FULL) {
             titleView.setText(R.string.cleanup_resetting_adapter);
             statusView.setText(R.string.cleanup_performing_full_elm327_reset);
-        } else if (level == StateManager.CleanupLevel.HARD) {
+        } else if (resetsAdapter) {
             titleView.setText(R.string.cleanup_cleaning_up_state);
             statusView.setText(R.string.cleanup_resetting_adapter_to_defaults);
         } else {
@@ -187,8 +188,9 @@ public class StateCleanupDialog {
         // Determine cleanup level
         StateManager.CleanupLevel level = StateManager.determineCleanupLevel(fromService);
 
-        // Set title
-        if (level == StateManager.CleanupLevel.FULL) {
+        // Set title; no reset is announced where none is sent
+        boolean resetsAdapter = StateManager.resetsAdapter(level);
+        if (resetsAdapter && level == StateManager.CleanupLevel.FULL) {
             titleView.setText(R.string.cleanup_resetting_adapter);
         } else if (level == StateManager.CleanupLevel.HARD) {
             titleView.setText(R.string.cleanup_cleaning_up_state);
@@ -233,7 +235,7 @@ public class StateCleanupDialog {
                 Thread.sleep(300);
 
                 // Step 4: Reset adapter (this is the long one for HARD/FULL)
-                if (level == StateManager.CleanupLevel.HARD || level == StateManager.CleanupLevel.FULL) {
+                if (resetsAdapter) {
                     mainHandler.post(() -> {
                         statusView.setText(level == StateManager.CleanupLevel.FULL
                             ? "Resetting adapter (ATZ)..."

@@ -77,6 +77,8 @@ public final class NewEngineLink extends AbstractObdLink {
     private final Context context;
     private final Messages messages;
     private final VehicleLink link;
+    /** Reads the user's custom values while live data is polled; the engine never sends those. */
+    private final CustomValuePoller customValues;
 
     /** Guards {@link #current} together with the connection state it decides. */
     private final Object connectionLock = new Object();
@@ -127,6 +129,8 @@ public final class NewEngineLink extends AbstractObdLink {
         ValueStore store = values != null ? values : new ValueStore(table, Clock.SYSTEM);
         SupportedPidCache cache = new SupportedPidCache(SupportedPidCache.memoryStorage(), Clock.SYSTEM);
         this.link = new VehicleLink(store, cache, Clock.SYSTEM, table, null);
+        this.customValues = new CustomValuePoller(link, store, Clock.SYSTEM,
+                () -> currentOptions().dataDisableMax());
         this.link.addListener(engineListener);
     }
 
@@ -237,6 +241,7 @@ public final class NewEngineLink extends AbstractObdLink {
     public void sleep() {
         synchronized (liveDataLock) {
             cancelStart();
+            customValues.stop();
             link.sleep();
         }
     }
@@ -274,6 +279,7 @@ public final class NewEngineLink extends AbstractObdLink {
             if (pids != null && !pids.ecus().isEmpty()) {
                 fireEcuAddresses(pids.ecus());
             }
+            customValues.vehicleConnected();
         }
     }
 
@@ -364,6 +370,7 @@ public final class NewEngineLink extends AbstractObdLink {
             starting = null;
             if (plan != null) {
                 link.poll(plan);
+                customValues.start();
             }
         }
     }
@@ -402,6 +409,7 @@ public final class NewEngineLink extends AbstractObdLink {
     public void stopActivity() {
         synchronized (liveDataLock) {
             cancelStart();
+            customValues.stop();
             link.stopPolling();
         }
     }
@@ -440,14 +448,12 @@ public final class NewEngineLink extends AbstractObdLink {
     }
 
     /**
-     * The definitions are in the store already; the new engine does not poll custom requests
-     * yet (spec C19), so they stay without values on this engine.
+     * The definitions are in the store already. While live data is polled each value's request
+     * is sent at its period and the result of its formula goes into the store (spec C19, 6.4).
      */
     @Override
-    public void setCustomValues(List<CustomValue> customValues) {
-        if (!customValues.isEmpty()) {
-            log.info("new engine: " + customValues.size() + " custom values registered, not polled yet");
-        }
+    public void setCustomValues(List<CustomValue> values) {
+        customValues.setValues(values);
     }
 
     @Override
@@ -529,6 +535,7 @@ public final class NewEngineLink extends AbstractObdLink {
             current = null;
             setState(ConnectionState.OFFLINE);
         }
+        customValues.close();
         link.shutdown();
     }
 

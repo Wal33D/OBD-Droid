@@ -612,7 +612,8 @@ public class HomeActivity extends AppCompatActivity {
 
     private void refreshStatus() {
         HomeStatus.Line line = HomeStatus.line(session.mode(), LinkService.get().state(),
-                session.vehicleStatus(), session.connection.isEcuUserSelected(), session.isLinkLost());
+                session.vehicleStatus(), session.connection.isEcuUserSelected(), session.isLinkLost(),
+                session.drop());
         if (line != null) {
             statusText = getString(line.textRes);
         }

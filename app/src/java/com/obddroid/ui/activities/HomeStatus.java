@@ -22,6 +22,8 @@ final class HomeStatus {
         VEHICLE_CONNECTED(R.string.home_status_vehicle_connected),
         ECU_SELECTED(R.string.home_status_ecu_selected),
         NO_VEHICLE_DATA(R.string.home_status_no_vehicle_data),
+        CONNECT_FAILED(R.string.home_status_connect_failed),
+        ADAPTER_SILENT(R.string.home_status_adapter_silent),
         LINK_LOST(R.string.home_status_link_lost);
 
         final int textRes;
@@ -32,8 +34,30 @@ final class HomeStatus {
     }
 
     /**
+     * What a connection that ends without the user asking is called, by how far it got. The link
+     * tells the three apart in the message it shows (unable to connect, the adapter did not
+     * respond, connection lost); the subtitle under that message says the same. In the order a
+     * connection passes through them.
+     */
+    enum Drop {
+        /** The adapter connection never opened. */
+        NEVER_OPENED(Line.CONNECT_FAILED),
+        /** It opened, and the adapter never got through its setup. */
+        ADAPTER_SILENT(Line.ADAPTER_SILENT),
+        /** The adapter was ready: a connection that was up is gone. */
+        LOST(Line.LINK_LOST);
+
+        final Line line;
+
+        Drop(Line line) {
+            this.line = line;
+        }
+    }
+
+    /**
      * The line for each vehicle status once the adapter is connected. A status missing here
-     * (stopped, error) keeps the line already shown.
+     * (stopped, error) keeps the line already shown; DISCONNECTED is a drop, named by how far the
+     * connection got.
      */
     private static final Map<VehicleStatus, Line> BY_VEHICLE = new EnumMap<>(VehicleStatus.class);
 
@@ -46,7 +70,6 @@ final class HomeStatus {
         BY_VEHICLE.put(VehicleStatus.CONNECTED, Line.VEHICLE_CONNECTED);
         BY_VEHICLE.put(VehicleStatus.ECU_SELECTED, Line.ECU_SELECTED);
         BY_VEHICLE.put(VehicleStatus.NO_DATA, Line.NO_VEHICLE_DATA);
-        BY_VEHICLE.put(VehicleStatus.DISCONNECTED, Line.LINK_LOST);
     }
 
     private HomeStatus() {
@@ -60,22 +83,27 @@ final class HomeStatus {
      * @param vehicle         the vehicle status reported on this connection
      * @param ecuUserSelected true once the user chose one ECU
      * @param linkLost        true when the last connection dropped without the user asking
+     * @param drop            what a drop of this connection is called: of the last one when none runs
      * @return the line to show, or null to keep the line already shown
      */
     static Line line(OperatingMode mode, ConnectionState adapter, VehicleStatus vehicle,
-                     boolean ecuUserSelected, boolean linkLost) {
+                     boolean ecuUserSelected, boolean linkLost, Drop drop) {
         if (mode == OperatingMode.DEMO || mode == OperatingMode.FILE) {
             // No adapter here: its states are never shown.
             return Line.VEHICLE_CONNECTED;
         }
         if (mode != OperatingMode.ONLINE) {
-            return linkLost ? Line.LINK_LOST : Line.NOT_CONNECTED;
+            return linkLost ? drop.line : Line.NOT_CONNECTED;
         }
         if (adapter == ConnectionState.OFFLINE) {
-            return Line.LINK_LOST;
+            return drop.line;
         }
         if (adapter != ConnectionState.CONNECTED) {
             return Line.CONNECTING;
+        }
+        if (vehicle == VehicleStatus.DISCONNECTED) {
+            // The link's end, heard before the adapter connection reports it.
+            return drop.line;
         }
         Line line = BY_VEHICLE.get(vehicle != null ? vehicle : VehicleStatus.NONE);
         if (line == Line.VEHICLE_CONNECTED && ecuUserSelected) {
@@ -83,5 +111,19 @@ final class HomeStatus {
             return Line.ECU_SELECTED;
         }
         return line;
+    }
+
+    /**
+     * How far a connection has got once the link reports this vehicle status.
+     *
+     * @return what a drop from here is called, or null when the status does not tell: none yet,
+     *         or the end itself
+     */
+    static Drop reached(VehicleStatus status) {
+        if (status == null || status == VehicleStatus.NONE || status == VehicleStatus.DISCONNECTED) {
+            return null;
+        }
+        // Being set up, the adapter has not answered for good yet; every later status needs it ready.
+        return status == VehicleStatus.INITIALIZING ? Drop.ADAPTER_SILENT : Drop.LOST;
     }
 }

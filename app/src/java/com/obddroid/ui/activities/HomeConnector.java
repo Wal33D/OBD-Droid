@@ -216,6 +216,9 @@ final class HomeConnector {
                 // Only a link that was seen up can be lost: a connect that was just asked for
                 // may not show in the link's state yet.
                 state = ConnectionState.OFFLINE;
+                // It ended unheard, so how far it got meanwhile is not known: it is not called
+                // a failed connect or a silent adapter.
+                session.raiseDrop(HomeStatus.Drop.LOST);
             }
         }
         VehicleStatus status = null;
@@ -297,6 +300,10 @@ final class HomeConnector {
         if (state == ConnectionState.CONNECTING || state == ConnectionState.CONNECTED) {
             session.markLinkSeenUp();
         }
+        if (state == ConnectionState.CONNECTED) {
+            // Open: an end from here is the adapter's silence, until the adapter is ready.
+            session.raiseDrop(HomeStatus.Drop.ADAPTER_SILENT);
+        }
         return false;
     }
 
@@ -310,9 +317,16 @@ final class HomeConnector {
                 && session.claimAdapterStart();
     }
 
-    /** The link reported a vehicle status; a selected ECU is remembered. */
+    /**
+     * The link reported a vehicle status; a selected ECU is remembered, and so is how far the
+     * connection got.
+     */
     void onVehicleStatus(VehicleStatus status) {
         session.setVehicleStatus(status);
+        HomeStatus.Drop reached = HomeStatus.reached(status);
+        if (reached != null && session.mode() == OperatingMode.ONLINE) {
+            session.raiseDrop(reached);
+        }
         if (status == VehicleStatus.ECU_SELECTED) {
             session.connection.setEcuUserSelected(true);
         }

@@ -24,9 +24,14 @@
     <usb-device vendor-id="0x1A86" product-id="0x5523" />
     <usb-device vendor-id="0x1A86" product-id="0x55D4" />
 
-    <!-- Prolific: PL2303, PL2303GC -->
+    <!-- Prolific: PL2303, then the PL2303G series: GC, GB, GT, GL, GE, GS -->
     <usb-device vendor-id="0x067B" product-id="0x2303" />
     <usb-device vendor-id="0x067B" product-id="0x23A3" />
+    <usb-device vendor-id="0x067B" product-id="0x23B3" />
+    <usb-device vendor-id="0x067B" product-id="0x23C3" />
+    <usb-device vendor-id="0x067B" product-id="0x23D3" />
+    <usb-device vendor-id="0x067B" product-id="0x23E3" />
+    <usb-device vendor-id="0x067B" product-id="0x23F3" />
 
     <!-- CDC-ACM: USB communications device class 2 -->
     <usb-device class="2" />

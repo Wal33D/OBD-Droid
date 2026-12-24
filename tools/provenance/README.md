@@ -24,6 +24,7 @@ no upstream cache offline). The land-bot treats 1 and 2 alike: FIX-FIRST.
 - `boilerplate-allowlist.txt`: generic Java, JUnit and Android lines the overlap and
   blame gates do not count. Keep it short; never add a line that is specific to OBD.
 - `provenance_common.py`: shared code (git access, path lists, normalisation).
+- `clean_grep`: the search for clean implementers (see [Clean-room search](#clean-room-search)).
 - `tests/`: tests on synthetic repositories built in a temporary folder.
 
 ## How the land-bot runs them
@@ -205,6 +206,27 @@ python3 tools/provenance/blame_check.py   --base origin/main --integrator
   `--count-idioms` (or `--all-lines`) counts them.
 - **Shallow clones.** Blame cannot see past a shallow boundary. Lines blamed on it are
   reported as `UNVERIFIED` and the gate exits 2.
+
+## Clean-room search
+
+PLAN.md section 5.2, rule 3: a clean implementer never searches the whole of `app/src`.
+`clean_grep` is the one search to use (bead obd-vll). It is not a gate.
+
+```bash
+tools/provenance/clean_grep -n <pattern>                    # searches app/src
+tools/provenance/clean_grep -l <pattern> -- docs app/src    # other paths go after --
+```
+
+- Everything before `--` goes to `git grep` unchanged, so its options work (`-n`, `-l`,
+  `-i`, `-w`, `-E`, `-e`, `-C 2`). Options come before the pattern.
+- The script adds one exclusion for each line of `derived-paths.txt`, each as its own
+  argument. Typing them by hand has failed twice: once they were left out, and once zsh
+  passed all of them as a single argument, which excludes nothing and gives no warning.
+- Before printing, it checks every result line. If one belongs to a listed path, it
+  prints no result and exits 3; stop and say so on the bead.
+- `-h` is refused: it hides the file names, so the result could not be checked.
+- Exit code: 0 found, 1 nothing found, 2 not searched (the list cannot be read, no
+  pattern, not in a repository), 3 refused, anything else is git's own error.
 
 ## Tests
 

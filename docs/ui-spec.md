@@ -55,6 +55,12 @@ exclusions given at the top of that file.
   descriptions. The new screens write their own strings (section 9); they do not copy
   the strings of the derived screens.
 - **Writer.** The writer of this spec implements none of P6 (PLAN.md 5.1).
+- **Added later.** The "Stored medium" and "Connection states" paragraphs of 3.7 and
+  open question 8 (bead obd-vpt, 2026-12-24, `main` at `96de927`) were written from
+  OBD-Droid's own `ConnectionMedium.java` and `ConnectionState.java`, and from the
+  lines of `ProtocolEngineTest.java` that pin the order of the media. The writer
+  searched with `tools/provenance/clean_grep` only, opened no path in
+  `rewrite/derived-paths.txt`, and implements nothing.
 
 ## 1. Scope
 
@@ -650,6 +656,22 @@ device-list activities are declared in the manifest but no own code starts them.
 - runtime permissions (Bluetooth connect and scan, location where the platform needs
   it) through `PermissionManager`, with a clear message when refused.
 
+**Stored medium.** The preference `comm_medium` holds how the phone reaches the
+adapter, as a number: 0 Bluetooth, 1 USB, 2 network (the Wi-Fi tab). The number is the
+position of the value in `ConnectionMedium` (own), which has these three values in
+this order; demo mode is not a medium and has no number. Installed apps hold the
+number, so the order never changes and a new medium goes at the end. What a missing
+value or a number outside 0 to 2 means is **open** (open question 8): OBD-Droid's own
+code outside `derived-paths.txt` fixes the order, in `ConnectionMedium` and in a unit
+test (`ProtocolEngineTest`), and names the preference only in a comment in each of
+those two files, so nothing there says how a stored number is read.
+
+**Connection states.** The screens see the connection to the adapter (the transport)
+in one of four states (`ConnectionState`, own): none, nothing open and nothing tried
+yet; connecting, opening the transport; connected, the transport is open; offline, the
+transport closed, failed to open, or was lost. The state of the vehicle bus behind the
+adapter is not part of this; it is reported separately (`ObdLink.Listener.onStatus`).
+
 The picker also reads the immersive setting from its new key (2.8). PLAN.md R6f also
 asks to rewrite the picker's 15 lines that came from the old device lists; they are
 named in PLAN.md section 1.2 as "partly derived (trivial)", and the bead finds
@@ -844,6 +866,9 @@ attest on the bead before `gt done`.
    system Bluetooth settings (today's empty state links there)?
 7. **Running on-board tests.** Test Control lists the tests but cannot run them in
    demo mode. Its future depends on protocol-spec question 6 (Service 08).
+8. **Missing or unknown `comm_medium`.** When the preference is absent, or holds a
+   number that is no medium (3.7), which medium should the app use: Bluetooth (the
+   first value), or none, so that the picker opens?
 
 ## 8. What this spec does not cover
 

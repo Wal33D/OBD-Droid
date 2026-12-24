@@ -96,6 +96,20 @@ public class DisplayPreferencesStoreTest {
     }
 
     @Test
+    public void endsThatAreOneFloatNumberAreNotAValidScale() {
+        // obd-n9t: the gauge takes float numbers; 100 and 100.000001 are the same one
+        DisplayPreferences close = DisplayPreferences.NONE.withScale(100, 100.000001);
+        assertFalse(close.hasValidScale());
+        try {
+            store.save(RPM, close);
+            fail("ends that are one float number accepted");
+        } catch (IllegalArgumentException expected) {
+            // refused
+        }
+        assertTrue(store.get(RPM).isEmpty());
+    }
+
+    @Test
     public void damagedEntryReadsAsNone() {
         backend.put(DisplayPreferencesStore.entryName(RPM), "{not json");
         assertTrue(store.get(RPM).isEmpty());
@@ -174,5 +188,59 @@ public class DisplayPreferencesStoreTest {
         assertEquals(20, r.min(), 0);
         assertEquals(80, r.max(), 0);
         assertFalse(ScaleRange.of(null, null).isFixed());
+    }
+
+    @Test
+    public void aScaleIsDrawableWhenItsEndsAreApartAndFiniteAsFloatNumbers() {
+        assertTrue(ScaleRange.drawable(0, 8000));
+        assertTrue(ScaleRange.drawable(-40, 215));
+        assertTrue(ScaleRange.drawable(100, Math.nextUp(100f)));
+
+        assertFalse(ScaleRange.drawable(100, 100));
+        assertFalse(ScaleRange.drawable(0, 0));
+        assertFalse(ScaleRange.drawable(200, 100));
+        assertFalse("one float number", ScaleRange.drawable(100, 100.000001));
+        assertFalse(ScaleRange.drawable(Double.NaN, 100));
+        assertFalse(ScaleRange.drawable(0, Double.NaN));
+        assertFalse(ScaleRange.drawable(0, Double.POSITIVE_INFINITY));
+        assertFalse("an end beyond the float range", ScaleRange.drawable(0, 1e39));
+        assertFalse(ScaleRange.drawable(-1e39, 1e39));
+        assertFalse(ScaleRange.drawable(1e39, 2e39));
+        assertFalse("a width beyond the float range", ScaleRange.drawable(-3e38, 3e38));
+    }
+
+    @Test
+    public void aStoredScaleWithEndsThatAreOneFloatNumberIsDerived() {
+        // stored before the editor refused it (obd-n9t)
+        backend.put(DisplayPreferencesStore.entryName(RPM), "{\"scaleMin\":100,\"scaleMax\":100.000001}");
+        ValueDefinition d = ValueDefinition.builder(ValueDefinition.Source.STANDARD, 0x01, 0x0C, "rpm")
+                .range(0, 16383.75).build();
+
+        ScaleRange r = ScaleRange.of(store.get(RPM), d);
+
+        assertFalse(r.isFixed());
+        assertFalse(r.isKnown());
+        r.include(3000);
+        assertTrue(r.min() < 3000 && r.max() > 3000);
+    }
+
+    @Test
+    public void aDefinitionWithEndsThatAreOneFloatNumberHasNoUsableRange() {
+        ValueDefinition d = ValueDefinition.builder(ValueDefinition.Source.CUSTOM, 0x01, 0xF100, "boost")
+                .range(100, 100.000001).build();
+        assertFalse(ScaleRange.of(null, d).isFixed());
+    }
+
+    @Test
+    public void aDerivedRangeOfNearlyEqualValuesIsWidenedLikeOneValue() {
+        ScaleRange r = ScaleRange.of(null, null);
+        r.include(100);
+        r.include(100.000001);
+        assertTrue((float) r.min() < (float) r.max());
+        assertEquals(90, r.min(), 1e-3);
+        assertEquals(110, r.max(), 1e-3);
+        r.include(101);
+        assertEquals(100, r.min(), 0);
+        assertEquals(101, r.max(), 0);
     }
 }

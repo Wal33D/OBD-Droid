@@ -7,8 +7,11 @@ import com.obddroid.link.value.ValueDefinition;
  *
  * <p>Each end is the user's choice when set, else the definition's minimum or maximum. When
  * the result is not a usable range (an end unknown, both ends 0, or both equal) the range is
- * derived from the values seen: it starts at the first value and widens as values arrive. Not
- * thread-safe; use it on the screen's thread.
+ * derived from the values seen: it starts at the first value and widens as values arrive.
+ *
+ * <p>Gauges and charts draw with float numbers, so "equal" is decided on the ends as floats
+ * ({@link #drawable}): 100 and 100.000001 are one float number, and a gauge refuses such a
+ * scale. Not thread-safe; use it on the screen's thread.
  */
 public final class ScaleRange {
 
@@ -40,9 +43,18 @@ public final class ScaleRange {
         if (Double.isNaN(hi) && definition != null) {
             hi = definition.max();
         }
-        boolean usable = !Double.isNaN(lo) && !Double.isNaN(hi) && !Double.isInfinite(lo)
-                && !Double.isInfinite(hi) && lo < hi;
-        return usable ? new ScaleRange(true, lo, hi) : new ScaleRange(false, Double.NaN, Double.NaN);
+        return drawable(lo, hi) ? new ScaleRange(true, lo, hi) : new ScaleRange(false, Double.NaN, Double.NaN);
+    }
+
+    /**
+     * True when a gauge can draw a scale from {@code lo} to {@code hi}. The ends are compared as
+     * the float numbers the gauge is given: both must be finite, {@code lo} below {@code hi},
+     * and the width between them finite too. False when an end is NaN.
+     */
+    public static boolean drawable(double lo, double hi) {
+        float low = (float) lo;
+        float high = (float) hi;
+        return low < high && !Float.isInfinite(high - low); // an infinite end gives an infinite width
     }
 
     /** True when the range comes from preferences or the definition, not from values seen. */
@@ -72,12 +84,17 @@ public final class ScaleRange {
 
     /** The lower end, or NaN before the first value of a derived range. */
     public double min() {
-        return min == max ? min - pad(min) : min;
+        return flat() ? min - pad(min) : min;
     }
 
     /** The upper end, or NaN before the first value of a derived range. */
     public double max() {
-        return min == max ? max + pad(max) : max;
+        return flat() ? max + pad(max) : max;
+    }
+
+    /** True when the values seen so far are one value, or too close to draw a scale between. */
+    private boolean flat() {
+        return seen && !drawable(min, max);
     }
 
     /** A derived range of one value still needs a width: 10 % of the value, at least 1. */

@@ -2,6 +2,7 @@ package com.obddroid.ui.valueviews;
 
 import com.obddroid.link.decode.Units;
 import com.obddroid.link.value.ValueKey;
+import com.obddroid.ui.model.ScaleRange;
 
 /**
  * What the dial of one gauge card shows (docs/ui-spec.md 3.3). The grid reuses a card for
@@ -17,7 +18,7 @@ final class GaugeFace {
 
     /** The dial, as the face drives it. */
     interface Dial {
-        /** The limits of the scale and its tick labels; {@code lo < hi}. */
+        /** The limits of the scale and its tick labels; both finite and {@code lo < hi}. */
         void scale(float lo, float hi);
 
         /** No scale: no tick labels. */
@@ -53,9 +54,12 @@ final class GaugeFace {
         boolean sameValue = v.key().equals(key);
         key = v.key();
 
-        float min = (float) v.scaleMin(system);
-        float max = (float) v.scaleMax(system);
-        boolean scaled = max > min; // false when either end is NaN
+        double low = v.scaleMin(system);
+        double high = v.scaleMax(system);
+        // decided on the float numbers the dial is given, in the units shown; false for NaN ends
+        boolean scaled = ScaleRange.drawable(low, high);
+        float min = (float) low;
+        float max = (float) high;
         boolean rescaled = false;
         if (!scaled) {
             if (!Float.isNaN(lo)) {

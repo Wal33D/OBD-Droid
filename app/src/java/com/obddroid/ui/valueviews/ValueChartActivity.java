@@ -191,6 +191,7 @@ public class ValueChartActivity extends ValueScreenActivity implements OnChartGe
                     scheduleRedraw();
                 }
             });
+            model.screenResumed(store()); // what became unavailable while paused
             redrawNow();
         }
     }
@@ -199,6 +200,9 @@ public class ValueChartActivity extends ValueScreenActivity implements OnChartGe
     protected void onPause() {
         if (feed != null) {
             feed.stop();
+        }
+        if (model != null) {
+            model.screenPaused(); // the time away is a gap, not a line to the next reading (3.5)
         }
         handler.removeCallbacks(redraw);
         redrawPending = false;

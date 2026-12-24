@@ -77,13 +77,18 @@ public final class ValueBoard {
      */
     public void refresh(ValueStore store) {
         for (ShownValue row : rows) {
-            ValueKey k = row.key();
-            DecodedValue current = ValueSelection.current(store, k);
-            if (store.isUnavailable(k.service(), k.pid()) || (current == null && row.isAvailable())) {
-                row.markUnavailable();
-            } else {
-                row.update(current);
-            }
+            refresh(row, store);
+        }
+    }
+
+    /** Brings one row up to the store's state; see {@link #refresh(ValueStore)}. */
+    static void refresh(ShownValue row, ValueStore store) {
+        ValueKey k = row.key();
+        DecodedValue current = ValueSelection.current(store, k);
+        if (store.isUnavailable(k.service(), k.pid()) || (current == null && row.isAvailable())) {
+            row.markUnavailable();
+        } else {
+            row.update(current);
         }
     }
 

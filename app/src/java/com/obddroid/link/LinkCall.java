@@ -19,6 +19,9 @@ import java.util.concurrent.TimeoutException;
  * adapter has finished with the exchange that was cut short. Without
  * {@code mayInterruptIfRunning} the call finishes and its result is dropped.
  *
+ * <p>The call that {@link VehicleLink#connect} returns is the connection being made: cancelled
+ * in flight with {@code mayInterruptIfRunning}, it ends that connection as a disconnect does.
+ *
  * <p>Callbacks run on the link's I/O thread (or at once on the registering thread if the call is
  * already over); UI code must post to the main thread.
  */

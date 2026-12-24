@@ -275,6 +275,10 @@ public final class VehicleLink {
      * from it: not an earlier {@link #stopPolling()} (the new connection reports the vehicle's own
      * state), not the poll plan, not the vehicle's values in the store.
      *
+     * <p>Cancelling the returned call while it runs, with {@code mayInterruptIfRunning}, gives the
+     * connection up as {@link #disconnect()} does: whichever step it has reached, nothing more is
+     * sent, the transport is closed and the next state is {@link LinkState#DISCONNECTED}.
+     *
      * @param adapterId names the adapter for the supported-PID cache when the vehicle has no VIN
      *     (Bluetooth address, host and port); null uses the adapter's identity line
      */
@@ -325,6 +329,14 @@ public final class VehicleLink {
             InitResult r = c.initialize();
             if (wanted.ended) {
                 return endedResult();
+            }
+            if (r.state() == LinkState.DISCONNECTED && r.error() == ObdError.CANCELLED) {
+                // This call was cancelled while it ran: the client has closed the transport, and
+                // the link lets go of the connection as after disconnect().
+                forgetVehicle();
+                setLinkState(LinkState.DISCONNECTED); // while the connection's own listener still hears it
+                closeClient();
+                return r;
             }
             snapshot();
             return r;

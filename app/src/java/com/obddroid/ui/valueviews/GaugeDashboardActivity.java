@@ -152,15 +152,16 @@ public class GaugeDashboardActivity extends ValueScreenActivity {
     }
 
     /** One gauge: the half-circle scale, value and unit in its middle, the label under it. */
-    private static final class GaugeCard extends RecyclerView.ViewHolder {
+    private static final class GaugeCard extends RecyclerView.ViewHolder implements GaugeFace.Dial {
         final SpeedView dial;
         final TextView number;
         final TextView unitText;
         final TextView name;
+        private final GaugeFace shown;
+        private final int needleColour;
+        private boolean needleDrawn = true;
         private ValueKey boundKey;
         private int boundColour;
-        private float lo = Float.NaN;
-        private float hi = Float.NaN;
 
         GaugeCard(Context c) {
             super(new LinearLayout(c));
@@ -207,40 +208,64 @@ public class GaugeDashboardActivity extends ValueScreenActivity {
             dial.setMarksNumber(MINOR_TICKS);
             dial.setTextSize(ScreenViews.sp(c, 11));
             dial.setBackgroundCircleColor(0x00000000);
-            int needle = ScreenViews.colour(c, R.color.vs_needle);
-            dial.setCenterCircleColor(needle);
-            dial.getIndicator().setColor(needle);
+            needleColour = ScreenViews.colour(c, R.color.vs_needle);
+            dial.setCenterCircleColor(needleColour);
+            dial.getIndicator().setColor(needleColour);
+            shown = new GaugeFace(this); // last: it empties the dial
         }
 
+        /** The card is reused for other values, so everything on it is set from {@code v}. */
         void show(ShownValue v, Units.UnitSystem system, boolean animate) {
-            Locale locale = Locale.getDefault();
             if (!v.key().equals(boundKey) || v.colour() != boundColour) {
                 boundKey = v.key();
                 boundColour = v.colour();
                 tint(v.colour());
                 name.setText(v.label());
             }
-            double min = v.scaleMin(system);
-            double max = v.scaleMax(system);
-            boolean rescaled = !Double.isNaN(min) && !Double.isNaN(max) && max > min
-                    && ((float) min != lo || (float) max != hi);
-            if (rescaled) {
-                lo = (float) min;
-                hi = (float) max;
-                dial.setMinMaxSpeed(lo, hi);
-                final int digits = tickDecimals(min, max);
-                dial.setOnPrintTickLabel((index, tick) -> ValueFormat.number(tick, digits, locale));
-            }
-            double needle = v.needle(system);
-            if (!Double.isNaN(needle) && !Float.isNaN(lo)) {
-                if (animate && !rescaled) {
-                    dial.speedTo((float) needle, NEEDLE_MILLIS);
-                } else {
-                    dial.setSpeedAt((float) needle);
-                }
-            }
-            number.setText(v.text(system, locale));
+            shown.show(v, system, animate);
+            number.setText(v.text(system, Locale.getDefault()));
             unitText.setText(v.unit(system));
+        }
+
+        @Override
+        public void scale(float lo, float hi) {
+            dial.setMinMaxSpeed(lo, hi);
+            final int digits = tickDecimals(lo, hi);
+            final Locale locale = Locale.getDefault();
+            dial.setOnPrintTickLabel((index, tick) -> ValueFormat.number(tick, digits, locale));
+        }
+
+        @Override
+        public void noScale() {
+            dial.setOnPrintTickLabel((index, tick) -> "");
+        }
+
+        @Override
+        public void needle(float at, boolean animate) {
+            drawNeedle(true);
+            if (animate) {
+                dial.speedTo(at, NEEDLE_MILLIS);
+            } else {
+                dial.setSpeedAt(at);
+            }
+        }
+
+        @Override
+        public void noNeedle() {
+            dial.stop(); // a glide in progress would otherwise go on
+            drawNeedle(false);
+        }
+
+        /** Shows or hides the needle and its hub. */
+        private void drawNeedle(boolean drawn) {
+            if (drawn == needleDrawn) {
+                return;
+            }
+            needleDrawn = drawn;
+            int colour = drawn ? needleColour : 0x00000000;
+            dial.setCenterCircleColor(colour);
+            dial.getIndicator().setColor(colour);
+            dial.invalidate();
         }
 
         /** The scale band, major tick labels and minor ticks in the value's colour (3.3, 2.5). */

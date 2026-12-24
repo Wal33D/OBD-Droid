@@ -20,6 +20,13 @@ public final class Recording {
 
     /** One recorded value: what it is and how it is shown. */
     public static final class Channel {
+        /**
+         * The most decimals a channel keeps. A double holds 15 to 17 significant digits, so more
+         * decimals than this show nothing new, and a very large count makes formatting a number
+         * run out of memory.
+         */
+        public static final int MAX_DECIMALS = 15;
+
         private final ValueKey key;
         private final String shownLabel;
         private final String unitMetric;
@@ -30,6 +37,8 @@ public final class Recording {
         /**
          * @param unitMetric the unit of the recorded numbers (they are metric), or empty
          * @param unitImperial the definition's imperial unit, or null
+         * @param decimals how many decimals the numbers are shown with; a value outside 0 to
+         *     {@link #MAX_DECIMALS} is brought to the nearer end of that range
          */
         public Channel(ValueKey key, String label, String unitMetric, String unitImperial, int decimals,
                 ValueDefinition.Source source) {
@@ -37,7 +46,7 @@ public final class Recording {
             this.shownLabel = label == null ? key.field() : label;
             this.unitMetric = unitMetric == null ? "" : unitMetric;
             this.unitImperial = unitImperial;
-            this.decimals = Math.max(0, decimals);
+            this.decimals = Math.max(0, Math.min(MAX_DECIMALS, decimals));
             this.origin = source == null ? ValueDefinition.Source.STANDARD : source;
         }
 

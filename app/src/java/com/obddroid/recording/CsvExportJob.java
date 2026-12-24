@@ -10,7 +10,8 @@ import java.util.concurrent.Executor;
  * (docs/ui-spec.md 3.9). The work runs on {@code background}; every callback is delivered on
  * {@code main} (in the app, {@code ContextCompat.getMainExecutor(context)}). Exactly one of
  * {@link Callback#onFinished}, {@link Callback#onCancelled} and {@link Callback#onFailed} is
- * called. A cancelled or failed export leaves no file behind.
+ * called. A cancelled or failed export leaves no file behind. Nothing thrown by the export leaves
+ * the background task: an {@link Error} such as running out of memory is reported as a failure too.
  */
 public final class CsvExportJob {
 
@@ -23,6 +24,10 @@ public final class CsvExportJob {
 
         void onCancelled();
 
+        /**
+         * The export stopped. {@code error} is what the export threw; an {@link Error} arrives as
+         * the cause of a {@link RuntimeException}.
+         */
         void onFailed(Exception error);
     }
 
@@ -69,6 +74,10 @@ public final class CsvExportJob {
                 main.execute(callback::onCancelled);
             } catch (Exception e) {
                 main.execute(() -> callback.onFailed(e));
+            } catch (Error e) {
+                // Not rethrown: on a plain background thread it would end the app, and the caller
+                // would never hear that the export is over. The exporter has removed its part file.
+                main.execute(() -> callback.onFailed(new RuntimeException("the export failed: " + e, e)));
             }
         });
     }

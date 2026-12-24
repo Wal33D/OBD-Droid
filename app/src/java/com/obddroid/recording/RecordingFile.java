@@ -42,6 +42,8 @@ import java.util.List;
  * <p>{@code startedAt} is wall-clock milliseconds since the epoch. Each sample is
  * {@code [millis since start, channel index, number or null, optional text]}. Numbers are
  * metric. A channel may carry {@code unitImperial}. Readers refuse other formats and versions.
+ * {@code decimals} is a whole number; one outside 0 to {@link Recording.Channel#MAX_DECIMALS} is
+ * read as the nearer end of that range, because the samples are still good.
  */
 public final class RecordingFile {
 
@@ -254,6 +256,7 @@ public final class RecordingFile {
             if (parsed == null) {
                 throw new RecordingFormatException("channel has no valid key: " + key);
             }
+            // The channel keeps decimals within 0 to Recording.Channel.MAX_DECIMALS, whatever the file says.
             out.add(new Recording.Channel(parsed, label, unit, unitImperial, decimals, source));
         }
         json.endArray();

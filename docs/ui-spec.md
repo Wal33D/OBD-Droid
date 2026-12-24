@@ -779,7 +779,10 @@ wants; until then they ship as helpers with tests.
 - UI-EXP-02: numbers use a dot in a locale with a decimal comma.
 - UI-EXP-03: cancelling stops the export and removes the partial file.
 - UI-EXP-04: save then load round-trips definitions and samples; loading a file with
-  an unknown version or a broken body gives an error, not a crash.
+  an unknown version or a broken body gives an error, not a crash. A channel's
+  decimals count outside 0 to 15 is read as the nearer end of that range, so a file
+  cannot make the export format a number with millions of decimals; an export that
+  fails for any reason, running out of memory included, is reported as failed.
 - UI-EXP-05: replaying a file puts its samples into a fake value store in time order.
 
 ### 3.10 Small helpers (R6a; replaces `AutoHider`, `MirrorRelativeLayout`, `ColorAdapter`)

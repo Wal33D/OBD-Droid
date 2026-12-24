@@ -926,7 +926,168 @@ class BlameXmlIdiomTest(VocabularyFixture):
         commit(self.repo, "home layout")
         code, out = call(blame_check.main, "--repo", self.repo, "--base", "nosuchbranch", "--no-upstream")
         self.assertEqual(code, pc.EXIT_FAIL, out)
-        self.assertIn("base nosuchbranch not found, so XML layout idioms count", out)
+        self.assertIn("base nosuchbranch not found, so XML layout idioms and API vocabulary lines count", out)
+
+
+class BlameVocabularyTest(VocabularyFixture):
+    """Mayor's ruling on obd-2d1: blame applies the overlap gate's API vocabulary rule.
+
+    The derived Panel.java calls OBD-Droid's own GaugeBoard helper. A new file that makes
+    the same calls is traced to Panel.java by ``-C -C``; those lines are not derived text.
+    """
+
+    HOME = "app/src/java/com/obddroid/link/HomeGlue.java"
+    # The two GaugeBoard lines of OLD_PANEL, and nothing else from it.
+    CALLS = (
+        "        GaugeBoard.shared().refreshDial(GaugeBoard.DIAL_LIMIT);\n"
+        '        Log.d(GaugeBoard.TAG, "dial" + GaugeBoard.DIAL_LIMIT);\n'
+    )
+
+    def blame(self, *extra):
+        return call(blame_check.main, "--repo", self.repo, "--base", "main", "--no-upstream", *extra)
+
+    def glue(self, body):
+        return (
+            "package com.obddroid.link;\n\npublic final class HomeGlue {\n"
+            "    void showTheDialOnTheHomeScreen() {\n" + body + "    }\n}\n"
+        )
+
+    def test_calls_to_own_helper_do_not_count(self):
+        write(self.repo, self.HOME, self.glue(self.CALLS))
+        commit(self.repo, "home glue")
+        code, out = self.blame("--count-vocabulary", "--show")
+        self.assertEqual(code, pc.EXIT_FAIL, out)  # the calls do trace to the derived panel
+        self.assertIn("FAIL %s: 2 line(s) trace to derived code" % self.HOME, out)
+        self.assertIn("derived path app/src/java/oldui/Panel.java", out)
+        code, out = self.blame()
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("NOT-COUNTED %s: 2 line(s)" % self.HOME, out)
+        self.assertIn("2 Java or Kotlin line(s) in 1 file(s) name only API vocabulary; not counted", out)
+        self.assertNotIn("GaugeBoard", out)  # counts and file names only
+        code, out = self.blame("--show")
+        self.assertIn("GaugeBoard.shared().refreshDial(GaugeBoard.DIAL_LIMIT);", out)
+        code, out = self.blame("--all-lines")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+
+    def test_copied_body_still_fails(self):
+        # The whole body of Panel.windGizmo: derived-only names, a derived-only id, a
+        # prose literal and a row of numbers keep counting; the GaugeBoard calls do not.
+        body = "\n".join(OLD_PANEL.splitlines()[6:16]) + "\n"
+        write(self.repo, self.HOME, self.glue(body))
+        commit(self.repo, "copied body")
+        code, out = self.blame("--show")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("FAIL %s: 6 line(s) trace to derived code" % self.HOME, out)
+        self.assertIn("NOT-COUNTED %s: 3 line(s)" % self.HOME, out)
+        fail = out[out.index("FAIL "):]
+        for kept in ("spindle.windGizmo(Panel.GIZMO_TURNS, board);", "R.id.quux_gizmo_banner",
+                     "float sprocketPitch", "Spindle is not wound", "int[] table = {", "0x11, 0x22"):
+            self.assertIn(kept, fail)
+        self.assertNotIn("GaugeBoard", fail)
+        self.assertNotIn("getSupportActionBar", fail)
+
+    def plant_derived(self, path, text):
+        run_git(self.repo, "checkout", "-q", "main")
+        write(self.repo, path, text)
+        commit(self.repo, "more derived text")
+        run_git(self.repo, "checkout", "-q", "-B", "feature", "main")
+
+    def test_line_with_a_comment_still_counts(self):
+        remark = "        // Rewind before reading, since the dial keeps its last value.\n"
+        tail = "        GaugeBoard.shared().refreshDial(GaugeBoard.DIAL_LIMIT); // rewind the dial first\n"
+        self.plant_derived(
+            "app/src/java/oldui/Winder.java",
+            "public class Winder {\n    void rewindTheDial() {\n" + remark + tail + "    }\n}\n",
+        )
+        write(self.repo, self.HOME, self.glue(remark + tail))
+        commit(self.repo, "home glue with the remarks")
+        code, out = self.blame("--show")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("FAIL %s: 2 line(s) trace to derived code" % self.HOME, out)
+        self.assertIn("derived path app/src/java/oldui/Winder.java", out)
+        self.assertNotIn("NOT-COUNTED", out)
+
+    def upstream_mirror(self, text):
+        """A stand-in for the AndrOBD mirror, holding ``text`` under both refs blame reads."""
+        mirror = os.path.join(self.tmp, "upstream")
+        os.makedirs(mirror)
+        run_git(mirror, "init", "-q", "-b", "master")
+        write(mirror, "src/Upstream.java", text)
+        commit(mirror, "upstream")
+        run_git(mirror, "tag", overlap_check.UPSTREAM_REFS[0])
+        return mirror
+
+    def test_line_upstream_also_holds_still_counts(self):
+        mirror = self.upstream_mirror(
+            "class U {\n    void wind() {\n" + self.CALLS.splitlines()[0] + "\n    }\n}\n"
+        )
+        write(self.repo, self.HOME, self.glue(self.CALLS))
+        commit(self.repo, "home glue")
+        code, out = call(blame_check.main, "--repo", self.repo, "--base", "main", "--cache", mirror, "--show")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("FAIL %s: 1 line(s) trace to derived code" % self.HOME, out)
+        self.assertIn("NOT-COUNTED %s: 1 line(s)" % self.HOME, out)
+        self.assertIn("refreshDial", out[out.index("FAIL "):])
+
+    def test_name_upstream_declares_still_counts(self):
+        mirror = self.upstream_mirror("class GaugeBoard { static int DIAL_LIMIT; }\n")
+        run_git(self.repo, "checkout", "-q", "main")
+        run_git(self.repo, "rm", "-q", "app/src/java/own/GaugeBoard.java")
+        commit(self.repo, "helper gone")
+        run_git(self.repo, "checkout", "-q", "-B", "feature", "main")
+        write(self.repo, self.HOME, self.glue(self.CALLS))
+        commit(self.repo, "home glue")
+        code, out = call(blame_check.main, "--repo", self.repo, "--base", "main", "--cache", mirror)
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("FAIL %s: 2 line(s) trace to derived code" % self.HOME, out)
+
+    def test_without_the_mirror_vocabulary_lines_count(self):
+        write(self.repo, self.HOME, self.glue(self.CALLS))
+        commit(self.repo, "home glue")
+        code, out = call(
+            blame_check.main, "--repo", self.repo, "--base", "main",
+            "--cache", os.path.join(self.tmp, "none.git"),
+        )
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("AndrOBD names not loaded (no upstream mirror at", out)
+        self.assertIn("so API vocabulary lines count", out)
+        self.assertNotIn("NOT-COUNTED", out)
+
+    def test_without_the_base_vocabulary_lines_count(self):
+        write(self.repo, self.HOME, self.glue(self.CALLS))
+        commit(self.repo, "home glue")
+        code, out = call(blame_check.main, "--repo", self.repo, "--base", "nosuchbranch", "--no-upstream")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("API vocabulary lines count", out)
+
+    def test_declaration_moved_out_of_a_derived_file_still_counts(self):
+        # Landed on main with no gate: a helper leaves the derived file for a new
+        # package. At the merge base no derived file declares its names any more, but
+        # the version of the derived file blame traces the lines to does.
+        helper = (
+            "    static int flywheelTorque(int crankRpm, int sprocketTeeth) {\n"
+            "        int leverArm = crankRpm * sprocketTeeth + GaugeBoard.DIAL_LIMIT;\n"
+            "        leverArm = Math.max(leverArm, GaugeBoard.DIAL_LIMIT * sprocketTeeth);\n"
+            "        return Math.min(leverArm, crankRpm * GaugeBoard.DIAL_LIMIT);\n"
+            "    }\n"
+        )
+        self.plant_derived(
+            "app/src/java/oldui/Flywheel.java",
+            "public class Flywheel {\n" + helper + "    int flywheelSerialNumber = 40417;\n}\n",
+        )
+        run_git(self.repo, "checkout", "-q", "main")
+        write(
+            self.repo, "app/src/java/oldui/Flywheel.java",
+            "public class Flywheel {\n    int flywheelSerialNumber = 40417;\n}\n",
+        )
+        moved = "app/src/java/com/obddroid/link/Torque.java"
+        write(self.repo, moved, "package com.obddroid.link;\n\nfinal class Torque {\n" + helper + "}\n")
+        commit(self.repo, "moved with no gate")
+        code, out = call(blame_check.main, "--repo", self.repo, "--rev", "main", "--base", "main", "--no-upstream", "--show")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("FAIL %s: 4 line(s) trace to derived code" % moved, out)
+        self.assertIn("derived path app/src/java/oldui/Flywheel.java", out)
+        self.assertNotIn("NOT-COUNTED", out)
 
 
 

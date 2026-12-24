@@ -370,6 +370,11 @@ either keeps a stable name or the integrator repoints these three call sites.
   the summary says only whether one is set.
 - A setting that another setting switches off (for example the CoPilot voice and AI
   model entries while CoPilot or AI analysis is off) is shown disabled, not hidden.
+- A build without CoPilot (`CoPilotFeature.isBuilt()` is false: the release default)
+  leaves out the CoPilot and AI sections whole, titles included. Nothing in such a
+  build reads those settings, and the CoPilot screens close themselves there. The
+  other sections keep their entries and their order. This is the one case where
+  entries are hidden rather than disabled (obd-pzx).
 - Changing a setting that the link uses (adapter section) takes effect at the next
   connection; say so in the summary or with a short message.
 
@@ -464,6 +469,9 @@ its PIDs the same way.
 - UI-SET-06: delete-all-conversations asks first and does nothing on cancel.
 - UI-SET-07: changing `measure_system` changes the unit shown by an open list
   (store-level fake).
+- UI-SET-08: with CoPilot built the screen's list is the whole table; without it the
+  list is the table without the CoPilot and AI rows, in the same order, and no shown
+  entry depends on a hidden one (table-driven, both cases).
 
 ### 3.3 Dashboard: gauges (R6d; replaces `DashBoardActivity` and `ObdGaugeAdapter`)
 
@@ -805,7 +813,7 @@ attest on the bead before `gt done`.
 | Screen | Tests |
 |---|---|
 | Main screen | UI-MAIN-01 to 10 |
-| Settings | UI-SET-01 to 07 |
+| Settings | UI-SET-01 to 08 |
 | Dashboard | UI-DASH-01 to 06 |
 | Head-up display | UI-HUD-01 to 03 |
 | Chart | UI-CHART-01 to 05 |

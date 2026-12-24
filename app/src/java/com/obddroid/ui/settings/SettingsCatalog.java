@@ -14,7 +14,8 @@ import java.util.List;
 
 /**
  * Every entry of the settings screen, in screen order (docs/ui-spec.md 3.2). The screen is
- * built from this list, so the table test (UI-SET-01) checks what the user sees.
+ * built from {@link #forBuild}, so the table tests (UI-SET-01, UI-SET-08) check what the user
+ * sees.
  */
 public final class SettingsCatalog {
 
@@ -36,12 +37,38 @@ public final class SettingsCatalog {
 
     private static final List<SettingDefinition> ALL = Collections.unmodifiableList(build());
 
+    private static final List<SettingDefinition> WITHOUT_COPILOT = Collections.unmodifiableList(withoutCoPilot(ALL));
+
     private SettingsCatalog() {
     }
 
-    /** All entries, in screen order. */
+    /** All entries, in screen order: what a build with CoPilot shows. */
     public static List<SettingDefinition> all() {
         return ALL;
+    }
+
+    /**
+     * The entries the screen shows, in screen order. A build with CoPilot shows {@link #all()}.
+     * A build without it ({@code CoPilotFeature.isBuilt()} is false) leaves out the sections that
+     * {@link #needsCoPilot} names, because nothing in such a build reads those settings.
+     */
+    public static List<SettingDefinition> forBuild(boolean copilotBuilt) {
+        return copilotBuilt ? ALL : WITHOUT_COPILOT;
+    }
+
+    /** True for a section that only a build with CoPilot shows: CoPilot and AI. */
+    public static boolean needsCoPilot(Section section) {
+        return section == Section.COPILOT || section == Section.AI;
+    }
+
+    private static List<SettingDefinition> withoutCoPilot(List<SettingDefinition> entries) {
+        List<SettingDefinition> kept = new ArrayList<>();
+        for (SettingDefinition d : entries) {
+            if (!needsCoPilot(d.section())) {
+                kept.add(d);
+            }
+        }
+        return kept;
     }
 
     /** The entry with this key, or null. */

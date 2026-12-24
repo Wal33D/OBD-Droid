@@ -67,4 +67,24 @@ public class FuelObdReaderTest {
         assertEquals(101.3f, reader.manifoldPressureKpa(), 0f);
         assertEquals(25f, reader.intakeAirTempC(), 0f);
     }
+
+    /**
+     * obd-4c4: the screen asks the link for {@link FuelObdReader#PIDS}. With a value for each of
+     * them and nothing else, no reading is a fallback.
+     */
+    @Test
+    public void thePidsTheScreenAsksForAreAllItReads() {
+        assertEquals(7, FuelObdReader.PIDS.size());
+        for (int pid : FuelObdReader.PIDS) {
+            put(pid, 50);
+        }
+        assertEquals(31.0686f, reader.speedMph(), 0.001f);
+        assertEquals(50f, reader.rpm(), 0f);
+        assertEquals(50f, reader.engineLoad(), 0f);
+        assertEquals(50f, reader.throttle(), 0f);
+        assertEquals(50f, reader.manifoldPressureKpa(), 0f);
+        assertEquals(50f, reader.intakeAirTempC(), 0f);
+        assertTrue(reader.hasMapAndIat());
+        assertEquals(50f, reader.fuelLevelPercent(), 0f);
+    }
 }

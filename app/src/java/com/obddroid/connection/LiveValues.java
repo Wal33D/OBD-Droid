@@ -87,7 +87,8 @@ public final class LiveValues {
 
     /**
      * As {@link #shown(ValueStore)}, limited to the values the user chose to read (the setting
-     * "Values to read"). The store may hold more: values read before the setting changed, or a
+     * "Values to read"). The store may hold more: values read before the setting changed, the
+     * PIDs a feature screen asked for ({@link ObdLink#startLiveData(java.util.Set)}), or a
      * sensor that is on but not chosen.
      */
     public static List<DecodedValue> shown(ValueStore store, LiveSelection selection) {

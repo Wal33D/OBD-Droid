@@ -128,9 +128,23 @@ public interface ObdLink {
     /**
      * Starts polling the vehicle's supported Service 01 PIDs for the live data screens; the
      * values go to {@link #values()} until {@link #stopActivity()}. The new engine polls only
-     * the values the user chose to read ({@link LiveSelection}).
+     * the values the user chose to read ({@link LiveSelection}), and nothing a feature screen
+     * asked for before ({@link #startLiveData(Set)}).
      */
     void startLiveData();
+
+    /**
+     * As {@link #startLiveData()}, for a screen that needs some Service 01 PIDs to work (Fuel
+     * Economy, Track Mode): the PIDs it names are polled as well, whether the user chose to read
+     * them or not, if the vehicle supports them (docs/protocol-spec.md 11). They count for this
+     * start only: the next {@link #startLiveData()} or {@link #stopActivity()} drops them. An
+     * engine that polls every supported PID anyway needs nothing more than the plain start.
+     *
+     * @param neededPids the Service 01 PIDs the screen reads; null or empty for none
+     */
+    default void startLiveData(Set<Integer> neededPids) {
+        startLiveData();
+    }
 
     /** Stops whatever the engine is polling or reading. The connection stays open. */
     void stopActivity();

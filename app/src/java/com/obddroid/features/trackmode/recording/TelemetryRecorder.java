@@ -14,6 +14,10 @@ import com.obddroid.link.value.ValueStore;
 import com.obddroid.features.trackmode.data.LapTime;
 import com.obddroid.features.trackmode.detection.LapTimingManager;
 import com.obddroid.utils.DebugLog;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -28,6 +32,15 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
 
     private static final String TAG = "TelemetryRecorder";
     private static final int RECORDING_RATE_HZ = 10; // 10 Hz recording rate
+
+    /**
+     * The Service 01 PIDs Track Mode reads: those of {@link #updateObdData()}, which include the
+     * two the screen itself shows (engine speed 0C, vehicle speed 0D). The screen asks the link
+     * for them when it starts live data, so it has them whatever the setting "Values to read"
+     * says (docs/ui-spec.md 3.2).
+     */
+    public static final Set<Integer> OBD_PIDS = Collections.unmodifiableSet(new LinkedHashSet<>(
+            Arrays.asList(0x0C, 0x0D, 0x11, 0x04, 0x05, 0x0F)));
 
     private final Context context;
     private final LocationManager locationManager;

@@ -4,6 +4,10 @@ import com.obddroid.connection.LinkService;
 import com.obddroid.connection.LiveValues;
 import com.obddroid.link.value.ValueStore;
 
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.logging.Logger;
 
 /**
@@ -13,6 +17,13 @@ import java.util.logging.Logger;
 final class FuelObdReader {
 
     private static final Logger log = Logger.getLogger(FuelObdReader.class.getName());
+
+    /**
+     * The Service 01 PIDs read below. The screen asks the link for them when it starts live data,
+     * so it has them whatever the setting "Values to read" says (docs/ui-spec.md 3.2).
+     */
+    static final Set<Integer> PIDS = Collections.unmodifiableSet(new LinkedHashSet<>(
+            Arrays.asList(0x0D, 0x0C, 0x04, 0x11, 0x0B, 0x0F, 0x2F)));
 
     private final ValueStore store;
 

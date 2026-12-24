@@ -288,6 +288,13 @@ name for display.
 - **Selecting one ECU.** For CAN: `ATSH 7E0`–`7E7` to send physically, plus optionally
   `ATCRA 7E8` to filter replies. `ATSH 7DF` / `ATCRA` (no argument) restores
   functional addressing.
+  - The filter is optional. If the adapter answers `?` to `ATCRA 7E8`, or the command is
+    disabled (section 11), the ECU is selected by the header alone and the selection succeeds.
+  - If the filter fails in any other way, or is rejected while a filter for another ECU is
+    still set, functional addressing is restored and the selection fails.
+  - Restoring sends `ATCRA` first and `ATSH 7DF` second. A failure at either step then leaves
+    one ECU addressed physically, as before the call, and never a functional header behind a
+    filter for one ECU. `?` to `ATCRA` counts as a failure only while a filter is set.
 
 ### 4.6 Multi-frame replies [15765-2, ELM327]
 

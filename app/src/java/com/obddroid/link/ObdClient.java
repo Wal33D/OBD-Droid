@@ -99,6 +99,8 @@ public final class ObdClient {
     private FreezeFrame lastFreezeFrame;
     private List<VehicleInfo> vin;
     private int selectedEcu = EcuMessage.UNKNOWN_ECU;
+    /** True while a reply filter ({@code ATCRA} with an address) may be set in the adapter. */
+    private boolean replyFilterSet;
     private SupportedPidCache pidCache;
     private String cacheAdapterId;
 
@@ -239,6 +241,7 @@ public final class ObdClient {
      */
     public synchronized InitResult initialize() {
         adapterReady = false;
+        replyFilterSet = false; // the reset below clears it in the adapter
         setState(LinkState.ADAPTER_INIT);
         if (session.drain(DRAIN_SILENCE_MILLIS, DRAIN_MAX_MILLIS) < 0) {
             return linkLostResult();
@@ -972,6 +975,10 @@ public final class ObdClient {
     /**
      * Addresses one ECU physically (CAN only): {@code ATSH 7E0} and {@code ATCRA 7E8} for
      * 11-bit IDs, {@code ATSH DA xx F1} and {@code ATCRA 18 DA F1 xx} for 29-bit (spec 4.5).
+     * The reply filter is optional: an adapter that answers {@code ?} to it, or a setting that
+     * disables it, leaves the ECU selected by the header alone. If the filter fails in any other
+     * way, or an earlier filter for another ECU is still set, functional addressing is restored
+     * and the call fails.
      *
      * @param ecu the ECU address as reported: {@code 0x7E8}–{@code 0x7EF}, or the 29-bit source byte
      */
@@ -991,34 +998,75 @@ public final class ObdClient {
             header = "ATSHDA" + Hex.byteHex(ecu) + "F1";
             filter = "ATCRA18DAF1" + Hex.byteHex(ecu);
         }
+        int before = selectedEcu;
         ElmReply h = send(header, AT_TIMEOUT_MILLIS);
-        ElmReply f = h.isOk() ? send(filter, AT_TIMEOUT_MILLIS) : h;
-        if (!h.isOk() || !f.isOk()) {
-            return ObdResult.failure(errorOf(h.isOk() ? f.status() : h.status()));
+        if (!h.isOk()) {
+            return ObdResult.failure(errorOf(h.status()));
         }
         selectedEcu = ecu;
-        if (state != LinkState.NO_VEHICLE_DATA) { // only the adapter answered, not the vehicle
-            setState(LinkState.ECU_SELECTED);
+        ElmReply f = send(filter, AT_TIMEOUT_MILLIS);
+        boolean noFilterCommand = f.status() == ElmStatus.UNKNOWN_COMMAND;
+        if (f.isOk()) {
+            replyFilterSet = true;
+        } else if (!noFilterCommand || replyFilterSet) {
+            if (!noFilterCommand) {
+                replyFilterSet = true; // no clear answer: the adapter may have set it
+            }
+            restoreFunctionalAddressing();
+            if (selectedEcu != before) {
+                publishSelection();
+            }
+            return ObdResult.failure(errorOf(f.status()));
         }
+        publishSelection();
         return ObdResult.ok(ecu);
     }
 
-    /** Back to functional addressing: {@code ATSH 7DF} (or {@code DB 33 F1}) and {@code ATCRA}. */
+    /**
+     * Back to functional addressing: {@code ATCRA} (no argument), then {@code ATSH 7DF} (or
+     * {@code DB 33 F1}). If either step fails, the ECU that was selected still is.
+     */
     public synchronized ObdResult<Integer> selectAllEcus() {
         if (protocol == null || !protocol.isCan()) {
             return ObdResult.failure(ObdError.NOT_SUPPORTED);
         }
+        ElmReply r = restoreFunctionalAddressing();
+        if (!r.isOk()) {
+            return ObdResult.failure(errorOf(r.status())); // nothing to publish: the selection stands
+        }
+        publishSelection();
+        return ObdResult.ok(EcuMessage.UNKNOWN_ECU);
+    }
+
+    /**
+     * Clears the reply filter, then sets the functional header. The filter goes first, so that a
+     * failure at either step leaves an ECU that is still addressed physically, with or without a
+     * filter, and never a functional header behind a filter for one ECU. {@code ?} to
+     * {@code ATCRA} is a failure only while a filter is set.
+     *
+     * @return the reply of the step that failed, or of the header command
+     */
+    private ElmReply restoreFunctionalAddressing() {
+        ElmReply f = send("ATCRA", AT_TIMEOUT_MILLIS);
+        if (f.isOk()) {
+            replyFilterSet = false;
+        } else if (f.status() != ElmStatus.UNKNOWN_COMMAND || replyFilterSet) {
+            return f;
+        }
         String header = protocol.family() == ElmProtocol.Family.CAN_11 ? "ATSH7DF" : "ATSHDB33F1";
         ElmReply h = send(header, AT_TIMEOUT_MILLIS);
-        ElmReply f = h.isOk() ? send("ATCRA", AT_TIMEOUT_MILLIS) : h;
-        if (!h.isOk() || !f.isOk()) {
-            return ObdResult.failure(errorOf(h.isOk() ? f.status() : h.status()));
+        if (h.isOk()) {
+            selectedEcu = EcuMessage.UNKNOWN_ECU;
         }
-        selectedEcu = EcuMessage.UNKNOWN_ECU;
-        if (state != LinkState.NO_VEHICLE_DATA) {
-            setState(LinkState.VEHICLE_CONNECTED);
+        return h;
+    }
+
+    /** Makes the state follow {@link #selectedEcu}, unless the vehicle is silent or the link is gone. */
+    private void publishSelection() {
+        if (state == LinkState.NO_VEHICLE_DATA || isLinkGone()) {
+            return; // only the adapter answered, not the vehicle; or nothing answers any more
         }
-        return ObdResult.ok(EcuMessage.UNKNOWN_ECU);
+        setState(selectedEcu == EcuMessage.UNKNOWN_ECU ? LinkState.VEHICLE_CONNECTED : LinkState.ECU_SELECTED);
     }
 
     /** The physically addressed ECU, or {@link EcuMessage#UNKNOWN_ECU} for all. */

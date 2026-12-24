@@ -42,6 +42,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicReference;
 import org.json.JSONException;
 
 /**
@@ -58,7 +59,11 @@ public class ScanOrchestrator extends Service {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
     private ScanContext scanContext;
-    private ScanProgressListener progressListener;
+    /**
+     * The screen that shows this scan, or none. Set and cleared on the main thread and read on
+     * the scan thread, so every notification reads it exactly once (obd-d5x).
+     */
+    private final AtomicReference<ScanProgressListener> progressListener = new AtomicReference<>();
     private volatile boolean isScanning = false;
 
     public interface ScanProgressListener {
@@ -98,7 +103,15 @@ public class ScanOrchestrator extends Service {
     }
 
     public void setProgressListener(ScanProgressListener listener) {
-        this.progressListener = listener;
+        progressListener.set(listener);
+    }
+
+    /**
+     * A closing screen gives the listener slot back (obd-d5x). Nothing changes when another
+     * screen has registered since: a screen that closes late must not unregister the open one.
+     */
+    public void clearProgressListener(ScanProgressListener owner) {
+        progressListener.compareAndSet(owner, null);
     }
 
     public void startScan(ScanConfiguration configuration) {
@@ -227,19 +240,19 @@ public class ScanOrchestrator extends Service {
         return isScanning;
     }
 
-    private void notifyProgress(ProgressNotifier notifier) {
-        if (progressListener != null) {
-            notifier.notify(progressListener);
+    /** With no screen registered the scan goes on and the notification is dropped. */
+    void notifyProgress(ProgressNotifier notifier) {
+        ScanProgressListener listener = progressListener.get();
+        if (listener != null) {
+            notifier.notify(listener);
         }
     }
 
     private void notifyFailed(Exception error) {
-        if (progressListener != null) {
-            progressListener.onScanFailed(error);
-        }
+        notifyProgress(listener -> listener.onScanFailed(error));
     }
 
-    private interface ProgressNotifier {
+    interface ProgressNotifier {
         void notify(ScanProgressListener listener);
     }
 

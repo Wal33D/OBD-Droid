@@ -631,6 +631,10 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (scanService != null) {
+            // The scan runs on in the service: it must not keep calling this closed screen (obd-d5x).
+            scanService.clearProgressListener(this);
+        }
         if (serviceBound) {
             unbindService(serviceConnection);
             serviceBound = false;

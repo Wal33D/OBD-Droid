@@ -1195,6 +1195,186 @@ class PathGateTest(GateTestCase):
 # ------------------------------------------------------------ integrator-added
 
 
+class CrossReviewTest(unittest.TestCase):
+    """cross_review on made-up lists (obd-3gi): no repository, no real path."""
+
+    ROOTS = ["app/src/java/com/example/fresh/", "app/src/test/java/com/example/fresh/", "res/xml/fresh_paths.xml"]
+    DERIVED = ["app/src/java/old/Legacy.java", "app/src/java/oldui/"]
+
+    def review(self, items, attestation="yes"):
+        return path_check.cross_review(items, self.ROOTS, self.DERIVED, attestation)
+
+    def test_new_package_and_derived_together_is_mixed(self):
+        notes, touched = self.review(
+            [
+                ("M", "app/src/java/com/example/fresh/Engine.java", None),
+                ("A", "res/xml/fresh_paths.xml", None),
+                ("M", "app/src/java/oldui/Screen.java", None),
+                ("D", "app/src/java/old/Legacy.java", None),
+                ("M", "app/src/java/own/CallSite.java", None),
+            ]
+        )
+        self.assertEqual(
+            notes,
+            [
+                "MIXED 2 new-package file(s) and 2 derived file(s) changed in one merge request "
+                "(PLAN.md 5.3 rule 3); new-package: app/src/java/com/example/fresh/Engine.java, "
+                "res/xml/fresh_paths.xml; derived: app/src/java/old/Legacy.java, app/src/java/oldui/Screen.java"
+            ],
+        )
+        self.assertEqual(
+            touched,
+            [
+                "new-package app/src/java/com/example/fresh/Engine.java",
+                "new-package res/xml/fresh_paths.xml",
+                "derived app/src/java/old/Legacy.java",
+                "derived app/src/java/oldui/Screen.java",
+            ],
+        )
+
+    def test_one_side_only_is_not_mixed(self):
+        self.assertEqual(self.review([("M", "app/src/java/com/example/fresh/Engine.java", None)]), ([], []))
+        derived_only = [("M", "app/src/java/oldui/Screen.java", None), ("M", "app/src/java/own/CallSite.java", None)]
+        for attestation in path_check.ATTESTATIONS:
+            self.assertEqual(self.review(derived_only, attestation), ([], []))
+
+    def test_new_package_without_attestation_is_unattested(self):
+        items = [("M", "app/src/test/java/com/example/fresh/EngineTest.java", None)]
+        notes, touched = self.review(items, "no")
+        self.assertEqual(
+            notes,
+            [
+                "UNATTESTED 1 new-package file(s) changed and the bead has no clean-room attestation comment "
+                "(PLAN.md 5.2 rule 7): app/src/test/java/com/example/fresh/EngineTest.java"
+            ],
+        )
+        self.assertEqual(touched, ["new-package app/src/test/java/com/example/fresh/EngineTest.java"])
+        notes, _ = self.review(items, "unchecked")
+        self.assertEqual(len(notes), 1)
+        self.assertEqual(
+            notes,
+            [
+                "UNATTESTED 1 new-package file(s) changed and the clean-room attestation was not checked, "
+                "no bead was read (PLAN.md 5.2 rule 7): app/src/test/java/com/example/fresh/EngineTest.java"
+            ],
+        )
+        self.assertEqual(path_check.cross_review(items, self.ROOTS, self.DERIVED)[0], notes)  # the default
+
+    def test_both_findings_together(self):
+        notes, _ = self.review(
+            [("M", "app/src/java/com/example/fresh/Engine.java", None), ("M", "app/src/java/oldui/Screen.java", None)],
+            "no",
+        )
+        self.assertEqual([n.split(" ")[0] for n in notes], ["MIXED", "UNATTESTED"])
+
+    def test_rename_counts_under_both_names(self):
+        notes, _ = self.review(
+            [("R090", "app/src/java/com/example/fresh/Screen.java", "app/src/java/oldui/Screen.java")]
+        )
+        self.assertEqual(len(notes), 1)
+        self.assertIn("MIXED 1 new-package file(s) and 1 derived file(s)", notes[0])
+
+    def test_copy_source_counts_as_derived_but_not_as_a_changed_new_file(self):
+        notes, _ = self.review([("C075", "app/src/java/com/example/fresh/Copy.java", "app/src/java/old/Legacy.java")])
+        self.assertIn("MIXED 1 new-package file(s) and 1 derived file(s)", notes[0])
+        # Copying a new-package file out does not change the new packages.
+        out_of = [("C075", "app/src/java/own/Copy.java", "app/src/java/com/example/fresh/Engine.java")]
+        self.assertEqual(self.review(out_of, "no"), ([], []))
+
+    def test_long_lists_are_cut_in_the_review_line_and_whole_in_touched(self):
+        items = [("M", "app/src/java/com/example/fresh/F%02d.java" % i, None) for i in range(13)]
+        items += [("M", "app/src/java/oldui/S%02d.java" % i, None) for i in range(11)]
+        notes, touched = self.review(items)
+        self.assertIn("MIXED 13 new-package file(s) and 11 derived file(s)", notes[0])
+        self.assertIn("F09.java (+3 more); derived:", notes[0])
+        self.assertNotIn("F10.java", notes[0])
+        self.assertTrue(notes[0].endswith("S09.java (+1 more)"))
+        self.assertEqual(len(touched), 24)
+
+
+class CrossReviewGateTest(GateTestCase):
+    """The same findings through path_check.main, for every role."""
+
+    def path(self, *extra):
+        return call(path_check.main, "--repo", self.repo, "--base", "main", *extra)
+
+    def mixed_branch(self):
+        write(self.repo, "app/src/java/com/obddroid/link/Clean.java", CLEAN_SRC)
+        write(self.repo, "app/src/java/oldui/Screen.java", "public class Screen { int screenWidthPixels = 1440; }\n")
+        commit(self.repo, "maintenance over both")
+
+    def test_role_none_mixed_passes_with_review(self):
+        self.mixed_branch()
+        code, out = self.path("--role", "none", "--attestation", "yes")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("path: role none, 2 path(s) changed", out)
+        self.assertIn(
+            "REVIEW MIXED 1 new-package file(s) and 1 derived file(s) changed in one merge request "
+            "(PLAN.md 5.3 rule 3); new-package: app/src/java/com/obddroid/link/Clean.java; "
+            "derived: app/src/java/oldui/Screen.java\n",
+            out,
+        )
+        self.assertIn("TOUCHED new-package app/src/java/com/obddroid/link/Clean.java\n", out)
+        self.assertIn("TOUCHED derived app/src/java/oldui/Screen.java\n", out)
+        self.assertNotIn("UNATTESTED", out)
+        self.assertNotIn("screenWidthPixels", out)  # names and counts only
+
+    def test_title_without_a_role_is_role_none(self):
+        self.mixed_branch()
+        code, out = self.path("--title", "Raise minSdk")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("path: role none", out)
+        self.assertIn("REVIEW MIXED", out)
+        self.assertIn("REVIEW UNATTESTED 1 new-package file(s) changed and the clean-room attestation was not", out)
+
+    def test_role_none_refuses_no_path(self):
+        write(self.repo, "app/src/java/own/CallSite.java", "class CallSite { void rewired() {} }\n")
+        write(self.repo, "app/src/java/oldui/Screen.java", "public class Screen { int screenWidthPixels = 1440; }\n")
+        write(self.repo, "tools/provenance/extra.py", "pass\n")
+        commit(self.repo, "derived and own files, no new package")
+        code, out = self.path("--role", "none", "--attestation", "no")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertNotIn("REVIEW", out)
+        self.assertNotIn("TOUCHED", out)
+
+    def test_clean_bead_attested_has_no_review(self):
+        write(self.repo, "app/src/java/com/obddroid/link/Clean.java", CLEAN_SRC)
+        commit(self.repo, "clean")
+        code, out = self.path("--role", "clean", "--attestation", "yes")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertNotIn("REVIEW", out)
+        code, out = self.path("--role", "clean", "--attestation", "no")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("REVIEW UNATTESTED 1 new-package file(s) changed and the bead has no clean-room", out)
+
+    def test_integrator_mixed_fails_and_is_reviewed(self):
+        self.mixed_branch()
+        code, out = self.path("--role", "integrator", "--attestation", "no")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("integrators never edit the new packages", out)
+        self.assertIn("REVIEW MIXED", out)
+
+    def test_root_and_derived_entry_added_by_the_branch_count(self):
+        write(self.repo, pc.NEW_PACKAGES_FILE, NEW_PACKAGES + "app/src/java/com/obddroid/gauge/\n")
+        write(self.repo, pc.DERIVED_PATHS_FILE, DERIVED_LIST + "app/src/java/own/CallSite.java\n")
+        write(self.repo, "app/src/java/com/obddroid/gauge/Dial.java", CLEAN_SRC.replace("Clean", "Dial"))
+        write(self.repo, "app/src/java/own/CallSite.java", "class CallSite { void rewired() {} }\n")
+        commit(self.repo, "new root, newly listed derived file")
+        code, out = self.path("--role", "none", "--attestation", "yes")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn(
+            "new-package: app/src/java/com/obddroid/gauge/Dial.java; derived: app/src/java/own/CallSite.java", out
+        )
+
+    def test_file_copied_from_a_derived_path_is_mixed(self):
+        write(self.repo, "app/src/java/com/obddroid/link/Derived.java", DERIVED_SRC)
+        commit(self.repo, "copy")
+        code, out = self.path("--role", "none", "--attestation", "yes")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("REVIEW MIXED 1 new-package file(s) and 1 derived file(s)", out)
+        self.assertIn("derived: app/src/java/legacy/Derived.java", out)
+
+
 class IntegratorAddedTest(GateTestCase):
     """obd-it2: integrators may add logic files outside legacybridge; the overlap and
     blame gates hold each one to the new-package standard."""

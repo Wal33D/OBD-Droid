@@ -13,7 +13,7 @@ no upstream cache offline). The land-bot treats 1 and 2 alike: FIX-FIRST.
 |---|---|---|
 | Overlap | `overlap_check.py` | text in the new packages that matches AndrOBD (`02871bfe` and `master`) or a derived file at the merge base |
 | Blame | `blame_check.py` | lines in the new packages that `git blame -w -C -C -M` traces to a derived path, the fork commit `f104466` or the re-import commit `e094e2a` |
-| Path | `path_check.py` | which paths the merge request touches, by the bead's role |
+| Path | `path_check.py` | which paths the merge request touches, by the bead's role; on every merge request, new-package files changed together with derived files or without a clean-room attestation |
 
 ## Files
 
@@ -43,11 +43,17 @@ python3 tools/provenance/land_gate.py --notify-mayor
 2. It reads the bead title: `--title`, or `bd show <id> --json` with the id from
    `--issue`, the branch name, the branch's upstream (the refinery's `temp` branch tracks
    the MR branch) or the commit subjects since the merge base. A title without
-   `(clean)`, `(integrator)` or `(spec)` is not a rewrite bead, and step 3 is skipped.
-   `--role clean|integrator|spec|none` sets the role directly.
-3. For a rewrite bead it unshallows the checkout (the rig worktrees are shallow, and
-   blame exits 2 without the history), keeps `OBDDROID_ANDROBD_CACHE` outside the
-   worktree (default `~/.cache/obddroid-provenance/AndrOBD.git`), and runs the path,
+   `(clean)`, `(integrator)` or `(spec)` is not a rewrite bead: its role is `none` and
+   step 4 is skipped. `--role clean|integrator|spec|none` sets the role directly.
+3. It runs the path gate on every merge request (obd-3gi), with the role from step 2
+   (a rewrite bead's checkout is unshallowed first).
+   If the branch changes a file under a new-package root, it first reads the bead's
+   comments (`bd comments <id> --json`) for the clean-room attestation and passes the
+   answer on as `--attestation yes` or `--attestation no`. See
+   [Review lines on every merge request](#review-lines-on-every-merge-request).
+4. For a rewrite bead (unshallowed in step 3: the rig worktrees are shallow, and
+   blame exits 2 without the history) it keeps `OBDDROID_ANDROBD_CACHE` outside the
+   worktree (default `~/.cache/obddroid-provenance/AndrOBD.git`), and runs the
    overlap (`--refresh --changed-only`) and blame gates as below, with `--integrator`
    for an integrator bead. The overlap gate checks only the lines the branch added
    (obd-wja): a match already on the target branch is not the MR's to fix, and main
@@ -60,18 +66,54 @@ printed as `REVIEW-FOR-MAYOR`, and with `--notify-mayor` are mailed to `mayor/` 
 sign-off. `--offline` and `--no-upstream` pass through to the overlap gate;
 `--no-unshallow` skips the fetch.
 
-The same steps by hand:
+### Review lines on every merge request
 
-On every merge request whose bead title carries `(clean)`, `(integrator)` or `(spec)`
-(the rewrite beads, PLAN.md section 4.3), from the root of a checkout of the merge
-request branch with the target branch fetched:
+Two findings go to the mayor whatever the bead's role is, also when it has none
+(obd-3gi). On 2026-12-23 two maintenance merges changed new-package files and derived
+files in one session, and no gate said so. Both findings pass the gate. They name files
+and counts, never a line of a file:
+
+```
+REVIEW MIXED <n> new-package file(s) and <m> derived file(s) changed in one merge request (PLAN.md 5.3 rule 3); new-package: <files>; derived: <files>
+REVIEW UNATTESTED <n> new-package file(s) changed and the bead has no clean-room attestation comment (PLAN.md 5.2 rule 7): <files>
+REVIEW UNATTESTED <n> new-package file(s) changed and the clean-room attestation was not checked, no bead was read (PLAN.md 5.2 rule 7): <files>
+```
+
+- **MIXED.** The branch changes at least one file under a new-package root and at least
+  one path that `derived-paths.txt` lists. Whoever works on derived files does not edit
+  the new packages (PLAN.md 5.3 rule 3).
+- **UNATTESTED.** The branch changes at least one file under a new-package root, and no
+  comment on the bead is the attestation of PLAN.md 5.2 rule 7. A comment counts when
+  it contains `Clean-room: I did not open` (any case); up to 80 characters may stand
+  between `Clean-room` and the colon, as in `Clean-room attestation (ghoul, sessions 1
+  and 2): I did not open ...`. Notes and the description are not read. Write the
+  comment before you run the land gate: with `--notify-mayor` a missing one is mailed.
+- **Which lists.** The roots and the derived list at the merge base, plus every entry
+  the branch adds to either. Added, changed and deleted files all count, and a renamed
+  file counts under both names. The source of a copied file counts as a derived path.
+- **Long lists.** Each list in a line holds 10 names at most, then `(+<k> more)`.
+  `path_check.py` prints every file as `TOUCHED new-package <path>` or
+  `TOUCHED derived <path>`; these lines are not mailed.
+- **The attestation answer.** `path_check.py` does not read beads. It takes
+  `--attestation yes|no|unchecked` (default `unchecked`, which is reported like `no`,
+  in the third wording above). `land_gate.py` reads the comments of the bead it found.
+  `land_gate.py --attestation yes|no` gives the land-bot's own answer and skips the
+  lookup. With `--title` or `--role` there is no bead id, so without `--attestation`
+  the answer is `unchecked`; so it is when `bd comments` fails (a `WARN` line says so).
+- An `(integrator)` or `(spec)` bead that changes a new-package file still fails the
+  path gate as before; the lines above come with the `FAIL`.
+
+The same steps by hand, from the root of a checkout of the merge request branch with the
+target branch fetched. The path gate runs on every merge request. The overlap and blame
+gates run when the bead title carries `(clean)`, `(integrator)` or `(spec)` (the rewrite
+beads, PLAN.md section 4.3):
 
 ```bash
 git fetch --unshallow 2>/dev/null || true     # blame needs the full history
 git fetch origin main
 export OBDDROID_ANDROBD_CACHE=~/.cache/obddroid-provenance/AndrOBD.git   # outside any worktree
 
-python3 tools/provenance/path_check.py    --base origin/main --title "<bead title>"
+python3 tools/provenance/path_check.py    --base origin/main --title "<bead title>" --attestation yes|no
 python3 tools/provenance/overlap_check.py --base origin/main --refresh --changed-only
 python3 tools/provenance/blame_check.py
 ```
@@ -95,10 +137,11 @@ python3 tools/provenance/blame_check.py   --base origin/main --integrator
 - **Output.** File names and counts only. A reviewer who has to see the matching lines
   passes `--show` to `overlap_check.py` or `blame_check.py` (PLAN.md: for reviewers
   only).
-- **Path gate `REVIEW` lines.** A change to `tools/provenance/` (including
-  `new-packages.txt`) passes the gate but is printed as `REVIEW`. The mayor signs these
-  off, because a branch that adds a root to `new-packages.txt` widens what clean beads
-  may write.
+- **Path gate `REVIEW` lines.** On a rewrite bead, a change to `tools/provenance/`
+  (including `new-packages.txt`) passes the gate but is printed as `REVIEW`. The mayor
+  signs these off, because a branch that adds a root to `new-packages.txt` widens what
+  clean beads may write. `MIXED` and `UNATTESTED` lines are printed on every merge
+  request (see above).
 - **Whole tree.** Without `--changed-only`, the overlap gate checks every file under
   the new-package roots, not only the changed ones, so the same command serves the
   close-out (R7) and audits; the blame gate always checks the whole tree.
@@ -107,8 +150,8 @@ python3 tools/provenance/blame_check.py   --base origin/main --integrator
   were gated when they landed (obd-bd2). A file the branch adds, or moves into the new
   packages from another path, is checked whole. The whole-tree run still sees every
   line, so it catches matches that arrive one or two per branch.
-- **Roles.** `--title` reads the role from the bead title; `--role clean|integrator|spec`
-  sets it directly.
+- **Roles.** `--title` reads the role from the bead title; `--role
+  clean|integrator|spec|none` sets it directly.
   - clean: only the new packages, `docs/`, `tools/provenance/`, and build-file lines that
     name the new packages or their source sets. Never `derived-paths.txt` or a path it
     lists.
@@ -121,7 +164,9 @@ python3 tools/provenance/blame_check.py   --base origin/main --integrator
     packages at the merge base are never edited. A root the branch adds to
     `new-packages.txt` is flagged `REVIEW`, and its files are integrator-added.
   - spec: `docs/` only.
-  - Any role: a file copied from a derived path fails.
+  - none (a title without a role): no path is refused; only the `MIXED` and
+    `UNATTESTED` lines apply.
+  - clean, integrator or spec: a file copied from a derived path fails.
 
 ## Rules the gates follow
 

@@ -6,9 +6,12 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
+import com.obddroid.link.VirtualClock;
+import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.decode.Units;
 import com.obddroid.link.value.ValueDefinition;
 import com.obddroid.link.value.ValueKey;
+import com.obddroid.link.value.ValueStore;
 import com.obddroid.ui.model.DisplayPreferences;
 import com.obddroid.ui.model.DisplayPreferencesStore;
 import com.obddroid.ui.model.ValuePalette;
@@ -22,7 +25,10 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
-/** docs/ui-spec.md 3.6: the value display editor, tests UI-DISP-01 to UI-DISP-03. */
+/**
+ * docs/ui-spec.md 3.6: the value display editor, tests UI-DISP-01 to UI-DISP-03, and the line
+ * with the value's current reading (2.6).
+ */
 public class ValueDisplayEditorTest {
 
     private static final ValueKey RPM = ValueKey.of(0x01, 0x0C, "rpm");
@@ -362,5 +368,123 @@ public class ValueDisplayEditorTest {
         // Swedish may use U+2212 as its minus sign; an ASCII hyphen still reads as minus.
         ValueDisplayEditor swedish = open(RPM, RPM_DEF, Units.UnitSystem.METRIC, Locale.forLanguageTag("sv-SE"));
         assertEquals(-5, swedish.parse("-5"), 0);
+    }
+
+    // ---- the current value (ui-spec 2.6): "n/a" when not available, numbers in the device locale
+
+    private static final ValueKey VOLTAGE = ValueKey.of(0x01, 0x42, "voltage");
+    private static final ValueDefinition VOLTAGE_DEF = ValueDefinition
+            .builder(ValueDefinition.Source.STANDARD, 0x01, 0x42, "voltage")
+            .label("Control module voltage").unitMetric("V").decimals(1).range(0, 65.535).build();
+
+    private final ValueStore values = new ValueStore(null, new VirtualClock(1_000_000L));
+
+    private static DecodedValue reading(ValueKey key, String unit, int decimals, double value, String text) {
+        return DecodedValue.computed(key.service(), key.pid(), key.field(), "v", unit, decimals, value, text);
+    }
+
+    @Test
+    public void current_beforeTheFirstReadingThereIsNoText() {
+        assertNull(open(VOLTAGE, VOLTAGE_DEF).currentText(values));
+    }
+
+    @Test
+    public void current_aReadingShowsItsNumberAndUnit() {
+        values.put(reading(VOLTAGE, "V", 1, 13.8, null));
+
+        assertEquals("13.8 V", open(VOLTAGE, VOLTAGE_DEF).currentText(values));
+    }
+
+    @Test
+    public void current_aPidThatStoppedAnsweringShowsNotAvailable() {
+        values.put(reading(VOLTAGE, "V", 1, 13.8, null));
+        values.markUnavailable(0x01, 0x42);
+
+        // the store keeps the last reading; it is no longer the current one
+        assertEquals("n/a", open(VOLTAGE, VOLTAGE_DEF).currentText(values));
+    }
+
+    @Test
+    public void current_aPidThatNeverAnsweredShowsNotAvailable() {
+        values.markUnavailable(0x01, 0x42);
+
+        assertEquals("n/a", open(VOLTAGE, VOLTAGE_DEF).currentText(values));
+    }
+
+    @Test
+    public void current_aPidThatAnswersAgainShowsItsNumber() {
+        values.put(reading(VOLTAGE, "V", 1, 13.8, null));
+        values.markUnavailable(0x01, 0x42);
+        values.put(reading(VOLTAGE, "V", 1, 14.1, null));
+
+        assertEquals("14.1 V", open(VOLTAGE, VOLTAGE_DEF).currentText(values));
+    }
+
+    @Test
+    public void current_theNumberIsWrittenInTheDeviceLocale() {
+        values.put(reading(VOLTAGE, "V", 1, 13.8, null));
+        values.put(reading(RPM, "rpm", 2, 1726.0, null));
+
+        // as the scale fields and the gauges write it: the locale's separator, no grouping
+        Units.UnitSystem metric = Units.UnitSystem.METRIC;
+        assertEquals("13,8 V", open(VOLTAGE, VOLTAGE_DEF, metric, Locale.GERMANY).currentText(values));
+        assertEquals("1726,00 rpm", open(RPM, RPM_DEF, metric, Locale.GERMANY).currentText(values));
+        assertEquals("1726.00 rpm", open(RPM, RPM_DEF).currentText(values));
+    }
+
+    @Test
+    public void current_theNumberIsShownInTheChosenUnitSystem() {
+        values.put(reading(SPEED, "km/h", 0, 60, null));
+
+        assertEquals("60 km/h", open(SPEED, SPEED_DEF).currentText(values));
+        assertEquals("37 mph", open(SPEED, SPEED_DEF, Units.UnitSystem.IMPERIAL, Locale.US).currentText(values));
+    }
+
+    @Test
+    public void current_aReadingMarkedNotAvailableShowsNotAvailable() {
+        values.put(reading(VOLTAGE, "V", 1, Double.NaN, null));
+
+        assertEquals("n/a", open(VOLTAGE, VOLTAGE_DEF).currentText(values));
+    }
+
+    @Test
+    public void current_aTextReadingShowsItsText() {
+        ValueKey status = ValueKey.of(0x01, 0x03, "status");
+        values.put(reading(status, "", 0, Double.NaN, "Closed loop"));
+
+        assertEquals("Closed loop", open(status, null, Units.UnitSystem.METRIC, Locale.GERMANY).currentText(values));
+    }
+
+    @Test
+    public void current_aKeyWithoutAnEcuTakesTheNewestReadingFromAnyEcu() {
+        values.put(DecodedValue.replayed(0x01, 0x05, "temp", "v", "°C", 0, 83, null, 0x7E8));
+        values.put(DecodedValue.replayed(0x01, 0x05, "temp", "v", "°C", 0, 85, null, 0x7E9));
+
+        assertEquals("85 °C", open(ValueKey.of(0x01, 0x05, "temp"), COOLANT_DEF).currentText(values));
+        assertEquals("83 °C", open(COOLANT, COOLANT_DEF).currentText(values));
+        assertNull(open(new ValueKey(0x01, 0x05, "temp", 0x7EA), COOLANT_DEF).currentText(values));
+    }
+
+    @Test
+    public void currentObserver_tellsWhenTheLineMayHaveChanged() {
+        int[] told = {0};
+        ValueStore.Observer observer = open(VOLTAGE, VOLTAGE_DEF).currentObserver(() -> told[0]++);
+        ValueStore.Subscription s = values.observe(0x01, 0x42, observer);
+
+        values.put(reading(VOLTAGE, "V", 1, 13.8, null));
+        assertEquals("a reading of the value", 1, told[0]);
+
+        values.put(reading(ValueKey.of(0x01, 0x42, "other"), "V", 1, 1.0, null));
+        assertEquals("another field of the same PID", 1, told[0]);
+
+        values.markUnavailable(0x01, 0x42);
+        assertEquals("the PID stopped answering", 2, told[0]);
+
+        values.clear(0x01);
+        assertEquals("the store was cleared", 3, told[0]);
+
+        s.cancel();
+        values.put(reading(VOLTAGE, "V", 1, 13.9, null));
+        assertEquals("after the subscription ended", 3, told[0]);
     }
 }

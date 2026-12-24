@@ -777,6 +777,13 @@ under the same polecat name. In this plan "a different worker" therefore means a
 different session on a different bead. Every clean bead still records its attestation
 (5.2, rule 7), because this point needs the lawyer's view (section 7, question 2).
 
+**Every sling names the role.** The sling text of every bead (the text it is dispatched
+with) names its role in words: clean implementer, integrator, or reviewer/audit. A
+read-only audit is a reviewer bead: it may read anything and writes beads and verdicts,
+no code. A bead whose sling text names no role is treated as an integrator bead, so its
+session may not edit the new packages (5.3, rule 3). (Mayor, 2026-12-24, obd-zh6: two
+whole-app maintenance beads were slung with no role named; section 7, question 2.)
+
 ### 5.2 Clean implementers
 
 1. **What you work from:**
@@ -822,6 +829,14 @@ different session on a different bead. Every clean bead still records its attest
    edit the new packages; if they need a change, file a bead for a clean implementer.
 4. Every bead ends with the derived files it left unused deleted, in the same merge
    request.
+5. **Whole-app maintenance is two beads.** Work that runs across the whole app (lint, SDK
+   levels, resources) is split:
+   - an integrator bead for the derived files and all other files outside the new
+     packages;
+   - a clean bead (5.2) for the files under `tools/provenance/new-packages.txt`.
+
+   The integrator bead leaves the new-package files untouched (rule 3). (Mayor,
+   2026-12-24, obd-zh6.)
 
 ### 5.4 Reviewers
 
@@ -918,11 +933,35 @@ section 7.
    are AI agent sessions that saw file names, class declarations and statistics of the
    derived code, never its bodies. The implementers are separate sessions of the same or
    another AI model that never open the derived code, with written attestations and
-   automated text-overlap gates. Three points need an answer:
+   automated text-overlap gates. Four points need an answer:
    - Do fresh sessions of the same model count as different people?
    - These models may have seen AndrOBD's public source in their training data. Does that
      matter, given that the gates check the output?
    - Does the owner's own review of merge requests, having seen the old code, matter?
+   - **Exposures of 2026-12-23 and 12-24** (review obd-zh6; counts and file names only).
+     Tool output, search results for the most part, showed lines of derived files to
+     sessions on four beads. The facts:
+     - Two whole-app maintenance sessions were slung with no role named: obd-bhw (minSdk
+       21 to 24) and obd-06f (lint and javac cleanup). Tool output showed them 43 and
+       274 derived lines, and both edited derived files (5 and 7), as an integrator may.
+       In the same session each also changed files under `new-packages.txt`: 2 and 23
+       files, 24 distinct, because one layout file is in both. That is outside 5.3,
+       rule 3. The changes were mechanical: minSdk, lint, string resources, plurals,
+       javac warnings. The bead notes of both record the land gate, overlap and blame as
+       passed, and the gate run on main after both merges (2026-12-24) reports the land
+       gate and the full-tree overlap as passed. Nothing has been reverted.
+     - Two clean sessions on obd-69g were each shown the same single field declaration
+       of a derived file by a search. Both stopped under 5.2, rule 3, and wrote no code.
+     - A read-only audit (obd-446) and one of its subagents were shown 45 derived lines
+       (23 and 22). The audit changed no file and filed 40 beads. A script compared the
+       text of all 40 with the 6,110 code lines of the 83 derived files: no derived line
+       in any bead. The check is on verbatim lines, not on paraphrase.
+     - A device smoke test (obd-x2r) was shown 3 derived lines. It changed no file.
+
+     Since then every sling names its role (5.1), whole-app maintenance is split (5.3,
+     rule 5) and clean sessions search only with `clean_grep` (5.2, rule 3). The
+     questions: do these exposures weaken the independence? Should a clean session redo
+     the changes the two maintenance merges made in the new-package files (2 and 23)?
 3. **Is the spec itself derivative?** `docs/protocol-spec.md` was written from public
    standards and OBD-Droid's own call sites. Its migration map (section 13) names derived
    classes and members to say which call sites move. Is that acceptable?

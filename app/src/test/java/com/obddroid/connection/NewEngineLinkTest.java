@@ -137,7 +137,7 @@ public class NewEngineLinkTest {
     @Test
     public void refusedSocketIsAFailedConnect() throws Exception {
         int port;
-        try (ServerSocket s = new ServerSocket(0)) {
+        try (ServerSocket s = loopbackServer()) {
             port = s.getLocalPort();
         }
         link.connectNetwork("127.0.0.1", port);
@@ -152,7 +152,7 @@ public class NewEngineLinkTest {
     @Test
     public void adapterConnectionTakesTheAppsSettings() throws Exception {
         List<String> received = new CopyOnWriteArrayList<>();
-        try (ServerSocket server = new ServerSocket(0)) {
+        try (ServerSocket server = loopbackServer()) {
             Thread adapter = new Thread(() -> fakeElm(server, received), "fake-elm");
             adapter.setDaemon(true);
             adapter.start();
@@ -184,7 +184,7 @@ public class NewEngineLinkTest {
     public void cleanupLeavesTheAdapterWithTheSettingsOfItsInitialisation() throws Exception {
         List<String> received = new CopyOnWriteArrayList<>();
         List<String> settings = new CopyOnWriteArrayList<>();
-        try (ServerSocket server = new ServerSocket(0)) {
+        try (ServerSocket server = loopbackServer()) {
             Thread adapter = new Thread(() -> fakeElm(server, received, command -> {
                 if (command.equals("ATZ") || command.equals("ATD")) {
                     settings.clear();
@@ -248,7 +248,7 @@ public class NewEngineLinkTest {
     @Test
     public void unreadableSettingsConnectOnTheDefaults() throws Exception {
         List<String> received = new CopyOnWriteArrayList<>();
-        try (ServerSocket server = new ServerSocket(0)) {
+        try (ServerSocket server = loopbackServer()) {
             Thread adapter = new Thread(() -> fakeElm(server, received), "fake-elm");
             adapter.setDaemon(true);
             adapter.start();
@@ -268,7 +268,7 @@ public class NewEngineLinkTest {
     @Test
     public void closingALiveDataScreenLeavesTheVehicleReachable() throws Exception {
         List<String> received = new CopyOnWriteArrayList<>();
-        try (ServerSocket server = new ServerSocket(0)) {
+        try (ServerSocket server = loopbackServer()) {
             startVehicle(server, received);
             link.connectNetwork("127.0.0.1", server.getLocalPort());
             awaitStatus("VEHICLE_CONNECTED");
@@ -295,7 +295,7 @@ public class NewEngineLinkTest {
     @Test
     public void reconnectingAfterALiveDataScreenStartsClean() throws Exception {
         List<String> received = new CopyOnWriteArrayList<>();
-        try (ServerSocket first = new ServerSocket(0); ServerSocket second = new ServerSocket(0)) {
+        try (ServerSocket first = loopbackServer(); ServerSocket second = loopbackServer()) {
             startVehicle(first, received);
             startVehicle(second, received);
             link.connectNetwork("127.0.0.1", first.getLocalPort());
@@ -321,7 +321,7 @@ public class NewEngineLinkTest {
     public void theNextVehicleIsPolledForItsOwnPidsAndShowsNothingOfTheLast() throws Exception {
         List<String> toCarA = new CopyOnWriteArrayList<>();
         List<String> toCarB = new CopyOnWriteArrayList<>();
-        try (ServerSocket first = new ServerSocket(0); ServerSocket second = new ServerSocket(0)) {
+        try (ServerSocket first = loopbackServer(); ServerSocket second = loopbackServer()) {
             startVehicle(first, toCarA);
             Thread carB = new Thread(() -> fakeElm(second, toCarB, command -> {
                 if (command.equals("ATDPN")) {
@@ -366,7 +366,7 @@ public class NewEngineLinkTest {
         List<String> received = new CopyOnWriteArrayList<>();
         AtomicReference<Set<String>> saved = new AtomicReference<>(Collections.singleton("01/0C/value"));
         link.setLiveSelection(() -> LiveSelection.of(saved.get(), link.values()));
-        try (ServerSocket server = new ServerSocket(0)) {
+        try (ServerSocket server = loopbackServer()) {
             startVehicleWithSpeed(server, received);
             link.connectNetwork("127.0.0.1", server.getLocalPort());
             awaitStatus("VEHICLE_CONNECTED");
@@ -402,7 +402,7 @@ public class NewEngineLinkTest {
         List<String> toCarA = new CopyOnWriteArrayList<>();
         List<String> toCarB = new CopyOnWriteArrayList<>();
         link.setLiveSelection(() -> LiveSelection.of(Collections.singleton("01/0C/value"), link.values()));
-        try (ServerSocket first = new ServerSocket(0); ServerSocket second = new ServerSocket(0)) {
+        try (ServerSocket first = loopbackServer(); ServerSocket second = loopbackServer()) {
             startVehicle(first, toCarA);
             startVehicleWithSpeed(second, toCarB);
             link.connectNetwork("127.0.0.1", first.getLocalPort());
@@ -430,7 +430,7 @@ public class NewEngineLinkTest {
         List<String> received = new CopyOnWriteArrayList<>();
         AtomicReference<Set<String>> saved = new AtomicReference<>(Collections.singleton("01/0C/value"));
         link.setLiveSelection(() -> LiveSelection.of(saved.get(), link.values()));
-        try (ServerSocket server = new ServerSocket(0)) {
+        try (ServerSocket server = loopbackServer()) {
             startVehicleWithSpeed(server, received);
             link.connectNetwork("127.0.0.1", server.getLocalPort());
             awaitStatus("VEHICLE_CONNECTED");
@@ -478,7 +478,7 @@ public class NewEngineLinkTest {
     @Test
     public void neededPidsAddNothingWhenEveryValueIsRead() throws Exception {
         List<String> received = new CopyOnWriteArrayList<>();
-        try (ServerSocket server = new ServerSocket(0)) {
+        try (ServerSocket server = loopbackServer()) {
             startVehicleWithSpeed(server, received);
             link.connectNetwork("127.0.0.1", server.getLocalPort());
             awaitStatus("VEHICLE_CONNECTED");
@@ -499,7 +499,7 @@ public class NewEngineLinkTest {
         List<String> toCarA = new CopyOnWriteArrayList<>();
         List<String> toCarB = new CopyOnWriteArrayList<>();
         link.setLiveSelection(() -> LiveSelection.of(Collections.singleton("01/0C/value"), link.values()));
-        try (ServerSocket first = new ServerSocket(0); ServerSocket second = new ServerSocket(0)) {
+        try (ServerSocket first = loopbackServer(); ServerSocket second = loopbackServer()) {
             startVehicle(first, toCarA);
             startVehicleWithSpeed(second, toCarB);
             link.connectNetwork("127.0.0.1", first.getLocalPort());
@@ -522,7 +522,7 @@ public class NewEngineLinkTest {
     public void stoppingDropsTheNeededPids() throws Exception {
         List<String> received = new CopyOnWriteArrayList<>();
         link.setLiveSelection(() -> LiveSelection.of(Collections.singleton("01/0C/value"), link.values()));
-        try (ServerSocket server = new ServerSocket(0)) {
+        try (ServerSocket server = loopbackServer()) {
             startVehicleWithSpeed(server, received);
             link.connectNetwork("127.0.0.1", server.getLocalPort());
             awaitStatus("VEHICLE_CONNECTED");
@@ -548,7 +548,7 @@ public class NewEngineLinkTest {
     @Test
     public void stoppedLiveDataStaysStoppedOnTheNextConnection() throws Exception {
         List<String> received = new CopyOnWriteArrayList<>();
-        try (ServerSocket first = new ServerSocket(0); ServerSocket second = new ServerSocket(0)) {
+        try (ServerSocket first = loopbackServer(); ServerSocket second = loopbackServer()) {
             startVehicle(first, received);
             startVehicle(second, received);
             link.connectNetwork("127.0.0.1", first.getLocalPort());
@@ -576,7 +576,7 @@ public class NewEngineLinkTest {
     public void openingLiveDataAgainAfterIgnitionOffPollsAgain() throws Exception {
         List<String> received = new CopyOnWriteArrayList<>();
         AtomicBoolean ignition = new AtomicBoolean(true);
-        try (ServerSocket server = new ServerSocket(0)) {
+        try (ServerSocket server = loopbackServer()) {
             startVehicle(server, received, ignition);
             link.connectNetwork("127.0.0.1", server.getLocalPort());
             awaitStatus("VEHICLE_CONNECTED");
@@ -613,7 +613,7 @@ public class NewEngineLinkTest {
     private void leavingDuringDiscoveryPollsNothing(Runnable leave) throws Exception {
         List<String> received = new CopyOnWriteArrayList<>();
         HeldReply held = new HeldReply("0100");
-        try (ServerSocket server = new ServerSocket(0)) {
+        try (ServerSocket server = loopbackServer()) {
             connectVehicle(server, received, held);
             held.hold();
             link.startLiveData();
@@ -637,7 +637,7 @@ public class NewEngineLinkTest {
     public void stoppingBeforeDiscoveryBeginsSendsNothing() throws Exception {
         List<String> received = new CopyOnWriteArrayList<>();
         HeldReply held = new HeldReply("ATRV");
-        try (ServerSocket server = new ServerSocket(0)) {
+        try (ServerSocket server = loopbackServer()) {
             connectVehicle(server, received, held);
             held.hold();
             link.sendRaw("ATRV");
@@ -660,7 +660,7 @@ public class NewEngineLinkTest {
     public void startingAgainAfterACancelledStartPolls() throws Exception {
         List<String> received = new CopyOnWriteArrayList<>();
         HeldReply held = new HeldReply("0100");
-        try (ServerSocket server = new ServerSocket(0)) {
+        try (ServerSocket server = loopbackServer()) {
             connectVehicle(server, received, held);
             held.hold();
             link.startLiveData();
@@ -680,7 +680,7 @@ public class NewEngineLinkTest {
     @Test
     public void disconnectingDuringInitialisationEndsItAtOnce() throws Exception {
         List<String> received = new CopyOnWriteArrayList<>();
-        try (ServerSocket server = new ServerSocket(0)) {
+        try (ServerSocket server = loopbackServer()) {
             startSilentVehicle(server, received);
             link.connectNetwork("127.0.0.1", server.getLocalPort());
             await("0100", received, () -> received.contains("0100"));
@@ -699,7 +699,7 @@ public class NewEngineLinkTest {
     @Test
     public void anotherAdapterAfterADisconnectHearsNothingOfTheFirst() throws Exception {
         List<String> received = new CopyOnWriteArrayList<>();
-        try (ServerSocket first = new ServerSocket(0); ServerSocket second = new ServerSocket(0)) {
+        try (ServerSocket first = loopbackServer(); ServerSocket second = loopbackServer()) {
             startSilentVehicle(first, received);
             startVehicle(second, new CopyOnWriteArrayList<>());
             link.connectNetwork("127.0.0.1", first.getLocalPort());
@@ -716,7 +716,7 @@ public class NewEngineLinkTest {
     /** Home takes an OFFLINE while it wants a connection as "connection lost". */
     @Test
     public void switchingAdaptersWithoutADisconnectNeverReportsOffline() throws Exception {
-        try (ServerSocket first = new ServerSocket(0); ServerSocket second = new ServerSocket(0)) {
+        try (ServerSocket first = loopbackServer(); ServerSocket second = loopbackServer()) {
             startVehicle(first, new CopyOnWriteArrayList<>());
             startVehicle(second, new CopyOnWriteArrayList<>());
             link.connectNetwork("127.0.0.1", first.getLocalPort());
@@ -732,7 +732,7 @@ public class NewEngineLinkTest {
 
     @Test
     public void anAdapterThatHangsUpIsStillReportedAsLost() throws Exception {
-        try (ServerSocket server = new ServerSocket(0)) {
+        try (ServerSocket server = loopbackServer()) {
             Thread adapter = new Thread(() -> {
                 try (Socket s = server.accept()) {
                     s.getInputStream().read();
@@ -885,6 +885,14 @@ public class NewEngineLinkTest {
         }), "fake-elm");
         adapter.setDaemon(true);
         adapter.start();
+    }
+
+    /**
+     * A listening socket on 127.0.0.1 only. One bound to every address can be given a port that
+     * another process already holds on 127.0.0.1, and that process then gets the connection.
+     */
+    private static ServerSocket loopbackServer() throws IOException {
+        return new ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"));
     }
 
     private void fakeElm(ServerSocket server, List<String> received) {

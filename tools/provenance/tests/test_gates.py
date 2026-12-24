@@ -1491,7 +1491,6 @@ class CrossReviewGateTest(GateTestCase):
     def test_role_none_refuses_no_path(self):
         write(self.repo, "app/src/java/own/CallSite.java", "class CallSite { void rewired() {} }\n")
         write(self.repo, "app/src/java/oldui/Screen.java", "public class Screen { int screenWidthPixels = 1440; }\n")
-        write(self.repo, "tools/provenance/extra.py", "pass\n")
         commit(self.repo, "derived and own files, no new package")
         code, out = self.path("--role", "none", "--attestation", "no")
         self.assertEqual(code, pc.EXIT_PASS, out)
@@ -1534,6 +1533,146 @@ class CrossReviewGateTest(GateTestCase):
         self.assertEqual(code, pc.EXIT_PASS, out)
         self.assertIn("REVIEW MIXED 1 new-package file(s) and 1 derived file(s)", out)
         self.assertIn("derived: app/src/java/legacy/Derived.java", out)
+
+
+class GateReviewTest(unittest.TestCase):
+    """path_check.gate_review on made-up change lists (obd-r6r)."""
+
+    def test_names_each_changed_gate_file(self):
+        items = [
+            ("M", "tools/provenance/land_gate.py", None),
+            ("A", "tools/provenance/tests/test_new.py", None),
+            ("M", "tools/provenance/new-packages.txt", None),
+            ("D", "tools/provenance/README.md", None),
+            ("M", "docs/rewrite/derived-paths.txt", None),
+        ]
+        self.assertEqual(
+            path_check.gate_review(items),
+            [
+                "M tools/provenance/land_gate.py (gate tooling changed: the mayor reviews it)",
+                "A tools/provenance/tests/test_new.py (gate tooling changed: the mayor reviews it)",
+                "M tools/provenance/new-packages.txt (gate tooling changed: the mayor reviews it)",
+                "D tools/provenance/README.md (gate tooling changed: the mayor reviews it)",
+                "M docs/rewrite/derived-paths.txt (derived list changed: the mayor reviews it)",
+            ],
+        )
+
+    def test_other_paths_are_not_gate_files(self):
+        items = [
+            ("M", "app/src/java/own/CallSite.java", None),
+            ("A", "app/src/java/com/obddroid/link/Clean.java", None),
+            ("M", "docs/rewrite/PLAN.md", None),
+            ("M", "docs/rewrite/derived-paths.txt.bak", None),
+            ("A", "tools/provenance.md", None),
+            ("A", "tools/other/derived-paths.txt", None),
+        ]
+        self.assertEqual(path_check.gate_review(items), [])
+        self.assertEqual(path_check.gate_review([]), [])
+
+    def test_a_rename_counts_under_both_names(self):
+        items = [
+            ("R100", "tools/gates/blame_check.py", "tools/provenance/blame_check.py"),
+            ("R090", "docs/derived.txt", "docs/rewrite/derived-paths.txt"),
+            ("R100", "tools/provenance/moved_in.py", "scripts/moved_in.py"),
+            ("R100", "docs/b.md", "docs/a.md"),
+        ]
+        self.assertEqual(
+            path_check.gate_review(items),
+            [
+                "R tools/provenance/blame_check.py -> tools/gates/blame_check.py "
+                "(gate tooling changed: the mayor reviews it)",
+                "R docs/rewrite/derived-paths.txt -> docs/derived.txt (derived list changed: the mayor reviews it)",
+                "R scripts/moved_in.py -> tools/provenance/moved_in.py (gate tooling changed: the mayor reviews it)",
+            ],
+        )
+
+    def test_a_copy_counts_at_its_new_path_only(self):
+        items = [
+            ("C075", "scripts/helper.py", "tools/provenance/provenance_common.py"),
+            ("C075", "tools/provenance/helper.py", "scripts/helper.py"),
+        ]
+        self.assertEqual(
+            path_check.gate_review(items),
+            ["C tools/provenance/helper.py (gate tooling changed: the mayor reviews it)"],
+        )
+
+
+class GateReviewGateTest(GateTestCase):
+    """The gate-file REVIEW line through path_check.main, for every role (obd-r6r)."""
+
+    TOOLING = "REVIEW A tools/provenance/extra.py (gate tooling changed: the mayor reviews it)\n"
+    ROOTS = "REVIEW M tools/provenance/new-packages.txt (gate tooling changed: the mayor reviews it)\n"
+    DERIVED = "REVIEW M docs/rewrite/derived-paths.txt (derived list changed: the mayor reviews it)\n"
+
+    def path(self, role, *extra):
+        return call(path_check.main, "--repo", self.repo, "--base", "main", "--role", role, *extra)
+
+    def test_role_none_tooling_change_is_reviewed(self):
+        write(self.repo, "tools/provenance/extra.py", "pass\n")
+        write(self.repo, "app/src/java/own/CallSite.java", "class CallSite { void rewired() {} }\n")
+        commit(self.repo, "tooling by a bead with no role")
+        code, out = self.path("none")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn(self.TOOLING, out)
+        self.assertEqual(out.count("REVIEW"), 1, out)
+        self.assertNotIn("TOUCHED", out)
+
+    def test_role_none_new_root_is_reviewed(self):
+        # The bead's case: a bead with no role widens what clean beads may write.
+        write(self.repo, pc.NEW_PACKAGES_FILE, NEW_PACKAGES + "app/src/java/com/obddroid/ui2/\n")
+        commit(self.repo, "new root, no role")
+        code, out = self.path("none")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn(self.ROOTS, out)
+
+    def test_role_none_derived_list_change_is_reviewed(self):
+        write(self.repo, pc.DERIVED_PATHS_FILE, DERIVED_LIST.replace("app/src/java/oldui/\n", ""))
+        commit(self.repo, "shorter derived list, no role")
+        code, out = self.path("none")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn(self.DERIVED, out)
+        self.assertEqual(out.count("REVIEW"), 1, out)
+
+    def test_every_role_prints_the_same_lines(self):
+        write(self.repo, "tools/provenance/extra.py", "pass\n")
+        write(self.repo, pc.NEW_PACKAGES_FILE, NEW_PACKAGES + "app/src/java/com/obddroid/ui2/\n")
+        write(self.repo, pc.DERIVED_PATHS_FILE, DERIVED_LIST.replace("app/src/java/oldui/\n", ""))
+        commit(self.repo, "all three kinds of gate file")
+        # Whether the role may make the change is a separate matter (the exit code).
+        expected = {
+            "none": pc.EXIT_PASS,
+            "integrator": pc.EXIT_PASS,
+            "clean": pc.EXIT_FAIL,  # only integrators edit derived-paths.txt
+            "spec": pc.EXIT_FAIL,  # docs/ only
+        }
+        for role, want in expected.items():
+            code, out = self.path(role)
+            self.assertEqual(code, want, "%s: %s" % (role, out))
+            for line in (self.TOOLING, self.ROOTS, self.DERIVED):
+                self.assertIn(line, out, role)
+            self.assertEqual(out.count("REVIEW"), 3, "%s: %s" % (role, out))
+
+    def test_moving_a_gate_file_away_is_reviewed(self):
+        write(self.repo, "tools/provenance/extra.py", "def helper():\n    return 'made up, long enough to follow'\n")
+        commit(self.repo, "a gate helper, landed earlier")
+        run_git(self.repo, "branch", "-f", "main")
+        move(self.repo, "tools/provenance/extra.py", "scripts/extra.py")
+        commit(self.repo, "move it out of the gate folder")
+        code, out = self.path("none")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn(
+            "REVIEW R tools/provenance/extra.py -> scripts/extra.py (gate tooling changed: the mayor reviews it)\n",
+            out,
+        )
+
+    def test_no_gate_file_no_line(self):
+        write(self.repo, "app/src/java/own/CallSite.java", "class CallSite { void rewired() {} }\n")
+        write(self.repo, "docs/rewrite/notes.md", "notes\n")
+        commit(self.repo, "app and docs only")
+        for role in ("none", "integrator"):
+            code, out = self.path(role)
+            self.assertEqual(code, pc.EXIT_PASS, out)
+            self.assertNotIn("REVIEW", out)
 
 
 class IntegratorAddedTest(GateTestCase):

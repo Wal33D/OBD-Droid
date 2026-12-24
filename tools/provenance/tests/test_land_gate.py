@@ -20,7 +20,7 @@ sys.path.insert(0, HERE)
 
 import land_gate  # noqa: E402
 import provenance_common as pc  # noqa: E402
-from test_gates import CLEAN_SRC, GateTestCase, call, commit, run_git, write  # noqa: E402
+from test_gates import CLEAN_SRC, GateTestCase, call, commit, move, run_git, write  # noqa: E402
 
 PLANTED_SRC = CLEAN_SRC.replace(
     "    public void pushSample(int sample) {",
@@ -108,7 +108,11 @@ class LandGateTest(GateTestCase):
         self.assertEqual(code, pc.EXIT_PASS, out)
         self.assertIn("role none (not a rewrite bead)", out)
         self.assertIn("path_check.py --base main --role none", out)
-        self.assertIn("== overlap, blame: skipped (not a rewrite bead)", out)
+        self.assertIn(
+            "== overlap, blame: skipped (not a rewrite bead, and no file under a new-package root changed)", out
+        )
+        self.assertNotIn("overlap_check.py", out)
+        self.assertNotIn("blame_check.py", out)
         self.assertIn("unit tests: skipped", out)
         self.assertIn("land: PASS (path)", out)
         self.assertNotIn("REVIEW", out)
@@ -246,8 +250,17 @@ class LandGateTest(GateTestCase):
             "attestation comment (PLAN.md 5.2 rule 7): app/src/java/com/obddroid/link/Clean.java\n",
             out,
         )
-        self.assertIn("== overlap, blame: skipped (not a rewrite bead)", out)
-        self.assertIn("land: PASS (path)", out)
+        # obd-r6r: its new-package lines are gated as a clean bead's are.
+        self.assertIn(
+            "land: no role, and the branch changes 1 file(s) under a new-package root: "
+            "overlap and blame run as for a clean bead\n",
+            out,
+        )
+        self.assertIn("overlap_check.py --base main --no-upstream --changed-only\n", out)
+        self.assertIn("blame_check.py --base main\n", out)
+        self.assertNotIn("--integrator", out)
+        self.assertNotIn("overlap, blame: skipped", out)
+        self.assertIn("land: PASS (path, overlap, blame)", out)
         self.assertNotIn("screenWidthPixels", out)
         with open(self.mail_log, encoding="utf-8") as fh:
             mail = fh.read()
@@ -255,6 +268,99 @@ class LandGateTest(GateTestCase):
         self.assertIn("MIXED 1 new-package file(s) and 1 derived file(s)", mail)
         self.assertIn("UNATTESTED 1 new-package file(s)", mail)
         self.assertNotIn("TOUCHED", mail)
+
+    def test_no_role_planted_match_in_a_new_package_is_fix_first(self):
+        # obd-r6r: a maintenance bead's lines in a new package meet the overlap gate.
+        write(self.repo, "app/src/java/com/obddroid/link/Planted.java", PLANTED_SRC)
+        commit(self.repo, "maintenance, with lines that repeat a derived file")
+        code, out = self.land("--title", "Raise minSdk to 24", "--attestation", "yes")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("role none (not a rewrite bead)", out)
+        self.assertIn("overlap and blame run as for a clean bead", out)
+        self.assertIn("FIX-FIRST overlap (exit 1)", out)
+        self.assertNotIn("FIX-FIRST path", out)
+        self.assertNotIn("land: PASS", out)
+        # The same lines outside the new packages are not this gate's business.
+        move(self.repo, "app/src/java/com/obddroid/link/Planted.java", "app/src/java/own/Planted.java")
+        commit(self.repo, "moved out of the new package")
+        code, out = self.land("--title", "Raise minSdk to 24")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("overlap, blame: skipped", out)
+
+    def test_no_role_derived_file_moved_into_a_new_package_fails_blame(self):
+        move(self.repo, "app/src/java/legacy/Derived.java", "app/src/java/com/obddroid/link/Derived.java")
+        commit(self.repo, "maintenance moves a derived file into a new package")
+        code, out = self.land("--role", "none", "--attestation", "yes")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn("land: no role, and the branch changes 1 file(s) under a new-package root", out)
+        self.assertIn("FIX-FIRST blame (exit 1)", out)
+
+    def test_no_role_file_under_a_root_the_branch_adds_is_gated(self):
+        write(self.repo, pc.NEW_PACKAGES_FILE, "app/src/java/com/obddroid/link/\napp/src/java/com/obddroid/ui/\n")
+        write(self.repo, "app/src/java/com/obddroid/ui/Planted.java", PLANTED_SRC)
+        write(self.repo, "tools/provenance/tests/test_fake.py", PASSING_TEST)
+        commit(self.repo, "new root and a file under it, no role")
+        code, out = self.land("--title", "Tidy the screens", "--attestation", "yes")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        self.assertIn(
+            "REVIEW-FOR-MAYOR M tools/provenance/new-packages.txt (gate tooling changed: the mayor reviews it)\n",
+            out,
+        )
+        self.assertIn("land: no role, and the branch changes 1 file(s) under a new-package root", out)
+        self.assertIn("FIX-FIRST overlap (exit 1)", out)
+
+    def test_no_role_whole_tree_drops_changed_only(self):
+        self.mixed_branch()
+        code, out = self.land("--title", "Raise minSdk to 24", "--attestation", "yes", "--whole-tree")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("overlap_check.py --base main --no-upstream\n", out)
+
+    def test_no_role_unreadable_roots_are_not_a_pass(self):
+        run_git(self.repo, "rm", "-q", pc.NEW_PACKAGES_FILE)
+        commit(self.repo, "main without a roots list")
+        run_git(self.repo, "branch", "-f", "main")
+        write(self.repo, "app/src/java/own/CallSite.java", "class CallSite { void rewired() {} }\n")
+        commit(self.repo, "app change")
+        code, out = self.land("--title", "Fix the gauge colours")
+        self.assertEqual(code, pc.EXIT_ERROR, out)
+        self.assertIn("WARN no tools/provenance/new-packages.txt in", out)
+        self.assertIn("land: no role, and the new-package roots could not be read", out)
+        for gate in ("path", "overlap", "blame"):
+            self.assertIn("FIX-FIRST %s (exit 2)" % gate, out)
+
+    def test_no_role_gate_file_changes_go_to_the_mayor(self):
+        # obd-r6r: obd-3gi and obd-d46 changed the gates with no role and no line was printed.
+        run_git(self.repo, "checkout", "-q", "-b", "polecat/chrome/obd-abc+mx1")
+        write(self.repo, "tools/provenance/tests/test_fake.py", PASSING_TEST)
+        write(self.repo, pc.DERIVED_PATHS_FILE, "# synthetic derived list\napp/src/java/legacy/Derived.java\n")
+        commit(self.repo, "tooling and the derived list")
+        bd = self.fake_bd({"obd-abc": "Land gate: one more check"})
+        code, out = self.land("--bd", bd, "--notify-mayor", "--gt", self.fake_gt())
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("role none (not a rewrite bead)", out)
+        tooling = "A tools/provenance/tests/test_fake.py (gate tooling changed: the mayor reviews it)"
+        derived = "M docs/rewrite/derived-paths.txt (derived list changed: the mayor reviews it)"
+        self.assertIn("REVIEW-FOR-MAYOR %s\n" % tooling, out)
+        self.assertIn("REVIEW-FOR-MAYOR %s\n" % derived, out)
+        self.assertEqual(out.count("REVIEW-FOR-MAYOR"), 2, out)
+        self.assertIn("overlap, blame: skipped", out)
+        self.assertIn("land: PASS (unit tests, path)", out)
+        self.assertIn("REVIEW lines mailed to the mayor", out)
+        with open(self.mail_log, encoding="utf-8") as fh:
+            mail = fh.read()
+        self.assertIn("mail\nsend\nmayor/\n-s\nProvenance REVIEW: obd-abc Land gate: one more check", mail)
+        self.assertIn(tooling, mail)
+        self.assertIn(derived, mail)
+
+    def test_no_role_derived_list_alone_goes_to_the_mayor(self):
+        write(self.repo, pc.DERIVED_PATHS_FILE, "# synthetic derived list\napp/src/java/legacy/Derived.java\n")
+        commit(self.repo, "shorter derived list")
+        code, out = self.land("--role", "none")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("unit tests: skipped", out)
+        self.assertIn(
+            "REVIEW-FOR-MAYOR M docs/rewrite/derived-paths.txt (derived list changed: the mayor reviews it)\n", out
+        )
 
     def test_attested_clean_bead_has_no_review_line(self):
         run_git(self.repo, "checkout", "-q", "-b", "polecat/chrome/obd-abc+mx1")

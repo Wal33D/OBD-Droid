@@ -123,14 +123,33 @@ public final class AdapterPickerController {
         }
     }
 
+    /**
+     * The picker is in front again, for example after a visit to the system's Bluetooth
+     * settings or the app's permission page: reads what the tab on screen lists again
+     * (ui-spec 3.7). The Bluetooth tab reads permission, adapter state and paired devices;
+     * the USB tab lists the attached devices. The network form is left as typed. Coming back
+     * never starts a permission request: that stays with the first visit and the grant button.
+     */
+    public void resume() {
+        if (tab == PickerTab.BLUETOOTH) {
+            loadBluetooth(false);
+        } else if (tab == PickerTab.USB) {
+            refreshUsb();
+        }
+    }
+
     // ---- Bluetooth -------------------------------------------------------------------------
 
     /** Lists the paired devices, the last-used adapter first. */
     public void loadBluetooth() {
+        loadBluetooth(true);
+    }
+
+    private void loadBluetooth(boolean mayAsk) {
         if (!host.hasBluetoothPermission()) {
             host.showRows(PickerTab.BLUETOOTH, Collections.<PickerRow>emptyList());
             host.showEmpty(PickerTab.BLUETOOTH, Empty.NO_PERMISSION);
-            if (!bluetoothRefused && !bluetoothRequestPending) {
+            if (mayAsk && !bluetoothRefused && !bluetoothRequestPending) {
                 askBluetoothPermission();
             }
             return;

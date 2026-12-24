@@ -125,6 +125,120 @@ public class AdapterPickerControllerTest {
         assertEquals(23, host.networkPort);
     }
 
+    // ---- UI-PICK-01, on resume: the tab on screen reads its source again (obd-8db) ----------
+
+    @Test
+    public void resumeOnBluetoothTabSeesBluetoothSwitchedOnAndANewPairing() {
+        source.ready = false;
+        picker.show(PickerTab.BLUETOOTH);
+        assertEquals(AdapterPickerController.Empty.BLUETOOTH_OFF, host.empty.get(PickerTab.BLUETOOTH));
+
+        // the user switches Bluetooth on in the system settings and comes back
+        source.ready = true;
+        picker.resume();
+        assertEquals(AdapterPickerController.Empty.NONE_PAIRED, host.empty.get(PickerTab.BLUETOOTH));
+
+        // and pairs an adapter there on a second visit
+        source.paired.add(new DeviceSource.Paired("OBDII", "00:11:22:33:44:02"));
+        picker.resume();
+        assertEquals(1, host.rows.get(PickerTab.BLUETOOTH).size());
+        assertEquals("00:11:22:33:44:02", host.rows.get(PickerTab.BLUETOOTH).get(0).key());
+        assertNull(host.empty.get(PickerTab.BLUETOOTH));
+    }
+
+    @Test
+    public void resumeOnBluetoothTabSeesBluetoothSwitchedOffAndAnUnpairing() {
+        source.paired.add(new DeviceSource.Paired("OBDII", "00:11:22:33:44:02"));
+        picker.show(PickerTab.BLUETOOTH);
+        assertEquals(1, host.rows.get(PickerTab.BLUETOOTH).size());
+
+        source.paired.clear();
+        picker.resume();
+        assertTrue(host.rows.get(PickerTab.BLUETOOTH).isEmpty());
+        assertEquals(AdapterPickerController.Empty.NONE_PAIRED, host.empty.get(PickerTab.BLUETOOTH));
+
+        source.ready = false;
+        picker.resume();
+        assertEquals(AdapterPickerController.Empty.BLUETOOTH_OFF, host.empty.get(PickerTab.BLUETOOTH));
+    }
+
+    @Test
+    public void resumeAfterGrantingInAppSettingsLoadsTheList() {
+        host.bluetoothPermission = false;
+        source.paired.add(new DeviceSource.Paired("OBDII", "00:11:22:33:44:02"));
+        picker.show(PickerTab.BLUETOOTH);
+        picker.onBluetoothPermission(false);
+        assertEquals(AdapterPickerController.Empty.NO_PERMISSION, host.empty.get(PickerTab.BLUETOOTH));
+
+        // granted on the app's page in the system settings: no answer callback, only a resume
+        host.bluetoothPermission = true;
+        picker.resume();
+        assertEquals(1, host.rows.get(PickerTab.BLUETOOTH).size());
+        assertNull(host.empty.get(PickerTab.BLUETOOTH));
+        assertEquals(1, host.permissionRequests);
+    }
+
+    @Test
+    public void resumeWithoutPermissionShowsTheStateAndNeverAsks() {
+        host.bluetoothPermission = false;
+        picker.show(PickerTab.BLUETOOTH);
+        assertEquals("the first visit asks", 1, host.permissionRequests);
+
+        picker.resume();
+        assertEquals("not while the request is open", 1, host.permissionRequests);
+
+        picker.onBluetoothPermission(false);
+        picker.resume();
+        assertEquals("not after a refusal", 1, host.permissionRequests);
+        assertEquals(AdapterPickerController.Empty.NO_PERMISSION, host.empty.get(PickerTab.BLUETOOTH));
+        assertTrue(host.rows.get(PickerTab.BLUETOOTH).isEmpty());
+    }
+
+    @Test
+    public void resumeDoesNotAskEvenWhenNoRequestIsOpenOrRefused() {
+        // permission held on the first visit, then taken away without an answer callback
+        picker.show(PickerTab.BLUETOOTH);
+        host.bluetoothPermission = false;
+
+        picker.resume();
+        assertEquals(0, host.permissionRequests);
+        assertEquals(AdapterPickerController.Empty.NO_PERMISSION, host.empty.get(PickerTab.BLUETOOTH));
+
+        picker.show(PickerTab.BLUETOOTH);
+        assertEquals("opening the tab still asks", 1, host.permissionRequests);
+    }
+
+    @Test
+    public void resumeOnUsbTabListsTheAttachedDevicesAgain() {
+        picker.show(PickerTab.USB);
+        assertEquals(AdapterPickerController.Empty.NO_USB, host.empty.get(PickerTab.USB));
+
+        source.usb.add(new DeviceSource.Attached("/dev/bus/usb/001/005", 0x0403, 0x6001, "FT232R", "port-a"));
+        picker.resume();
+        assertEquals(1, host.rows.get(PickerTab.USB).size());
+        assertEquals(1, host.usbUsable);
+        assertNull(host.empty.get(PickerTab.USB));
+    }
+
+    @Test
+    public void resumeTouchesOnlyTheTabOnScreen() {
+        source.paired.add(new DeviceSource.Paired("OBDII", "00:11:22:33:44:02"));
+        picker.show(PickerTab.BLUETOOTH);
+        picker.show(PickerTab.NETWORK);
+        host.rows.clear();
+        host.networkHost = "typed, not yet saved";
+
+        picker.resume();
+        assertEquals("the network form keeps what was typed", "typed, not yet saved", host.networkHost);
+        assertTrue("no list is read behind the network tab", host.rows.isEmpty());
+
+        picker.show(PickerTab.USB);
+        host.rows.clear();
+        picker.resume();
+        assertFalse(host.rows.containsKey(PickerTab.BLUETOOTH));
+        assertTrue(host.rows.containsKey(PickerTab.USB));
+    }
+
     // ---- UI-PICK-02: choosing a row returns the extras for its type ------------------------
 
     @Test

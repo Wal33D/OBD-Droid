@@ -25,6 +25,7 @@ final class HomeSession {
     private OperatingMode mode = OperatingMode.OFFLINE;
     private VehicleStatus vehicleStatus = VehicleStatus.NONE;
     private boolean linkLost;
+    private HomeStatus.Drop drop = HomeStatus.Drop.NEVER_OPENED;
     private boolean vehicleInfoRequested;
     private boolean linkSeenUp;
     private boolean adapterStartRequested;
@@ -118,6 +119,21 @@ final class HomeSession {
     }
 
     /**
+     * What a drop of this connection is called, by how far the screen saw it get. It stays after
+     * the connection ended, so a lost link is still named for how far it got.
+     */
+    HomeStatus.Drop drop() {
+        return drop;
+    }
+
+    /** This connection got far enough for a drop to be called {@code to}; it never goes back. */
+    void raiseDrop(HomeStatus.Drop to) {
+        if (to.compareTo(drop) > 0) {
+            drop = to;
+        }
+    }
+
+    /**
      * Claims the vehicle information request (VIN and Service 09) of this connection.
      *
      * @return true the first time after {@link #startConnection}
@@ -153,14 +169,16 @@ final class HomeSession {
     }
 
     /**
-     * A new connection starts: forget the vehicle, its status, the ECU, the lost mark and how the
-     * wait for the last vehicle ended. After a lost link the last vehicle stays known until here;
-     * the adapter may be in another car now, so the VIN has to be read again.
+     * A new connection starts: forget the vehicle, its status, the ECU, the lost mark, how far the
+     * last connection got and how the wait for the last vehicle ended. After a lost link the last
+     * vehicle stays known until here; the adapter may be in another car now, so the VIN has to be
+     * read again.
      */
     void startConnection(OperatingMode newMode) {
         mode = newMode;
         vehicleStatus = VehicleStatus.NONE;
         linkLost = false;
+        drop = HomeStatus.Drop.NEVER_OPENED;
         vehicleInfoRequested = false;
         linkSeenUp = false;
         adapterStartRequested = false;

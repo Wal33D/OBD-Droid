@@ -293,6 +293,96 @@ public class HomeConnectorTest {
         assertEquals(OperatingMode.OFFLINE, session.mode());
     }
 
+    // ---- obd-6po: a connection that ends by itself is named for how far it got -----------------
+
+    /** The subtitle the Home screen shows for the session as it stands. */
+    private HomeStatus.Line subtitle() {
+        return HomeStatus.line(session.mode(), link.state, session.vehicleStatus(),
+                session.connection.isEcuUserSelected(), session.isLinkLost(), session.drop());
+    }
+
+    @Test
+    public void aConnectThatNeverOpenedIsNotALostConnection() {
+        connector.onPickerResult("BLUETOOTH", "00:11:22:33:44:55", null, 0);
+        connector.onConnectionState(ConnectionState.CONNECTING);
+        link.state = ConnectionState.OFFLINE;
+        assertTrue(connector.onConnectionState(ConnectionState.OFFLINE));
+        connector.onVehicleStatus(VehicleStatus.DISCONNECTED);
+
+        assertTrue(session.isLinkLost());
+        assertEquals(HomeStatus.Drop.NEVER_OPENED, session.drop());
+        assertEquals(HomeStatus.Line.CONNECT_FAILED, subtitle());
+    }
+
+    @Test
+    public void anAdapterThatNeverAnsweredIsNotALostConnection() {
+        connector.onPickerResult("BLUETOOTH", "00:11:22:33:44:55", null, 0);
+        connector.onConnectionState(ConnectionState.CONNECTING);
+        link.state = ConnectionState.CONNECTED;
+        connector.onConnectionState(ConnectionState.CONNECTED);
+        connector.onVehicleStatus(VehicleStatus.INITIALIZING);
+        // The adapter stays silent: the link gives up. Its end is heard first as a vehicle status.
+        connector.onVehicleStatus(VehicleStatus.DISCONNECTED);
+        assertEquals(HomeStatus.Line.ADAPTER_SILENT, subtitle());
+        link.state = ConnectionState.OFFLINE;
+        assertTrue(connector.onConnectionState(ConnectionState.OFFLINE));
+
+        assertTrue(session.isLinkLost());
+        assertEquals(HomeStatus.Drop.ADAPTER_SILENT, session.drop());
+        assertEquals(HomeStatus.Line.ADAPTER_SILENT, subtitle());
+    }
+
+    @Test
+    public void anAdapterSilentFromTheStartIsKnownByItsSetupStatusAlone() {
+        connector.onPickerResult("USB", null, null, 0);
+        // The open adapter connection is never heard of as such: only the setup it allows.
+        connector.onVehicleStatus(VehicleStatus.INITIALIZING);
+        link.state = ConnectionState.OFFLINE;
+        assertTrue(connector.onConnectionState(ConnectionState.OFFLINE));
+
+        assertEquals(HomeStatus.Line.ADAPTER_SILENT, subtitle());
+    }
+
+    @Test
+    public void aLinkThatWasUpAndDroppedIsALostConnection() {
+        connector.onPickerResult("BLUETOOTH", "00:11:22:33:44:55", null, 0);
+        connector.onConnectionState(ConnectionState.CONNECTING);
+        link.state = ConnectionState.CONNECTED;
+        connector.onConnectionState(ConnectionState.CONNECTED);
+        connector.onVehicleStatus(VehicleStatus.INITIALIZING);
+        connector.onVehicleStatus(VehicleStatus.ADAPTER_READY);
+        link.state = ConnectionState.OFFLINE;
+        assertTrue(connector.onConnectionState(ConnectionState.OFFLINE));
+        connector.onVehicleStatus(VehicleStatus.DISCONNECTED);
+
+        assertEquals(HomeStatus.Drop.LOST, session.drop());
+        assertEquals(HomeStatus.Line.LINK_LOST, subtitle());
+    }
+
+    @Test
+    public void theNextConnectionIsNotNamedForTheLastOne() {
+        connector.onPickerResult("BLUETOOTH", "00:11:22:33:44:55", null, 0);
+        connector.onConnectionState(ConnectionState.CONNECTED);
+        connector.onVehicleStatus(VehicleStatus.CONNECTED);
+        assertTrue(connector.onConnectionState(ConnectionState.OFFLINE));
+        assertEquals(HomeStatus.Drop.LOST, session.drop());
+
+        connector.onPickerResult("BLUETOOTH", "00:11:22:33:44:55", null, 0);
+        connector.onConnectionState(ConnectionState.CONNECTING);
+        link.state = ConnectionState.OFFLINE;
+        assertTrue(connector.onConnectionState(ConnectionState.OFFLINE));
+        assertEquals(HomeStatus.Line.CONNECT_FAILED, subtitle());
+    }
+
+    @Test
+    public void aVehicleStatusOutsideAConnectionNamesNoDrop() {
+        connector.onVehicleStatus(VehicleStatus.CONNECTED);
+        assertEquals(HomeStatus.Drop.NEVER_OPENED, session.drop());
+        connector.onPickerResult("DEMO", null, null, 0);
+        connector.onVehicleStatus(VehicleStatus.CONNECTED);
+        assertEquals(HomeStatus.Drop.NEVER_OPENED, session.drop());
+    }
+
     // ---- ui-spec 3.1: the screen comes back and reads the link again (obd-6vd) -----------------
 
     @Test
@@ -352,6 +442,9 @@ public class HomeConnectorTest {
 
         link.state = ConnectionState.OFFLINE;
         assertEquals(ConnectionState.OFFLINE, connector.catchUp(VehicleStatus.DISCONNECTED).state);
+        // How far it got while the screen was away is not known: it is not called a failed connect.
+        assertTrue(connector.onConnectionState(ConnectionState.OFFLINE));
+        assertEquals(HomeStatus.Drop.LOST, session.drop());
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.obddroid.telemetry;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.location.Location;
 import android.location.LocationManager;
 import android.os.Looper;
@@ -13,15 +14,19 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import androidx.core.location.LocationListenerCompat;
+import androidx.preference.PreferenceManager;
 
 import com.obddroid.R;
 import com.obddroid.connection.LinkService;
+import com.obddroid.connection.LiveSelection;
 import com.obddroid.link.value.ValueDefinition;
 import com.obddroid.link.value.ValueKey;
 import com.obddroid.link.value.ValueStore;
 import com.obddroid.utils.DebugLog;
 
+import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -40,6 +45,28 @@ public class GpsTelemetryManager implements LocationListenerCompat {
     public static final ValueKey LATITUDE = GpsField.LATITUDE.key();
     /** Longitude, in degrees. */
     public static final ValueKey LONGITUDE = GpsField.LONGITUDE.key();
+
+    /** Settings key: true once the GPS values were added to a saved "Values to read" selection. */
+    static final String PREF_VALUES_OFFERED = "gps_telemetry_values_offered";
+
+    /** The keys of every GPS value. */
+    static List<ValueKey> valueKeys() {
+        List<ValueKey> keys = new ArrayList<>();
+        for (GpsField field : GpsField.values()) {
+            keys.add(field.key());
+        }
+        return keys;
+    }
+
+    /**
+     * Adds the GPS values to a saved "Values to read" selection the first time GPS is switched
+     * on with one, so they show in Live Data ({@link LiveSelection#offerOnce}).
+     *
+     * @return true if this call added them
+     */
+    static boolean offerValues(SharedPreferences preferences) {
+        return LiveSelection.offerOnce(preferences, PREF_VALUES_OFFERED, valueKeys());
+    }
 
     /** True for the reserved PIDs of the GPS values. */
     public static boolean isGpsPid(int pid) {
@@ -79,6 +106,9 @@ public class GpsTelemetryManager implements LocationListenerCompat {
 
         registerDataItems();
         requestLocationUpdates();
+        if (active) {
+            offerValues(PreferenceManager.getDefaultSharedPreferences(appContext));
+        }
     }
 
     @MainThread

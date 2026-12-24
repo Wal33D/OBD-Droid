@@ -8,6 +8,7 @@ import com.obddroid.link.value.ValueStore;
 import com.obddroid.services.telemetry.RemoteTelemetrySelection;
 import com.obddroid.ui.model.ValueKeys;
 
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -70,6 +71,41 @@ public final class LiveSelection {
         } catch (ClassCastException e) {
             return ALL;
         }
+    }
+
+    /**
+     * Adds the values of a phone sensor to the saved selection, once for that sensor: called when
+     * the sensor is switched on, so that its values show in the live data list without a visit to
+     * the settings (docs/ui-spec.md 3.2). The first time it finds a saved selection it adds the
+     * keys and sets the mark; after that it changes nothing, so a value the user then unticked
+     * stays unticked. With no saved selection (every value is shown) it writes nothing and leaves
+     * the mark unset.
+     *
+     * @param markKey the settings key, one per sensor, that remembers the keys were added
+     * @param keys    the sensor's values
+     * @return true if this call set the mark
+     */
+    public static boolean offerOnce(SharedPreferences preferences, String markKey,
+            Collection<ValueKey> keys) {
+        Set<String> saved;
+        try {
+            if (preferences.getBoolean(markKey, false)) {
+                return false;
+            }
+            saved = preferences.getStringSet(PREF_KEY, null);
+        } catch (ClassCastException e) {
+            return false;
+        }
+        if (saved == null || saved.isEmpty()) {
+            return false;
+        }
+        // A copy: the set the preferences hand out must not be changed
+        Set<String> entries = new LinkedHashSet<>(saved);
+        for (ValueKey key : keys) {
+            entries.add(keyText(key.service(), key.pid(), key.field()));
+        }
+        preferences.edit().putStringSet(PREF_KEY, entries).putBoolean(markKey, true).apply();
+        return true;
     }
 
     /** True when nothing limits the values. */

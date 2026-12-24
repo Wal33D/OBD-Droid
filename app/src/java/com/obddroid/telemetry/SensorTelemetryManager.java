@@ -1,6 +1,7 @@
 package com.obddroid.telemetry;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
@@ -9,15 +10,19 @@ import android.util.Log;
 
 import androidx.annotation.MainThread;
 import androidx.annotation.NonNull;
+import androidx.preference.PreferenceManager;
 
 import com.obddroid.R;
 import com.obddroid.connection.LinkService;
+import com.obddroid.connection.LiveSelection;
 import com.obddroid.link.value.ValueDefinition;
 import com.obddroid.link.value.ValueKey;
 import com.obddroid.link.value.ValueStore;
 import com.obddroid.utils.DebugLog;
 
+import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -35,6 +40,28 @@ public class SensorTelemetryManager implements SensorEventListener {
     public static final ValueKey ACC_X = DataField.ACC_X.key();
     /** Acceleration along the phone's Y axis, in m/s². */
     public static final ValueKey ACC_Y = DataField.ACC_Y.key();
+
+    /** Settings key: true once the motion values were added to a saved "Values to read" selection. */
+    static final String PREF_VALUES_OFFERED = "sensor_telemetry_values_offered";
+
+    /** The keys of every motion value. */
+    static List<ValueKey> valueKeys() {
+        List<ValueKey> keys = new ArrayList<>();
+        for (DataField field : DataField.values()) {
+            keys.add(field.key());
+        }
+        return keys;
+    }
+
+    /**
+     * Adds the motion values to a saved "Values to read" selection the first time the motion
+     * sensor is switched on with one, so they show in Live Data ({@link LiveSelection#offerOnce}).
+     *
+     * @return true if this call added them
+     */
+    static boolean offerValues(SharedPreferences preferences) {
+        return LiveSelection.offerOnce(preferences, PREF_VALUES_OFFERED, valueKeys());
+    }
 
     /** True for the reserved PIDs of the motion values. */
     public static boolean isMotionPid(int pid) {
@@ -81,6 +108,7 @@ public class SensorTelemetryManager implements SensorEventListener {
         registerDataItems();
         sensorManager.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_UI);
         active = true;
+        offerValues(PreferenceManager.getDefaultSharedPreferences(appContext));
     }
 
     @MainThread

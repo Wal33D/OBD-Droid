@@ -3,6 +3,7 @@ package com.obddroid.link;
 import static com.obddroid.link.TestSupport.client;
 import static com.obddroid.link.TestSupport.connectedCan;
 import static com.obddroid.link.TestSupport.expectAdapterInit;
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -80,6 +81,57 @@ public class PollerTest {
         t.expect("010C", "41 0C 1A F8\r\r>");
         assertEquals(Poller.RAN, p.runOnce());
         assertEquals(0, t.remainingExpectations());
+    }
+
+    @Test
+    public void pidOfUnknownLengthIsPolledAloneAndBatchingStaysOn() {
+        // obd-cj3: the vehicle supports 0C, 0D, 64 and 66; the PID table lists neither 64 nor 66.
+        ObdClient c = connectedCan(t);
+        Poller p = new Poller(c, store, clock, null);
+        p.setPlan(PollPlan.builder().add(0x0C).add(0x0D).add(0x64).add(0x66).build());
+        int start = t.sent().size();
+        t.expect("010C0D", "41 0C 1A F8 0D 3C\r\r>")
+                .expect("0164", "41 64 7D 7E 7F 80 81\r\r>")
+                .expect("0166", "41 66 01 0A 0B 0C 0D\r\r>");
+
+        // One request per turn: the two known PIDs together, then each unknown PID alone.
+        assertEquals(Poller.RAN, p.runOnce());
+        assertEquals(java.util.Arrays.asList("010C0D"), sentAfterInit(start));
+        assertEquals(Poller.RAN, p.runOnce());
+        assertEquals(Poller.RAN, p.runOnce());
+        assertEquals(java.util.Arrays.asList("010C0D", "0164", "0166"), sentAfterInit(start));
+
+        assertEquals(Boolean.TRUE, c.multiPidAccepted());
+        TestSupport.assertNumber("1726.00", store.latest(0x01, 0x0C, "value"));
+        TestSupport.assertNumber("60", store.latest(0x01, 0x0D, "value"));
+        assertArrayEquals(new int[] {0x7D, 0x7E, 0x7F, 0x80, 0x81},
+                store.latest(0x01, 0x64, DecodedValue.RAW_FIELD).raw());
+        assertArrayEquals(new int[] {0x01, 0x0A, 0x0B, 0x0C, 0x0D},
+                store.latest(0x01, 0x66, DecodedValue.RAW_FIELD).raw());
+
+        // The fast PIDs are due again and still share one request.
+        clock.advance(PollPlan.FAST_PERIOD_MILLIS);
+        t.expect("010C0D", "41 0C 1A F8 0D 3C\r\r>");
+        assertEquals(Poller.RAN, p.runOnce());
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    @Test
+    public void pidOfUnknownLengthFirstInLineGoesBeforeTheSharedRequest() {
+        ObdClient c = connectedCan(t);
+        Poller p = new Poller(c, store, clock, null);
+        p.setPlan(PollPlan.builder().add(0x64).add(0x0C).add(0x66).add(0x0D).build());
+        int start = t.sent().size();
+        t.expect("0164", "41 64 7D 7E 7F 80 81\r\r>")
+                .expect("010C0D", "41 0C 1A F8 0D 3C\r\r>")
+                .expect("0166", "41 66 01 0A 0B 0C 0D\r\r>");
+
+        for (int i = 0; i < 3; i++) {
+            assertEquals(Poller.RAN, p.runOnce());
+        }
+
+        assertEquals(java.util.Arrays.asList("0164", "010C0D", "0166"), sentAfterInit(start));
+        assertEquals(Boolean.TRUE, c.multiPidAccepted());
     }
 
     @Test

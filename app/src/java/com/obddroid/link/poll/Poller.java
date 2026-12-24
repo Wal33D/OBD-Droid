@@ -23,7 +23,9 @@ import java.util.Set;
  *       again one period later. PIDs therefore take turns, and a PID with half the period gets
  *       about twice the turns (weighted round robin).</li>
  *   <li><b>Batching:</b> on CAN up to six due PIDs go in one request until an ECU refuses a
- *       multi-PID request ({@link ObdClient#multiPidAccepted}); otherwise one PID per request.</li>
+ *       multi-PID request ({@link ObdClient#multiPidAccepted}); otherwise one PID per request.
+ *       A PID whose data length the PID table does not know never shares a request
+ *       ({@link ObdClient#canBatch}): it is polled alone when its turn comes.</li>
  *   <li><b>Focus:</b> with a focus PID in the plan, only that PID is polled.</li>
  *   <li><b>Suspension:</b> PIDs the client suspended after {@code data_disable_max} failures
  *       are skipped and marked unavailable in the store.</li>
@@ -111,8 +113,7 @@ public final class Poller {
         }
         // Longest due first; the sort is stable, so ties keep plan order.
         java.util.Collections.sort(due, (a, b) -> Long.compare(dueTime(a), dueTime(b)));
-        int batchSize = batchSize();
-        List<Integer> batch = due.subList(0, Math.min(batchSize, due.size()));
+        List<Integer> batch = nextBatch(due, batchSize());
         int[] pids = new int[batch.size()];
         for (int i = 0; i < pids.length; i++) {
             pids[i] = batch.get(i);
@@ -129,6 +130,24 @@ public final class Poller {
             }
         }
         return RAN;
+    }
+
+    /**
+     * The PIDs of the next request, from the due PIDs in turn order. The PID that has waited
+     * longest always goes. Others join it only if both it and they can share a request; a PID
+     * that cannot is left for its own request and stays first in line.
+     */
+    private List<Integer> nextBatch(List<Integer> due, int batchSize) {
+        List<Integer> batch = new ArrayList<>();
+        batch.add(due.get(0));
+        if (batchSize > 1 && client.canBatch(due.get(0))) {
+            for (int i = 1; i < due.size() && batch.size() < batchSize; i++) {
+                if (client.canBatch(due.get(i))) {
+                    batch.add(due.get(i));
+                }
+            }
+        }
+        return batch;
     }
 
     private long dueTime(int pid) {

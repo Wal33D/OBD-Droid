@@ -91,3 +91,8 @@ app/src/main/res/layout/home_test_row.xml
 app/src/main/res/values/ids_home.xml
 app/src/main/res/values/dimens_home.xml
 app/src/main/res/values/strings_home.xml
+
+# Connection overlay (obd-99z; audit obd-5mm, mayor's ruling 2026-12-24): OBD-Droid's own code that
+# obd-4tt moved out of MainActivity. A clean implementer rewrote the lines that still traced there.
+app/src/java/com/obddroid/ui/activities/ConnectionOverlayController.java
+app/src/test/java/com/obddroid/ui/activities/ConnectionOverlayControllerTest.java

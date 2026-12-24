@@ -245,6 +245,11 @@ public final class LinkService {
                 public String connectionLost() {
                     return appContext.getString(R.string.connectionlost);
                 }
+
+                @Override
+                public String adapterNotResponding() {
+                    return appContext.getString(R.string.adapter_not_responding);
+                }
             });
             ((NewEngineLink) link).setOptions(() -> LinkSettings.fromPreferences(
                     PreferenceManager.getDefaultSharedPreferences(appContext)));

@@ -21,6 +21,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
@@ -70,6 +71,11 @@ public class NewEngineLinkTest {
             @Override
             public String connectionLost() {
                 return "connection lost";
+            }
+
+            @Override
+            public String adapterNotResponding() {
+                return "adapter not responding";
             }
         }, table());
         link.addListener(new ObdLink.Listener() {
@@ -327,6 +333,24 @@ public class NewEngineLinkTest {
             await("the message", messages, () -> messages.contains("connection lost"));
             assertEquals(ConnectionState.OFFLINE, link.state());
         }
+    }
+
+    /** The socket opens, but nothing ever answers: not a lost connection, and the socket is freed. */
+    @Test
+    public void anAdapterThatNeverAnswersIsReportedAsSuchAndClosed() throws Exception {
+        List<String> received = new CopyOnWriteArrayList<>();
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            Thread adapter = new Thread(() -> fakeElm(server, received, command -> NO_REPLY), "fake-elm");
+            adapter.setDaemon(true);
+            adapter.start();
+            link.connectNetwork("127.0.0.1", server.getLocalPort());
+            await("the message", messages, () -> !messages.isEmpty());
+            await("the socket to close", received, () -> received.contains(CLOSED));
+        }
+        assertEquals(Arrays.asList("adapter not responding"), messages);
+        assertEquals(Arrays.asList("ATZ", "ATWS", CLOSED), received);
+        assertEquals(Arrays.asList(ConnectionState.CONNECTING, ConnectionState.CONNECTED, ConnectionState.OFFLINE),
+                states);
     }
 
     private String lastStatus() {

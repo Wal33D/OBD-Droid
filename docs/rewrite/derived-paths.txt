@@ -62,6 +62,11 @@ app/src/java/com/obddroid/utils/FileHelper.java
 # Temporary glue written by integrators (PLAN.md section 5.3); deleted in P5
 app/src/java/com/obddroid/legacybridge/
 app/src/test/java/com/obddroid/legacybridge/
+# Added 2026-12-24 (audit obd-5mm, mayor's ruling; bead obd-12w): the options menu logic
+# that obd-4tt (commit 1037210) moved out of MainActivity.java, with its test. The fork's
+# menu logic in new words, so derived like MainActivity.java: deleted in P6
+app/src/java/com/obddroid/ui/activities/MainMenuController.java
+app/src/test/java/com/obddroid/ui/activities/MainMenuControllerTest.java
 
 # --- Data tables: do not open (clean implementers) ------------------------------------
 # Replaced in P2 by OBD-Droid's own table, deleted in P5

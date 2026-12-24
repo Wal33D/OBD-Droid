@@ -792,10 +792,13 @@ different session on a different bead. Every clean bead still records its attest
 
    Running the legacy contract tests and reading their pass/fail output is allowed; it is
    black-box behaviour.
-3. **Search without the derived paths.** Never grep the whole of `app/src`. Use
-   `git grep` with the exclusions shown at the top of `derived-paths.txt`. If a tool shows
-   you derived code by accident, stop, say so on the bead, and let the mayor re-sling the
-   bead to a fresh session.
+3. **Search without the derived paths.** Never grep the whole of `app/src`. Search with
+   `tools/provenance/clean_grep -n <pattern>`. It runs `git grep` over `app/src` (or the
+   paths you give after `--`) with every path in `derived-paths.txt` excluded, and it
+   prints nothing if a result line comes from a listed path. Do not type the exclusions
+   by hand: a shell can pass them as one argument, and then nothing is excluded. If a
+   tool shows you derived code by accident, stop, say so on the bead, and let the mayor
+   re-sling the bead to a fresh session.
 4. **Do not ask about the derived code.** Never ask another agent how the old code works,
    and never paste derived code into any prompt.
 5. **Where the spec is unclear,** follow the cited standard. If that does not settle it,

@@ -4,8 +4,9 @@
 # One path per line, relative to the repository root. Lines starting with # are comments.
 # Used by:
 #   - clean-room implementers: never open these files (PLAN.md section 5). To search
-#     the tree, exclude them, for example
-#       git grep -n <pattern> -- app/src $(sed -e '/^#/d' -e '/^$/d' -e 's/^/:!/' docs/rewrite/derived-paths.txt)
+#     the tree, use the script that excludes them:
+#       tools/provenance/clean_grep -n <pattern>
+#     Do not type the exclusions by hand (bead obd-vll).
 #   - the provenance gates (PLAN.md section 3.8): new code must not match these files.
 # Update this file in the same commit that deletes a path.
 

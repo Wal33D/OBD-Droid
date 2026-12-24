@@ -10,6 +10,8 @@ import com.obddroid.R;
 import com.obddroid.services.VehicleManager;
 import com.obddroid.utils.VehicleData;
 
+import java.util.concurrent.Executor;
+import java.util.function.Supplier;
 import java.util.logging.Logger;
 
 /**
@@ -53,6 +55,15 @@ final class ConnectionOverlayController {
             this.subtitleRes = subtitleRes;
             this.timeout = timeout;
         }
+
+        static Step shown(int titleRes, int subtitleRes, Timeout timeout) {
+            return new Step(true, titleRes, subtitleRes, timeout);
+        }
+
+        /** Nothing on screen, and nothing left to wait for. */
+        static Step hidden() {
+            return new Step(false, 0, 0, Timeout.CANCEL);
+        }
     }
 
     /** Whether the dashboard footer already shows a decoded vehicle. */
@@ -67,6 +78,10 @@ final class ConnectionOverlayController {
     private final MainConnectionState connection;
     private final FooterData footer;
     private final Logger log;
+    /** Where the vehicle events come from; asked each time, as the manager is a process-wide singleton. */
+    private final Supplier<VehicleManager> vehicles;
+    /** Runs view changes on the UI thread. */
+    private final Executor uiThread;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     private View overlay;
@@ -77,38 +92,39 @@ final class ConnectionOverlayController {
     private State state = State.OFFLINE;
 
     ConnectionOverlayController(Activity activity, MainConnectionState connection, FooterData footer, Logger log) {
+        this(activity, connection, footer, log, VehicleManager::getInstance, activity::runOnUiThread);
+    }
+
+    /** As above, with the source of the vehicle events and the UI thread given by the caller (tests). */
+    ConnectionOverlayController(Activity activity, MainConnectionState connection, FooterData footer, Logger log,
+            Supplier<VehicleManager> vehicles, Executor uiThread) {
         this.activity = activity;
         this.connection = connection;
         this.footer = footer;
         this.log = log;
+        this.vehicles = vehicles;
+        this.uiThread = uiThread;
     }
 
     /**
      * What a state shows. In demo mode there is nothing to connect, so OFFLINE hides the overlay.
      */
     static Step plan(State state, boolean demoMode) {
-        switch (state) {
-            case OFFLINE:
-                return demoMode
-                        ? new Step(false, 0, 0, Timeout.CANCEL)
-                        : new Step(true, R.string.connection_required_title,
-                                R.string.connection_required_message, Timeout.CANCEL);
-            case CONNECTING:
-                return new Step(true, R.string.connection_overlay_connecting_title,
-                        R.string.connection_overlay_connecting_subtitle, Timeout.CANCEL);
-            case DECODING:
-                return new Step(true, R.string.connection_overlay_decoding_title,
-                        R.string.connection_overlay_decoding_subtitle, Timeout.START);
-            case FINALIZING:
-                return new Step(true, R.string.connection_overlay_finalizing_title,
-                        R.string.connection_overlay_finalizing_subtitle, Timeout.START);
-            case FAILED:
-                return new Step(true, R.string.connection_overlay_failed_title,
-                        R.string.connection_overlay_failed_subtitle, Timeout.CANCEL);
-            case READY:
-            default:
-                return new Step(false, 0, 0, Timeout.CANCEL);
-        }
+        return switch (state) {
+            case OFFLINE -> demoMode
+                    ? Step.hidden()
+                    : Step.shown(R.string.connection_required_title,
+                            R.string.connection_required_message, Timeout.CANCEL);
+            case CONNECTING -> Step.shown(R.string.connection_overlay_connecting_title,
+                    R.string.connection_overlay_connecting_subtitle, Timeout.CANCEL);
+            case DECODING -> Step.shown(R.string.connection_overlay_decoding_title,
+                    R.string.connection_overlay_decoding_subtitle, Timeout.START);
+            case FINALIZING -> Step.shown(R.string.connection_overlay_finalizing_title,
+                    R.string.connection_overlay_finalizing_subtitle, Timeout.START);
+            case FAILED -> Step.shown(R.string.connection_overlay_failed_title,
+                    R.string.connection_overlay_failed_subtitle, Timeout.CANCEL);
+            case READY -> Step.hidden();
+        };
     }
 
     /** DECODING and FINALIZING wait for the vehicle: the footer or the timeout ends them. */
@@ -134,10 +150,10 @@ final class ConnectionOverlayController {
         titleView = activity.findViewById(R.id.connection_loading_text);
         subtitleView = activity.findViewById(R.id.connection_loading_subtext);
 
-        if (overlay != null) {
-            log.info("Connection loading overlay initialized");
+        if (overlay == null) {
+            log.warning("This layout has no connection overlay view, so connection progress will not be shown");
         } else {
-            log.warning("Could not find connection loading overlay");
+            log.info("Connection overlay views bound");
         }
 
         if (vehicleListener == null) {
@@ -168,11 +184,11 @@ final class ConnectionOverlayController {
                 }
             };
 
-            VehicleManager vehicleManager = VehicleManager.getInstance();
-            if (vehicleManager != null) {
-                vehicleManager.addListener(vehicleListener);
+            VehicleManager source = vehicles.get();
+            if (source == null) {
+                log.warning("No vehicle manager to follow: the connection overlay will not hear vehicle events");
             } else {
-                log.warning("VehicleManager instance not available when setting up loading overlay listener");
+                source.addListener(vehicleListener);
             }
         }
 
@@ -208,9 +224,9 @@ final class ConnectionOverlayController {
         cancelTimeout();
 
         if (vehicleListener != null) {
-            VehicleManager vehicleManager = VehicleManager.getInstance();
-            if (vehicleManager != null) {
-                vehicleManager.removeListener(vehicleListener);
+            VehicleManager source = vehicles.get();
+            if (source != null) {
+                source.removeListener(vehicleListener);
             }
             vehicleListener = null;
         }
@@ -225,18 +241,21 @@ final class ConnectionOverlayController {
 
     private void startTimeout() {
         cancelTimeout();
-        timeoutRunnable = () -> {
-            timeoutRunnable = null;
-            if (isWaitingForVehicle(state)) {
-                log.warning("Vehicle info overlay timed out while waiting for data");
-                setState(State.FAILED);
-            }
-        };
+        timeoutRunnable = this::onVehicleInfoTimeout;
         handler.postDelayed(timeoutRunnable, VEHICLE_INFO_TIMEOUT_MS);
     }
 
+    /** The timeout ran out: fail, unless the wait for the vehicle has ended in the meantime. */
+    void onVehicleInfoTimeout() {
+        timeoutRunnable = null;
+        if (isWaitingForVehicle(state)) {
+            log.warning("No vehicle data after " + VEHICLE_INFO_TIMEOUT_MS + " ms: the overlay stops waiting");
+            setState(State.FAILED);
+        }
+    }
+
     private void show(String text, String subtext) {
-        activity.runOnUiThread(() -> {
+        uiThread.execute(() -> {
             if (overlay != null) {
                 if (titleView != null && text != null) {
                     titleView.setText(text);
@@ -245,17 +264,17 @@ final class ConnectionOverlayController {
                     subtitleView.setText(subtext != null ? subtext : "Please wait");
                 }
                 overlay.setVisibility(View.VISIBLE);
-                log.info("Showing connection loading overlay: " + text);
+                log.info("Connection overlay shown, title: " + text);
             }
         });
     }
 
     private void hide() {
         cancelTimeout();
-        activity.runOnUiThread(() -> {
+        uiThread.execute(() -> {
             if (overlay != null) {
                 overlay.setVisibility(View.GONE);
-                log.info("Hiding connection loading overlay");
+                log.info("Connection overlay hidden");
             }
         });
     }

@@ -96,3 +96,8 @@ app/src/main/res/values/strings_home.xml
 # obd-4tt moved out of MainActivity. A clean implementer rewrote the lines that still traced there.
 app/src/java/com/obddroid/ui/activities/ConnectionOverlayController.java
 app/src/test/java/com/obddroid/ui/activities/ConnectionOverlayControllerTest.java
+
+# The startup auto-reconnect countdown bar (obd-f4t): OBD-Droid's own class, split out of
+# MainActivity by obd-4tt; the lines that still traced to that file were written again
+app/src/java/com/obddroid/ui/activities/AutoReconnectCountdown.java
+app/src/test/java/com/obddroid/ui/activities/AutoReconnectCountdownTest.java

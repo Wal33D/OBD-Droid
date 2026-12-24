@@ -93,6 +93,32 @@ public class LiveValuesTest {
         assertEquals(0x0C, shown.get(0).pid());
     }
 
+    /** obd-9af: the list shows the values the user chose to read, whatever else the store holds. */
+    @Test
+    public void shownIsLimitedToTheChosenValues() {
+        ValueDefinition sensor = ValueDefinition.builder(ValueDefinition.Source.SENSOR, 0x01, 0xF100, "gps_latitude")
+                .label("Latitude").unitMetric("°").decimals(6).build();
+        store.register(sensor);
+        store.publish(0x01, 0xF100, "gps_latitude", 42.5, null);
+        store.put(value(0x0C, "value", 800));
+        store.put(value(0x0D, "value", 50));
+        assertEquals(3, LiveValues.shown(store, LiveSelection.all()).size());
+        assertEquals(3, LiveValues.shown(store, LiveSelection.of(null, store)).size());
+
+        List<DecodedValue> shown = LiveValues.shown(store,
+                LiveSelection.of(java.util.Collections.singleton("01/0C/value"), store));
+        assertEquals(1, shown.size());
+        assertEquals(0x0C, shown.get(0).pid());
+
+        shown = LiveValues.shown(store, LiveSelection.of(
+                new java.util.HashSet<>(java.util.Arrays.asList("01/0D/value", "01/F100/gps_latitude")), store));
+        assertEquals(2, shown.size());
+        assertEquals(0x0D, shown.get(0).pid());
+        assertEquals(0xF100, shown.get(1).pid());
+
+        assertTrue(LiveValues.shown(store, LiveSelection.of(java.util.Collections.singleton("junk"), store)).isEmpty());
+    }
+
     @Test
     public void shownLeavesOutOtherServices() {
         store.put(DecodedValue.computed(0x02, 0x0C, "rpm", "RPM", "", 0, 900, null));

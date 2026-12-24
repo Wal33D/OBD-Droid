@@ -127,7 +127,8 @@ public interface ObdLink {
 
     /**
      * Starts polling the vehicle's supported Service 01 PIDs for the live data screens; the
-     * values go to {@link #values()} until {@link #stopActivity()}.
+     * values go to {@link #values()} until {@link #stopActivity()}. The new engine polls only
+     * the values the user chose to read ({@link LiveSelection}).
      */
     void startLiveData();
 

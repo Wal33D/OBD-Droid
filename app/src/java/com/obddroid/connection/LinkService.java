@@ -253,6 +253,8 @@ public final class LinkService {
             });
             ((NewEngineLink) link).setOptions(() -> LinkSettings.fromPreferences(
                     PreferenceManager.getDefaultSharedPreferences(appContext)));
+            ((NewEngineLink) link).setLiveSelection(() -> LiveSelection.load(
+                    PreferenceManager.getDefaultSharedPreferences(appContext), values));
         }
         link.addListener(forwarder);
         if (!customValues.isEmpty()) {

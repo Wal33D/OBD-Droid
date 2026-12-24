@@ -7,6 +7,7 @@ import com.obddroid.link.decode.VehicleInfo;
 import com.obddroid.scan.ScanContext;
 import com.obddroid.scan.ScanStage;
 import com.obddroid.scan.StageResult;
+import com.obddroid.utils.VinMask;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -81,7 +82,7 @@ public final class VehicleInfoStage implements ScanStage {
                             vidsArray.put(vidObj);
                             capturedCount++;
                             log.info("SCAN: Captured VID " + vidObj.getString("vid") + ": "
-                                + describe(infoType) + " = " + items.get(i));
+                                + describe(infoType) + " = " + loggable(infoType, items.get(i)));
                         } catch (JSONException e) {
                             log.log(Level.WARNING, "SCAN: Error serializing INFOTYPE " + infoType, e);
                         }
@@ -109,11 +110,14 @@ public final class VehicleInfoStage implements ScanStage {
                 String.format(Locale.getDefault(), "Captured %d vehicle info item(s)", capturedCount) :
                 "No vehicle info available";
 
+            String logMessage = message;
             if (vin != null && !vin.isEmpty()) {
+                // The report names the vehicle in full, like its header; logcat does not
                 message += " (VIN: " + vin + ")";
+                logMessage += " (VIN: " + VinMask.mask(vin) + ")";
             }
 
-            log.info("SCAN: Vehicle info stage complete - " + message);
+            log.info("SCAN: Vehicle info stage complete - " + logMessage);
 
             return StageResult.success(message, data);
 
@@ -128,6 +132,10 @@ public final class VehicleInfoStage implements ScanStage {
     @Override
     public boolean shouldSkip(ScanContext context) {
         return false; // Always try to capture vehicle info
+    }
+
+    private static String loggable(int infoType, String item) {
+        return infoType == VehicleInfo.VIN ? VinMask.mask(item) : item;
     }
 
     private static String describe(int infoType) {

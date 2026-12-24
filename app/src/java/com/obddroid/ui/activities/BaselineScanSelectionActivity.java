@@ -22,6 +22,7 @@ import com.obddroid.ecu.EcuScan;
 import com.obddroid.ecu.EcuScanHistoryManager;
 import com.obddroid.services.VehicleManager;
 import com.obddroid.utils.SystemBarColors;
+import com.obddroid.utils.VinMask;
 
 import java.text.SimpleDateFormat;
 import java.util.List;
@@ -154,7 +155,7 @@ public class BaselineScanSelectionActivity extends AppCompatActivity {
                     scans = scanHistoryManager.getScansForVin(vin);
                     populateScans();
 
-                    log.info("Cleared all scans for VIN: " + vin);
+                    log.info("Cleared all scans for VIN: " + VinMask.mask(vin));
                 }
             })
             .setNegativeButton("Cancel", null)

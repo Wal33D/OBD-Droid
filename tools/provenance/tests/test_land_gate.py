@@ -72,6 +72,29 @@ class LandGateTest(GateTestCase):
         )
         return self.script("bd", 'case "$2" in\n%s  *) echo "no such issue" >&2; exit 1 ;;\nesac\n' % cases)
 
+    def fake_bd_with_comments(self, titles, comments):
+        """A bd that also answers 'comments <id> --json' with the given comment texts."""
+        def cases(answers):
+            return "".join("    %s) echo '%s' ;;\n" % (i, json.dumps(a).replace("'", "")) for i, a in answers.items())
+
+        shown = {i: [{"id": i, "title": t}] for i, t in titles.items()}
+        listed = {
+            i: [{"id": n, "issue_id": i, "text": t} for n, t in enumerate(texts)] for i, texts in comments.items()
+        }
+        unknown = '    *) echo "no such issue" >&2; exit 1 ;;\n  esac ;;\n'
+        return self.script(
+            "bd",
+            'case "$1" in\n  show) case "$2" in\n%s%s  comments) case "$2" in\n%s%sesac\n'
+            % (cases(shown), unknown, cases(listed), unknown),
+        )
+
+    def mixed_branch(self, name="polecat/chrome/obd-abc+mx1"):
+        """A branch that changes a new-package file and a derived file."""
+        run_git(self.repo, "checkout", "-q", "-b", name)
+        write(self.repo, "app/src/java/com/obddroid/link/Clean.java", CLEAN_SRC)
+        write(self.repo, "app/src/java/oldui/Screen.java", "public class Screen { int screenWidthPixels = 1440; }\n")
+        commit(self.repo, "maintenance over both")
+
     def fake_gt(self):
         return self.script("gt", 'printf "%%s\\n" "$@" > "%s"\n' % self.mail_log)
 
@@ -84,9 +107,11 @@ class LandGateTest(GateTestCase):
         code, out = self.land("--title", "Fix the gauge colours")
         self.assertEqual(code, pc.EXIT_PASS, out)
         self.assertIn("role none (not a rewrite bead)", out)
-        self.assertIn("path, overlap, blame: skipped", out)
+        self.assertIn("path_check.py --base main --role none", out)
+        self.assertIn("== overlap, blame: skipped (not a rewrite bead)", out)
         self.assertIn("unit tests: skipped", out)
-        self.assertNotIn("== overlap", out)
+        self.assertIn("land: PASS (path)", out)
+        self.assertNotIn("REVIEW", out)
 
     def test_clean_bead_runs_all_three_gates(self):
         write(self.repo, "app/src/java/com/obddroid/link/Clean.java", CLEAN_SRC)
@@ -170,7 +195,7 @@ class LandGateTest(GateTestCase):
         commit(self.repo, "tooling fixed")
         code, out = self.land("--role", "none")
         self.assertEqual(code, pc.EXIT_PASS, out)
-        self.assertIn("land: PASS (unit tests)", out)
+        self.assertIn("land: PASS (unit tests, path)", out)
 
     def test_review_lines_are_surfaced_and_mailed(self):
         write(self.repo, pc.NEW_PACKAGES_FILE, "app/src/java/com/obddroid/link/\napp/src/java/com/obddroid/ui/\n")
@@ -184,6 +209,115 @@ class LandGateTest(GateTestCase):
             mail = fh.read()
         self.assertIn("mail\nsend\nmayor/\n-s\nProvenance REVIEW: R3 ui root (clean)", mail)
         self.assertIn("M tools/provenance/new-packages.txt", mail)
+
+    def test_attestation_wording(self):
+        for text in (
+            "Clean-room: I did not open any path in docs/rewrite/derived-paths.txt, the legacybridge\n"
+            "packages, or AndrOBD. Sources: the spec, section 2.",
+            "Clean-room attestation (ghoul, sessions 1 and 2): I did not open any path in the list.",
+            "Notes first.\nclean-room:  i did not open the derived files.",
+        ):
+            self.assertTrue(land_gate.is_attestation(text), text)
+        for text in (
+            "",
+            "MR created: obd-wisp-abc",
+            "Clean-room (addendum after rebase): additional sources read were the spec.",
+            "The clean-room rule: an integrator may open derived files. I did not open the new packages.",
+            "I did not open any derived path.",
+        ):
+            self.assertFalse(land_gate.is_attestation(text), text)
+
+    def test_mixed_merge_of_a_plain_bead_goes_to_the_mayor(self):
+        self.mixed_branch()
+        bd = self.fake_bd_with_comments({"obd-abc": "Raise minSdk to 24"}, {"obd-abc": ["MR created: obd-wisp-x"]})
+        code, out = self.land("--bd", bd, "--notify-mayor", "--gt", self.fake_gt())
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("role none (not a rewrite bead)", out)
+        self.assertIn("land: clean-room attestation comment on obd-abc: none", out)
+        self.assertIn("path_check.py --base main --role none --attestation no", out)
+        self.assertIn(
+            "REVIEW-FOR-MAYOR MIXED 1 new-package file(s) and 1 derived file(s) changed in one merge request "
+            "(PLAN.md 5.3 rule 3); new-package: app/src/java/com/obddroid/link/Clean.java; "
+            "derived: app/src/java/oldui/Screen.java\n",
+            out,
+        )
+        self.assertIn(
+            "REVIEW-FOR-MAYOR UNATTESTED 1 new-package file(s) changed and the bead has no clean-room "
+            "attestation comment (PLAN.md 5.2 rule 7): app/src/java/com/obddroid/link/Clean.java\n",
+            out,
+        )
+        self.assertIn("== overlap, blame: skipped (not a rewrite bead)", out)
+        self.assertIn("land: PASS (path)", out)
+        self.assertNotIn("screenWidthPixels", out)
+        with open(self.mail_log, encoding="utf-8") as fh:
+            mail = fh.read()
+        self.assertIn("Provenance REVIEW: obd-abc Raise minSdk to 24", mail)
+        self.assertIn("MIXED 1 new-package file(s) and 1 derived file(s)", mail)
+        self.assertIn("UNATTESTED 1 new-package file(s)", mail)
+        self.assertNotIn("TOUCHED", mail)
+
+    def test_attested_clean_bead_has_no_review_line(self):
+        run_git(self.repo, "checkout", "-q", "-b", "polecat/chrome/obd-abc+mx1")
+        write(self.repo, "app/src/java/com/obddroid/link/Clean.java", CLEAN_SRC)
+        commit(self.repo, "clean")
+        attestation = "Clean-room: I did not open any path in the derived list. Sources: the spec."
+        bd = self.fake_bd_with_comments({"obd-abc": "R2 ring buffer (clean)"}, {"obd-abc": ["a note", attestation]})
+        code, out = self.land("--bd", bd, "--notify-mayor", "--gt", self.fake_gt())
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("land: clean-room attestation comment on obd-abc: found", out)
+        self.assertIn("--role clean --attestation yes", out)
+        self.assertNotIn("REVIEW", out)
+        self.assertFalse(os.path.exists(self.mail_log))
+
+    def test_unattested_clean_bead_goes_to_the_mayor(self):
+        run_git(self.repo, "checkout", "-q", "-b", "polecat/chrome/obd-abc+mx1")
+        write(self.repo, "app/src/java/com/obddroid/link/Clean.java", CLEAN_SRC)
+        commit(self.repo, "clean")
+        bd = self.fake_bd_with_comments({"obd-abc": "R2 ring buffer (clean)"}, {"obd-abc": []})
+        code, out = self.land("--bd", bd)
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("REVIEW-FOR-MAYOR UNATTESTED 1 new-package file(s) changed and the bead has no", out)
+        self.assertNotIn("MIXED", out)
+
+    def test_attestation_flag_replaces_the_bead_lookup(self):
+        self.mixed_branch()
+        bd = self.fake_bd_with_comments({"obd-abc": "Raise minSdk to 24"}, {})  # 'bd comments' would fail
+        code, out = self.land("--bd", bd, "--attestation", "yes")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertNotIn("clean-room attestation comment on", out)
+        self.assertIn("REVIEW-FOR-MAYOR MIXED", out)
+        self.assertNotIn("UNATTESTED", out)
+        code, out = self.land("--title", "Raise minSdk to 24", "--attestation", "no")
+        self.assertIn("UNATTESTED 1 new-package file(s) changed and the bead has no clean-room", out)
+
+    def test_attestation_is_unchecked_without_a_bead(self):
+        self.mixed_branch()
+        code, out = self.land("--title", "Raise minSdk to 24")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("path_check.py --base main --role none\n", out)
+        self.assertIn(
+            "REVIEW-FOR-MAYOR UNATTESTED 1 new-package file(s) changed and the clean-room attestation was not "
+            "checked, no bead was read (PLAN.md 5.2 rule 7): app/src/java/com/obddroid/link/Clean.java\n",
+            out,
+        )
+
+    def test_unreadable_comments_are_reported_as_unchecked(self):
+        self.mixed_branch()
+        bd = self.fake_bd_with_comments({"obd-abc": "Raise minSdk to 24"}, {})
+        code, out = self.land("--bd", bd)
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("WARN bd comments obd-abc failed: no such issue; the attestation is unchecked", out)
+        self.assertIn("UNATTESTED 1 new-package file(s) changed and the clean-room attestation was not checked", out)
+
+    def test_comments_are_not_read_when_no_new_package_file_changes(self):
+        run_git(self.repo, "checkout", "-q", "-b", "polecat/chrome/obd-abc+mx1")
+        write(self.repo, "app/src/java/oldui/Screen.java", "public class Screen { int screenWidthPixels = 1440; }\n")
+        commit(self.repo, "derived only")
+        bd = self.fake_bd_with_comments({"obd-abc": "Raise minSdk to 24"}, {})  # 'bd comments' would fail
+        code, out = self.land("--bd", bd)
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertNotIn("WARN", out)
+        self.assertNotIn("REVIEW", out)
 
     def test_bead_from_branch_name(self):
         run_git(self.repo, "checkout", "-q", "-b", "polecat/chrome/obd-abc+mx1")

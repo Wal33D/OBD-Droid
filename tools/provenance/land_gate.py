@@ -9,20 +9,29 @@ with the target branch merged in or not). In order:
 2. Bead role. Read the bead title and look for "(clean)", "(integrator)" or "(spec)".
    The title comes from --title, or from ``bd show <id> --json`` where the id is --issue
    or is read from the branch name (current branch, then its upstream), then from the
-   commit subjects since the merge base. No role: the MR is not a rewrite bead and the
-   three gates are skipped.
-3. Rewrite beads only: unshallow the checkout (blame needs the history), keep the
-   AndrOBD mirror outside any worktree, then run path_check.py, overlap_check.py
-   --refresh --changed-only and blame_check.py (with --integrator for an integrator
-   bead). The overlap gate checks only the lines the branch added (obd-wja): a match
-   already on the target branch is not this MR's to fix. --whole-tree checks every file
-   in the new packages instead, for an audit (main itself may not pass it).
+   commit subjects since the merge base. No role: the MR is not a rewrite bead; the
+   path gate runs with --role none and the overlap and blame gates are skipped.
+3. Path gate, on every MR (obd-3gi): path_check.py with the role (a rewrite bead's
+   checkout is unshallowed first: blame needs the history). When the branch
+   changes a file under a new-package root, the bead's comments are read first
+   (``bd comments <id> --json``) for the clean-room attestation of PLAN.md 5.2 rule 7,
+   and the answer goes to path_check.py as --attestation yes or no. --attestation here
+   gives the land-bot's own answer instead. With no bead id (--title, --role) and no
+   --attestation, the attestation is unchecked and is reported like a missing one.
+4. Rewrite beads only: keep the AndrOBD mirror outside any worktree, then run
+   overlap_check.py --refresh --changed-only and blame_check.py (with --integrator for
+   an integrator bead). The overlap gate checks only the lines the branch added
+   (obd-wja): a match already on the target branch is not this MR's to fix.
+   --whole-tree checks every file in the new packages instead, for an audit (main
+   itself may not pass it).
 
 Every check prints its own lines, then this script prints one summary. A check that exits
 1 (a finding) or 2 (no verdict: missing history, base or cache) is FIX-FIRST: the MR does
-not land. Path-gate REVIEW lines (a change to tools/provenance/, a new root in
-new-packages.txt) pass but are printed as ``REVIEW-FOR-MAYOR``; with --notify-mayor they
-are also mailed to the mayor, who signs them off.
+not land. Path-gate REVIEW lines pass but are printed as ``REVIEW-FOR-MAYOR``; with
+--notify-mayor they are also mailed to the mayor, who signs them off. They are: a change
+to tools/provenance/ or a new root in new-packages.txt (rewrite beads); MIXED, new-package
+files and derived files changed in one MR; UNATTESTED, new-package files changed on a
+bead with no clean-room attestation (both on every MR).
 
 Exit codes: 0 pass, 1 a check found something, 2 a check could not reach a verdict.
 """
@@ -42,11 +51,15 @@ sys.path.insert(0, HERE)
 
 import provenance_common as pc  # noqa: E402
 from overlap_check import CACHE_ENV, DEFAULT_CACHE  # noqa: E402
-from path_check import ROLES, role_from_title  # noqa: E402
+from path_check import NO_ROLE, ROLES, role_from_title, roots_for  # noqa: E402
 
 PROVENANCE_DIR = "tools/provenance/"
 TESTS_DIR = "tools/provenance/tests"
 MAYOR = "mayor/"
+
+# The attestation of PLAN.md 5.2 rule 7: "Clean-room: I did not open any path in ...".
+# Beads also word it "Clean-room attestation (name, sessions 1 and 2): I did not open ...".
+ATTESTATION = re.compile(r"\bclean-room\b[^:\n]{0,80}:\s*I did not open\b", re.IGNORECASE)
 
 
 def issue_pattern(prefix: str) -> "re.Pattern[str]":
@@ -112,6 +125,39 @@ def bead_title(bd: str, issue: str, repo: str) -> str:
     return title
 
 
+def is_attestation(text: str) -> bool:
+    return bool(ATTESTATION.search(text or ""))
+
+
+def bead_attested(bd: str, issue: str, repo: str) -> bool:
+    """Whether a comment on the bead is a clean-room attestation."""
+    try:
+        proc = subprocess.run(
+            [bd, "comments", issue, "--json"], cwd=repo, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise pc.GateError("bd comments %s failed: %s" % (issue, exc))
+    if proc.returncode != 0:
+        raise pc.GateError(
+            "bd comments %s failed: %s" % (issue, proc.stderr.decode("utf-8", "replace").strip()[:300])
+        )
+    try:
+        data = json.loads(proc.stdout.decode("utf-8", "replace") or "[]")
+    except ValueError:
+        raise pc.GateError("bd comments %s --json did not print JSON" % issue)
+    if isinstance(data, dict):
+        data = data.get("comments") or []
+    if not isinstance(data, list):
+        raise pc.GateError("bd comments %s --json did not print a list" % issue)
+    return any(is_attestation(c.get("text") or "") for c in data if isinstance(c, dict))
+
+
+def changes_new_packages(repo: str, base_sha: str, changed: Sequence[str]) -> bool:
+    """Whether a changed path lies under a new-package root (merge base's roots plus the branch's)."""
+    roots = roots_for(repo, base_sha, pc.resolve_commit(repo, "HEAD") or "HEAD")
+    return any(pc.matches_any(p, roots) for p in changed)
+
+
 def changed_paths(repo: str, base_sha: str) -> List[str]:
     out = pc.git(repo, "diff", "--name-only", "--no-renames", base_sha, "HEAD")
     return [p for p in out.splitlines() if p]
@@ -167,8 +213,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     who.add_argument("--issue", help="bead id whose title is read with bd")
     who.add_argument(
         "--role",
-        choices=list(ROLES) + ["none"],
-        help="bead role, skipping the title; 'none' runs only the unit-test check",
+        choices=list(ROLES) + [NO_ROLE],
+        help="bead role, skipping the title; 'none' is a bead that is not a rewrite bead",
+    )
+    ap.add_argument(
+        "--attestation",
+        choices=("yes", "no"),
+        help="whether the bead has a clean-room attestation comment, instead of reading the bead's comments",
     )
     ap.add_argument("--prefix", default="obd", help="bead id prefix to look for (default obd)")
     ap.add_argument("--bd", default="bd", help="bd executable (default bd)")
@@ -208,14 +259,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     # 2. Bead role.
     role: Optional[str] = None
+    role_known = False
+    issue: Optional[str] = args.issue
     label = ""
     try:
         if args.role:
-            role = None if args.role == "none" else args.role
+            role = None if args.role == NO_ROLE else args.role
             label = "--role %s" % args.role
         else:
             title = args.title
-            issue = args.issue
             if title is None:
                 if issue is None:
                     issue, where = find_issue(repo, base_sha, args.prefix)
@@ -228,24 +280,37 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             role = role_from_title(title)
             label = "%s%s" % ((issue + " ") if issue else "", title)
             print("land: title %r -> role %s" % (title, role or "none (not a rewrite bead)"))
+        role_known = True
     except pc.GateError as exc:
         pc.eprint("land: ERROR: %s" % exc)
         results.append(("bead role", pc.EXIT_ERROR))
 
-    # 3. The three gates, on rewrite beads.
+    # 3. The path gate, on every merge request whose bead is known.
+    if role is not None and not args.no_unshallow:
+        unshallow(repo)
+    if role_known:
+        path_cmd = [py, os.path.join(HERE, "path_check.py"), "--base", args.base, "--role", role or NO_ROLE]
+        try:
+            if args.attestation:
+                path_cmd += ["--attestation", args.attestation]
+            elif issue is not None and changes_new_packages(repo, base_sha, changed):
+                attested = bead_attested(args.bd, issue, repo)
+                print("land: clean-room attestation comment on %s: %s" % (issue, "found" if attested else "none"))
+                path_cmd += ["--attestation", "yes" if attested else "no"]
+        except pc.GateError as exc:
+            # Not a failure of the MR: path_check.py reports the attestation as unchecked.
+            print("WARN %s; the attestation is unchecked" % exc)
+        code, out = run_check("path", path_cmd, repo, env)
+        results.append(("path", code))
+        review = [line[len("REVIEW "):] for line in out.splitlines() if line.startswith("REVIEW ")]
+
+    # 4. The overlap and blame gates, on rewrite beads.
     if role is not None:
-        if not args.no_unshallow:
-            unshallow(repo)
         if args.cache:
             env[CACHE_ENV] = args.cache
         else:
             env.setdefault(CACHE_ENV, os.path.expanduser(DEFAULT_CACHE))
         integrator = ["--integrator"] if role == "integrator" else []
-        code, out = run_check(
-            "path", [py, os.path.join(HERE, "path_check.py"), "--base", args.base, "--role", role], repo, env
-        )
-        results.append(("path", code))
-        review = [line[len("REVIEW "):] for line in out.splitlines() if line.startswith("REVIEW ")]
 
         overlap = [py, os.path.join(HERE, "overlap_check.py"), "--base", args.base]
         if args.no_upstream:
@@ -263,8 +328,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "blame", [py, os.path.join(HERE, "blame_check.py"), "--base", args.base] + integrator, repo, env
         )
         results.append(("blame", code))
-    elif not any(name == "bead role" for name, _ in results):
-        print("== path, overlap, blame: skipped (not a rewrite bead)")
+    elif role_known:
+        print("== overlap, blame: skipped (not a rewrite bead)")
 
     # Summary.
     print("== land gate summary")

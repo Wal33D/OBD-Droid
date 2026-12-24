@@ -15,9 +15,23 @@ Checks which paths a merge request touches, by the role of its bead:
   new packages at the merge base are not edited; a root the branch adds to
   new-packages.txt is flagged for review and its files are integrator-added.
 - spec: docs/ only.
+- none: a bead that is not a rewrite bead. No path is refused.
 
 The role comes from --role, or from a bead title passed with --title: "(clean)",
-"(integrator)" or "(spec)".
+"(integrator)" or "(spec)"; a title with none of them is role none.
+
+Whatever the role, two findings are printed as REVIEW lines for the mayor (obd-3gi).
+They pass the gate and name files and counts only:
+
+- MIXED: the merge request changes a file under a new-package root and also a path
+  that derived-paths.txt lists (PLAN.md 5.3 rule 3: whoever works on derived files
+  does not edit the new packages).
+- UNATTESTED: the merge request changes a file under a new-package root and the bead
+  has no clean-room attestation comment (PLAN.md 5.2 rule 7). This script does not
+  read beads: land_gate.py does and passes --attestation yes or no. Without it the
+  attestation is "unchecked", which is reported like a missing one.
+
+Each file behind such a line is also printed as a TOUCHED line.
 
 Exit codes: 0 pass, 1 a path is outside the role, 2 the gate could not run.
 """
@@ -45,6 +59,9 @@ BUILD_FILES = (
 GATE_DIR = "tools/provenance/"
 TEST_ROOTS = ("app/src/test/", "app/src/androidTest/")
 ROLES = ("clean", "integrator", "spec")
+NO_ROLE = "none"  # not a rewrite bead: only the REVIEW lines apply
+ATTESTATIONS = ("yes", "no", "unchecked")
+REVIEW_NAMES = 10  # file names per list in a MIXED or UNATTESTED line; TOUCHED lines give all
 
 # A changed build-file line is fine for a clean bead when it is blank, a brace, a
 # comment, or names a new package / source set.
@@ -166,6 +183,64 @@ def check(role: str, items, roots, derived, repo, base, rev):
     return violations, review, added
 
 
+def _names(paths: Sequence[str]) -> str:
+    more = len(paths) - REVIEW_NAMES
+    return ", ".join(paths[:REVIEW_NAMES]) + (" (+%d more)" % more if more > 0 else "")
+
+
+def cross_review(items, roots, derived, attestation: str = "unchecked") -> Tuple[List[str], List[str]]:
+    """The REVIEW notes that hold for every role (obd-3gi), and their TOUCHED lines.
+
+    ``roots`` and ``derived`` are the lists at the merge base together with what the
+    branch adds to them. A renamed file counts under both of its names. The source of
+    a copy counts as a derived path (its text went into the new file), but not as a
+    changed new-package file.
+    """
+    new_package = set()
+    derived_hit = set()
+    for status, path, old in items:
+        letter = status[0]
+        changed = [path] + ([old] if old and letter == "R" else [])
+        new_package.update(p for p in changed if is_new_package(p, roots))
+        sources = changed + ([old] if old and letter == "C" else [])
+        derived_hit.update(p for p in sources if pc.matches_any(p, derived))
+    new_files = sorted(new_package)
+    derived_files = sorted(derived_hit)
+    if not new_files:
+        return [], []
+
+    notes: List[str] = []
+    touched = ["new-package %s" % p for p in new_files]
+    if derived_files:
+        notes.append(
+            "MIXED %d new-package file(s) and %d derived file(s) changed in one merge request "
+            "(PLAN.md 5.3 rule 3); new-package: %s; derived: %s"
+            % (len(new_files), len(derived_files), _names(new_files), _names(derived_files))
+        )
+        touched.extend("derived %s" % p for p in derived_files)
+    if attestation != "yes":
+        why = (
+            "the bead has no clean-room attestation comment"
+            if attestation == "no"
+            else "the clean-room attestation was not checked, no bead was read"
+        )
+        notes.append(
+            "UNATTESTED %d new-package file(s) changed and %s (PLAN.md 5.2 rule 7): %s"
+            % (len(new_files), why, _names(new_files))
+        )
+    return notes, (touched if notes else [])
+
+
+def review_lists(repo: str, base_sha: str, rev_sha: str, override: Optional[str] = None):
+    """(roots, derived paths) for cross_review: the merge base's lists plus the branch's."""
+    roots = roots_for(repo, base_sha, rev_sha, override)
+    derived = pc.derived_paths_at(repo, base_sha)
+    for entry in pc.derived_paths_at(repo, rev_sha):
+        if entry not in derived:
+            derived.append(entry)
+    return roots, derived
+
+
 def roots_for(
     repo: str, base_sha: str, rev_sha: str, override: Optional[str] = None, role: Optional[str] = None
 ) -> List[str]:
@@ -224,14 +299,23 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--repo", default=".", help="repository to check (default: current directory)")
     ap.add_argument("--rev", default="HEAD", help="tip of the merge request (default HEAD)")
     ap.add_argument("--base", default="origin/main", help="target branch (default origin/main)")
-    ap.add_argument("--role", choices=ROLES, help="bead role")
-    ap.add_argument("--title", help="bead title; the role is read from '(clean)', '(integrator)' or '(spec)'")
+    ap.add_argument("--role", choices=ROLES + (NO_ROLE,), help="bead role; none: not a rewrite bead")
+    ap.add_argument(
+        "--title",
+        help="bead title; the role is read from '(clean)', '(integrator)' or '(spec)', and is none without them",
+    )
+    ap.add_argument(
+        "--attestation",
+        choices=ATTESTATIONS,
+        default="unchecked",
+        help="whether the bead has a clean-room attestation comment (land_gate.py reads it; default unchecked)",
+    )
     ap.add_argument("--roots", help="file listing the new-package roots (default tools/provenance/new-packages.txt)")
     args = ap.parse_args(argv)
 
-    role = args.role or (role_from_title(args.title) if args.title else None)
+    role = args.role or ((role_from_title(args.title) or NO_ROLE) if args.title else None)
     if role is None:
-        pc.eprint("path: ERROR: give --role, or a --title containing (clean), (integrator) or (spec)")
+        pc.eprint("path: ERROR: give --role or --title")
         return pc.EXIT_ERROR
     try:
         repo = pc.repo_root(args.repo)
@@ -244,7 +328,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         roots = roots_for(repo, base_sha, rev_sha, args.roots, role)
         derived = pc.derived_paths_at(repo, base_sha)
         items = changes(repo, base_sha, rev_sha)
-        violations, review, added = check(role, items, roots, derived, repo, base_sha, rev_sha)
+        if role == NO_ROLE:
+            violations, review, added = [], [], []
+        else:
+            violations, review, added = check(role, items, roots, derived, repo, base_sha, rev_sha)
+        cross, touched = cross_review(
+            items, *review_lists(repo, base_sha, rev_sha, args.roots), attestation=args.attestation
+        )
+        review.extend(cross)
     except pc.GateError as exc:
         pc.eprint("path: ERROR: %s" % exc)
         return pc.EXIT_ERROR
@@ -252,6 +343,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     print("path: role %s, %d path(s) changed since %s" % (role, len(items), base_sha[:10]))
     for note in review:
         print("REVIEW %s" % note)
+    for line in touched:
+        print("TOUCHED %s" % line)
     for path in sorted(added):
         print("ADDED %s (integrator-added: overlap and blame gates check it with --integrator)" % path)
     for v in violations:

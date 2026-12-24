@@ -711,7 +711,8 @@ public final class ObdClient {
 
     /**
      * Snapshots a freeze frame: the DTC that stored it ({@code 02 02 frame}; none means no
-     * frame), its supported PIDs, then each PID. The snapshot is cached (spec 5.3).
+     * frame), its supported PIDs, then each PID. The snapshot is cached (spec 5.3), unless the
+     * call was cancelled before it was complete.
      */
     public synchronized ObdResult<FreezeFrame> snapshotFreezeFrame(int frame) {
         ObdResult<List<DecodedValue>> dtcResult = readFreezeFrame(0x02, frame);
@@ -730,6 +731,9 @@ public final class ObdClient {
         if (dtc != null) {
             ObdResult<SupportedPids> sp = discover(0x02, frame);
             failures.addAll(sp.ecuFailures());
+            if (sp.error() == ObdError.CANCELLED) {
+                return ObdResult.failure(ObdError.CANCELLED, -1, failures);
+            }
             if (sp.isOk()) {
                 for (int pid : sp.value().all()) {
                     if (pid % 0x20 == 0 || pid == 0x02) {
@@ -740,6 +744,9 @@ public final class ObdClient {
                         values.addAll(r.value());
                     }
                     failures.addAll(r.ecuFailures());
+                    if (r.error() == ObdError.CANCELLED) {
+                        return ObdResult.failure(ObdError.CANCELLED, -1, failures);
+                    }
                 }
             }
         }
@@ -877,7 +884,8 @@ public final class ObdClient {
     /**
      * Discovers the supported MIDs (TIDs on K-line and J1850) and reads each one's results
      * (C11). A number that fails is reported in {@link ObdResult#ecuFailures()} and the rest
-     * are still read; discovery failing, or the link being lost, fails the whole call.
+     * are still read; discovery failing, the link being lost or the call being cancelled
+     * fails the whole call.
      */
     public synchronized ObdResult<List<MonitorTest>> readAllMonitorTests(boolean identifyEcus) {
         ObdResult<SupportedPids> sp = discover(0x06, -1);
@@ -894,8 +902,8 @@ public final class ObdClient {
             failures.addAll(r.ecuFailures());
             if (r.isOk()) {
                 tests.addAll(r.value());
-            } else if (r.error() == ObdError.LINK_LOST) {
-                return ObdResult.failure(ObdError.LINK_LOST, -1, failures);
+            } else if (r.error() == ObdError.LINK_LOST || r.error() == ObdError.CANCELLED) {
+                return ObdResult.failure(r.error(), -1, failures);
             } else if (r.ecuFailures().isEmpty()) {
                 failures.add(new EcuFailure(EcuMessage.UNKNOWN_ECU, r.error(), 0x06, r.nrc(),
                         "06 " + Hex.byteHex(number) + ": " + r.error()));
@@ -1082,8 +1090,23 @@ public final class ObdClient {
         return closed || session.isLinkLost();
     }
 
-    /** Sends one command; records {@code ?} answers and skips disabled or known-unsupported commands. */
+    /**
+     * Sends one command; records {@code ?} answers and skips disabled or known-unsupported commands.
+     * Once the call is cancelled nothing is sent and the reply is {@link ElmStatus#CANCELLED}.
+     */
     private ElmReply send(String command, long timeoutMillis) {
+        return send(command, timeoutMillis, false);
+    }
+
+    /**
+     * As {@link #send}, for a command that puts the adapter back as it was after a request: it is
+     * sent, and its reply awaited, even when the call was cancelled (spec 4.5).
+     */
+    private ElmReply sendRestoring(String command, long timeoutMillis) {
+        return send(command, timeoutMillis, true);
+    }
+
+    private ElmReply send(String command, long timeoutMillis, boolean restoring) {
         if (closed) {
             return ElmReply.synthetic(command, ElmStatus.LINK_LOST);
         }
@@ -1091,7 +1114,9 @@ public final class ObdClient {
         if (options.isDisabled(command) || unsupported.contains(key)) {
             return ElmReply.synthetic(command, ElmStatus.UNKNOWN_COMMAND);
         }
-        ElmReply reply = session.execute(command, timeoutMillis);
+        ElmReply reply = restoring
+                ? session.executeUninterrupted(command, timeoutMillis)
+                : session.execute(command, timeoutMillis);
         if (reply.status() == ElmStatus.UNKNOWN_COMMAND) {
             unsupported.add(key);
         } else if (reply.status() == ElmStatus.LINK_LOST) {
@@ -1119,6 +1144,11 @@ public final class ObdClient {
     private ObdResponse exchange(String request, long timeoutMillis, boolean redetectOnCanError) {
         if (isLinkGone()) {
             return new ObdResponse(ObdError.LINK_LOST, ElmStatus.LINK_LOST, Collections.<EcuMessage>emptyList(), null);
+        }
+        if (Thread.currentThread().isInterrupted()) {
+            // The call was cancelled (spec C20): nothing more goes out for it, and a pending
+            // ATST value stays pending for the next request.
+            return new ObdResponse(ObdError.CANCELLED, ElmStatus.CANCELLED, Collections.<EcuMessage>emptyList(), null);
         }
         applyTiming();
         ElmReply reply = send(request, timeoutMillis);
@@ -1212,12 +1242,17 @@ public final class ObdClient {
         }
         ElmReply on = send("ATH1", AT_TIMEOUT_MILLIS);
         if (!on.isOk()) {
+            if (on.status() == ElmStatus.CANCELLED && session.isPromptOwed()) {
+                // ATH1 went out before the cancel, so the adapter switches headers on all the same.
+                sendRestoring("ATH0", AT_TIMEOUT_MILLIS);
+            }
             return new ObdResponse(errorOf(on.status()), on.status(), Collections.<EcuMessage>emptyList(), on);
         }
         try {
             return exchange(request, normalTimeout(), true);
         } finally {
-            send("ATH0", AT_TIMEOUT_MILLIS); // always, on success, failure or cancellation (spec 4.5)
+            // Always, on success, failure or cancellation (spec 4.5).
+            sendRestoring("ATH0", AT_TIMEOUT_MILLIS);
         }
     }
 

@@ -30,6 +30,13 @@ import java.util.regex.Pattern;
  *   <li>status words, ignoring spaces and case (Q-06, section 9).</li>
  * </ul>
  * One request is in flight at a time: methods are synchronized.
+ *
+ * <p><b>Cancelling.</b> An interrupt of the calling thread is a request to cancel (spec C20). It
+ * ends the wait for a reply as {@link ElmStatus#CANCELLED}, and while it stands
+ * {@link #execute(String, long) execute} sends nothing. Only
+ * {@link #executeUninterrupted(String, long) executeUninterrupted} still sends: it is for the
+ * commands that put the adapter back as it was. The command whose wait was cut short still owes
+ * its prompt, so the next command waits for that prompt first (spec 4.1).
  */
 public final class ElmSession {
 
@@ -57,6 +64,14 @@ public final class ElmSession {
     private boolean headersOn;
     private ElmProtocol protocol;
     private boolean linkLost;
+    /** A command went out and its prompt has not been read yet. */
+    private boolean promptOwed;
+    /** When the wait for the owed prompt ends; in the past once that command timed out. */
+    private long owedDeadline;
+    /** The command that owes the prompt was a quiet one: its late reply is not shown either. */
+    private boolean owedQuiet;
+    /** An interrupt taken off the thread by an uninterrupted command, to be put back. */
+    private boolean heldInterrupt;
 
     public ElmSession(Transport transport, Clock clock, LinkLogger log) {
         this.transport = transport;
@@ -96,6 +111,14 @@ public final class ElmSession {
     }
 
     /**
+     * True while a command that was sent has not been answered up to its prompt: its wait was
+     * cancelled or timed out. The adapter may still act on that command.
+     */
+    public synchronized boolean isPromptOwed() {
+        return promptOwed;
+    }
+
+    /**
      * Reads and discards input until {@code silenceMillis} pass with no byte, or
      * {@code maxMillis} in all (spec 4.2 step 1).
      *
@@ -108,6 +131,7 @@ public final class ElmSession {
         int discarded = leftover.length - leftoverPos;
         leftover = new byte[0];
         leftoverPos = 0;
+        promptOwed = false;
         long end = clock.nowMillis() + maxMillis;
         try {
             while (true) {
@@ -136,7 +160,8 @@ public final class ElmSession {
     }
 
     /**
-     * Sends {@code command} followed by a carriage return and waits for the prompt.
+     * Sends {@code command} followed by a carriage return and waits for the prompt. Nothing is
+     * sent if the calling thread is interrupted: the result is {@link ElmStatus#CANCELLED}.
      *
      * @param timeoutMillis the app-side wait for the prompt (spec 4.4)
      */
@@ -150,13 +175,39 @@ public final class ElmSession {
      * which may contain keys (spec section 12).
      */
     public synchronized ElmReply execute(String command, long timeoutMillis, boolean quiet) {
+        return run(command, timeoutMillis, quiet, false);
+    }
+
+    /**
+     * As {@link #execute(String, long)}, but an interrupt neither keeps the command from being
+     * sent nor ends the wait for its reply. For the commands that put the adapter back as it was
+     * after a request, which are due on cancellation too (spec 4.5). The interrupt is not lost:
+     * the thread is interrupted again before this returns.
+     */
+    public synchronized ElmReply executeUninterrupted(String command, long timeoutMillis) {
+        try {
+            return run(command, timeoutMillis, false, true);
+        } finally {
+            if (heldInterrupt) {
+                heldInterrupt = false;
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    private ElmReply run(String command, long timeoutMillis, boolean quiet, boolean uninterrupted) {
         if (linkLost) {
-            return new ElmReply(command, ElmStatus.LINK_LOST, new ArrayList<String>(),
-                    new ArrayList<String>(), 0, 0);
+            return ElmReply.synthetic(command, ElmStatus.LINK_LOST);
+        }
+        if (cancelRequested(uninterrupted)) {
+            return ElmReply.synthetic(command, ElmStatus.CANCELLED);
+        }
+        ElmStatus notReady = awaitOwedPrompt(uninterrupted);
+        if (notReady != null) {
+            return ElmReply.synthetic(command, notReady);
         }
         if (!discardUnsolicited()) {
-            return new ElmReply(command, ElmStatus.LINK_LOST, new ArrayList<String>(),
-                    new ArrayList<String>(), 0, 0);
+            return ElmReply.synthetic(command, ElmStatus.LINK_LOST);
         }
         Collector c = new Collector(command, clock.nowMillis(), timeoutMillis, quiet);
         log.debug(quiet ? "> (custom command, not logged)" : "> " + command);
@@ -166,14 +217,16 @@ public final class ElmSession {
             linkLost = true;
             return c.finish(ElmStatus.LINK_LOST);
         }
+        promptOwed = true;
+        owedQuiet = quiet;
         try {
             while (!c.prompt) {
-                if (Thread.currentThread().isInterrupted()) {
-                    return c.finish(ElmStatus.CANCELLED);
+                if (cancelRequested(uninterrupted)) {
+                    return c.abandon(ElmStatus.CANCELLED);
                 }
                 long remaining = c.deadline - clock.nowMillis();
                 if (remaining <= 0) {
-                    return c.finish(ElmStatus.TIMEOUT);
+                    return c.abandon(ElmStatus.TIMEOUT);
                 }
                 int n = transport.read(buffer, remaining);
                 if (n < 0) {
@@ -185,6 +238,7 @@ public final class ElmSession {
                     if (b == '>') {
                         c.endLine();
                         c.prompt = true;
+                        promptOwed = false;
                         leftover = new byte[n - i - 1];
                         System.arraycopy(buffer, i + 1, leftover, 0, leftover.length);
                         leftoverPos = 0;
@@ -209,6 +263,64 @@ public final class ElmSession {
             trackAdapterState(Hex.compact(command));
         }
         return c.finish(status);
+    }
+
+    /**
+     * Whether an interrupt asks this command to stop. An uninterrupted command does not stop: it
+     * takes the interrupt off the thread, so that the transport's reads wait again, and notes
+     * it for {@link #executeUninterrupted}.
+     */
+    private boolean cancelRequested(boolean uninterrupted) {
+        if (!Thread.currentThread().isInterrupted()) {
+            return false;
+        }
+        if (!uninterrupted) {
+            return true;
+        }
+        Thread.interrupted();
+        heldInterrupt = true;
+        return false;
+    }
+
+    /**
+     * A command is never sent before the previous prompt (spec 4.1). A command whose wait was
+     * cancelled still owes its prompt, and the adapter may still be working on it, so this waits
+     * for that prompt for as long as the cancelled command would have. What arrives is no reply
+     * to anything any more: it is discarded like unsolicited bytes (Q-05). After a timeout
+     * nothing is left to wait for.
+     *
+     * @return null when the next command may be sent; otherwise how it ends, unsent
+     */
+    private ElmStatus awaitOwedPrompt(boolean uninterrupted) {
+        try {
+            while (promptOwed) {
+                long remaining = owedDeadline - clock.nowMillis();
+                if (remaining <= 0) {
+                    break;
+                }
+                if (cancelRequested(uninterrupted)) {
+                    return ElmStatus.CANCELLED;
+                }
+                int n = transport.read(buffer, remaining);
+                if (n < 0) {
+                    linkLost = true;
+                    return ElmStatus.LINK_LOST;
+                }
+                if (n > 0) {
+                    String text = new String(buffer, 0, n, ASCII);
+                    if (!owedQuiet) {
+                        notifyUnsolicited(text);
+                    }
+                    if (text.indexOf('>') >= 0) {
+                        promptOwed = false;
+                    }
+                }
+            }
+        } catch (IOException e) {
+            linkLost = true;
+            return ElmStatus.LINK_LOST;
+        }
+        return null;
     }
 
     private void trackAdapterState(String command) {
@@ -349,6 +461,12 @@ public final class ElmSession {
         ElmReply finish(ElmStatus finalStatus) {
             return new ElmReply(command, finalStatus, data, raw, pending,
                     clock.nowMillis() - start);
+        }
+
+        /** Ends the wait with the prompt still owed; the next command may wait for it until the deadline. */
+        ElmReply abandon(ElmStatus finalStatus) {
+            owedDeadline = deadline;
+            return finish(finalStatus);
         }
     }
 }

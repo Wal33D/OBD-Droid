@@ -22,6 +22,7 @@ import androidx.preference.SwitchPreferenceCompat;
 
 import com.obddroid.R;
 import com.obddroid.connection.LinkService;
+import com.obddroid.features.copilot.CoPilotFeature;
 import com.obddroid.features.copilot.data.AgentThreadManager;
 import com.obddroid.features.copilot.ui.ThreadManagerActivity;
 import com.obddroid.ui.settings.SettingDefinition.Choice;
@@ -40,7 +41,8 @@ import java.util.logging.Logger;
 
 /**
  * The entries of the settings screen, built from {@link SettingsCatalog}. The rules live in
- * {@link SettingsController}; this class only turns them into preferences and back.
+ * {@link SettingsController}; this class only turns them into preferences and back. A build
+ * without CoPilot gets the catalog without the CoPilot and AI sections.
  */
 public class AppSettingsFragment extends PreferenceFragmentCompat implements PreferenceValues.Listener {
 
@@ -72,7 +74,7 @@ public class AppSettingsFragment extends PreferenceFragmentCompat implements Pre
                 return DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(epochMillis));
             }
         };
-        controller = new SettingsController(SettingsCatalog.all(), prefs,
+        controller = new SettingsController(SettingsCatalog.forBuild(CoPilotFeature.isBuilt()), prefs,
                 new SecurePreferencesSecretStore(new SecurePreferences(app)), texts, valueChoices);
 
         PreferenceScreen screen = getPreferenceManager().createPreferenceScreen(ctx);

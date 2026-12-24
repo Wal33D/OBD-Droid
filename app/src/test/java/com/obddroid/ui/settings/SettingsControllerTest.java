@@ -3,6 +3,8 @@ package com.obddroid.ui.settings;
 import static com.obddroid.ui.settings.FakeTexts.text;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import com.obddroid.R;
@@ -17,7 +19,7 @@ import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 
-/** UI-SET-02, -03, -04 and -06, and the summaries of the other entry kinds. */
+/** UI-SET-02, -03, -04, -06 and -08 (the rules on the shorter list), and the summaries of the other entry kinds. */
 public class SettingsControllerTest {
 
     private final FakePreferenceValues prefs = new FakePreferenceValues();
@@ -110,6 +112,23 @@ public class SettingsControllerTest {
         for (SettingDefinition d : SettingsCatalog.all()) {
             assertFalse(d.key(), controller.summary(d).isEmpty());
         }
+    }
+
+    @Test
+    public void aBuildWithoutCoPilotHasASummaryForEveryEntryItShowsAndNoCoPilotOrAiEntry() {
+        SettingsController withoutCoPilot = new SettingsController(SettingsCatalog.forBuild(false), prefs, secrets,
+                new FakeTexts(), () -> ValueChoices.of(new ValueStore(PidTable.standard(), new VirtualClock(0))));
+        assertFalse(withoutCoPilot.definitions().isEmpty());
+        for (SettingDefinition d : withoutCoPilot.definitions()) {
+            assertFalse(d.key(), withoutCoPilot.summary(d).isEmpty());
+            assertTrue(d.key(), withoutCoPilot.isEnabled(d));
+        }
+        assertNull(withoutCoPilot.find("openai_api_key"));
+        assertNull(withoutCoPilot.find("copilot_enabled"));
+        assertNull(withoutCoPilot.find("appset_copilot_history"));
+        assertTrue(withoutCoPilot.dependents("copilot_enabled").isEmpty());
+        assertNotNull(withoutCoPilot.find("remote_telemetry_password"));
+        assertNotNull(withoutCoPilot.find("logging_level"));
     }
 
     @Test

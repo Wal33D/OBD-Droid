@@ -1,23 +1,30 @@
 package com.obddroid.ui.settings;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import com.obddroid.ui.settings.SettingDefinition.Kind;
 import com.obddroid.ui.settings.SettingDefinition.Section;
 
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/** UI-SET-01: every entry of docs/ui-spec.md 3.2 exists with its key, type, choices and default. */
+/**
+ * UI-SET-01: every entry of docs/ui-spec.md 3.2 exists with its key, type, choices and default.
+ * UI-SET-08: a build without CoPilot shows the same table without the CoPilot and AI sections.
+ */
 public class SettingsCatalogTest {
 
     private static final Object NONE = null;
@@ -100,6 +107,80 @@ public class SettingsCatalogTest {
             assertEquals(where, row.choices, d.choiceValues());
             assertEquals(where, row.defaultValue, d.defaultValue());
             assertNotEquals(where, 0, d.titleRes());
+        }
+    }
+
+    // ---- UI-SET-08 -----------------------------------------------------------------------
+
+    @Test
+    public void aBuildWithCoPilotShowsEveryEntry() {
+        assertEquals(SettingsCatalog.all(), SettingsCatalog.forBuild(true));
+        assertEquals(TABLE.length, SettingsCatalog.forBuild(true).size());
+    }
+
+    @Test
+    public void aBuildWithoutCoPilotLeavesOutTheCoPilotAndAiSections() {
+        List<String> expected = new ArrayList<>();
+        int leftOut = 0;
+        for (Row row : TABLE) {
+            if (row.section == Section.COPILOT || row.section == Section.AI) {
+                leftOut++;
+            } else {
+                expected.add(row.key);
+            }
+        }
+        assertEquals("the spec table has 7 CoPilot and 4 AI entries", 11, leftOut);
+
+        List<SettingDefinition> shown = SettingsCatalog.forBuild(false);
+        List<String> keys = new ArrayList<>();
+        for (SettingDefinition d : shown) {
+            keys.add(d.key());
+            assertNotEquals(d.key(), Section.COPILOT, d.section());
+            assertNotEquals(d.key(), Section.AI, d.section());
+            // the same entry as in a build with CoPilot, not a copy with other values
+            assertSame(d.key(), SettingsCatalog.find(d.key()), d);
+        }
+        assertEquals(expected, keys);
+        for (String hidden : new String[] {"copilot_enabled", "copilot_wake_word", "appset_copilot_history",
+                "appset_copilot_delete_all", "copilot_tts_enabled", "copilot_voice", "copilot_tts_auto_play",
+                "openai_api_key", "ai_attach_scan_reports", "appset_ai_api_key_help", "appset_ai_privacy"}) {
+            assertFalse(hidden, keys.contains(hidden));
+        }
+    }
+
+    @Test
+    public void onlyTheCoPilotAndAiSectionsNeedCoPilot() {
+        for (Section s : Section.values()) {
+            assertEquals(s.name(), s == Section.COPILOT || s == Section.AI, SettingsCatalog.needsCoPilot(s));
+        }
+    }
+
+    @Test
+    public void inEitherBuildAnEntryDependsOnlyOnAnEntryThatIsShown() {
+        for (boolean copilotBuilt : new boolean[] {true, false}) {
+            List<SettingDefinition> shown = SettingsCatalog.forBuild(copilotBuilt);
+            Set<String> keys = new HashSet<>();
+            for (SettingDefinition d : shown) {
+                keys.add(d.key());
+            }
+            for (SettingDefinition d : shown) {
+                if (d.dependsOn() != null) {
+                    assertTrue(d.key() + " depends on " + d.dependsOn(), keys.contains(d.dependsOn()));
+                }
+            }
+        }
+    }
+
+    @Test
+    public void theListsCannotBeChanged() {
+        for (boolean copilotBuilt : new boolean[] {true, false}) {
+            List<SettingDefinition> shown = SettingsCatalog.forBuild(copilotBuilt);
+            try {
+                shown.remove(0);
+                fail("removed an entry, CoPilot built: " + copilotBuilt);
+            } catch (UnsupportedOperationException expected) {
+                // as it should be
+            }
         }
     }
 

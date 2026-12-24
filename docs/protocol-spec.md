@@ -782,6 +782,13 @@ does not read it.
 
 - **Threading.** One I/O thread per link and one request in flight; callers get futures
   or callbacks (C20).
+- **Cancelling.** Cancelling a call in flight ends the wait for the reply in progress, and
+  nothing more is sent for that call. The one exception is a command that puts the adapter
+  back as it was (`ATH0` after a request with headers on, 4.5): it is still sent and its
+  reply awaited. The request that was cut short still owes its prompt, so the next command,
+  the restoring one included, first waits for that prompt (4.1), at most for as long as the
+  cancelled request's own app-side wait had left. What arrives in that time is discarded
+  like unsolicited bytes (Q-05).
 - **Logging.** Log raw adapter traffic at debug level. Never log anything typed into
   custom-init fields that looks like a key. No VINs in release logs.
 - **No network.** The layer never touches the network except a user-chosen Wi-Fi

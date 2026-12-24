@@ -42,6 +42,7 @@ abstract class ValueScreenActivity extends AppCompatActivity implements UnitSett
     protected UnitSetting units;
     protected Toolbar toolbar;
     private ControlsAutoHide autoHide;
+    private RevealTap revealTap;
 
     /** The toolbar title. */
     @StringRes
@@ -115,6 +116,7 @@ abstract class ValueScreenActivity extends AppCompatActivity implements UnitSett
         if (floatingControls() && !board.isEmpty()) {
             autoHide = new ControlsAutoHide(ControlsAutoHide.handlerScheduler(null),
                     ControlsAutoHide.DEFAULT_DELAY_MILLIS, ControlsAutoHide.views(toolbar));
+            revealTap = new RevealTap(autoHide);
         }
     }
 
@@ -156,8 +158,10 @@ abstract class ValueScreenActivity extends AppCompatActivity implements UnitSett
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
-        if (autoHide != null && ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
-            autoHide.onUserInteraction();
+        if (revealTap != null && revealTap.swallows(ev.getActionMasked())) {
+            // the tap that brought the controls back does nothing else (3.10): the toolbar is
+            // visible by now, and passing the tap on would press Back under the finger
+            return true;
         }
         return super.dispatchTouchEvent(ev);
     }

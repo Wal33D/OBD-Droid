@@ -459,6 +459,12 @@ old engine's item names, and the GPS and motion telemetry managers add their own
 entries to `data_items` when the user has a saved selection; obd-7ba.9 moves those
 managers onto the new format.
 
+In both lists, ticking every value and ticking none mean the same: every value. Neither
+is stored (the key is removed), so for "values to publish" no tick publishes everything.
+After OK the dialog and the summary show the selection as it was saved: a list left
+with no tick opens again with every value ticked, under the summary for all values
+(obd-hns).
+
 **What "values to show and poll" limits** (decided 2026-12-23, obd-4c4). The
 selection limits the Live Data list, and what the link polls when no feature screen is
 open. A feature screen always gets the values it needs while it is open, whatever is

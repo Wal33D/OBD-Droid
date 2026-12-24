@@ -255,14 +255,22 @@ public final class SettingsController {
         return values.get().selection(savedSelection(key));
     }
 
-    /** Saves the user's choice in a value list; choosing every value removes the saved key. */
-    public void saveSelectedValues(String key, Set<String> chosen) {
+    /**
+     * Saves the user's choice in a value list; choosing every value, or none, removes the saved
+     * key, and both mean every value.
+     *
+     * @return true when the values the user ticked are the selection now in force; false when
+     *         they are not (no tick is saved as every value), so the list has to show
+     *         {@link #selectedValues} and not the ticks the user left
+     */
+    public boolean saveSelectedValues(String key, Set<String> chosen) {
         Set<String> saved = values.get().toSaved(chosen, savedSelection(key));
         if (saved == null) {
             prefs.remove(key);
         } else {
             prefs.putStringSet(key, saved);
         }
+        return selectedValues(key).equals(chosen);
     }
 
     // ---- actions -------------------------------------------------------------------------

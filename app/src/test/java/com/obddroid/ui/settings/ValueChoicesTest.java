@@ -121,6 +121,40 @@ public class ValueChoicesTest {
                 controller.summary(controller.find("remote_telemetry_selected_items")));
     }
 
+    /**
+     * The ticks the list's dialog opens with after OK: the list keeps the user's ticks when the
+     * save says they are the saved state, and is set from the saved selection otherwise.
+     */
+    private Set<String> ticksAfterOk(String key, Set<String> ticked) {
+        return controller.saveSelectedValues(key, ticked) ? ticked : controller.selectedValues(key);
+    }
+
+    @Test
+    public void untickingEverythingShowsEveryValueTickedAsTheSummarySays() {
+        for (String key : Arrays.asList("data_items", "remote_telemetry_selected_items")) {
+            controller.saveSelectedValues(key, Collections.singleton(RPM));
+
+            Set<String> ticks = ticksAfterOk(key, Collections.<String>emptySet());
+
+            assertEquals(key, choices().allKeys(), ticks);
+            assertEquals(key, choices().allKeys(), controller.selectedValues(key));
+            assertFalse(key, prefs.contains(key));
+        }
+        assertEquals(text(R.string.appset_values_all),
+                controller.summary(controller.find("remote_telemetry_selected_items")));
+        assertEquals(text(R.string.appset_described_value, text(R.string.appset_values_all),
+                text(R.string.appset_data_items_descr)), controller.summary(controller.find("data_items")));
+    }
+
+    @Test
+    public void aChoiceSavedAsTickedKeepsItsTicks() {
+        Set<String> some = new HashSet<>(Arrays.asList(SPEED, RPM));
+        assertTrue(controller.saveSelectedValues("data_items", some));
+        assertEquals(some, controller.selectedValues("data_items"));
+        assertTrue(controller.saveSelectedValues("data_items", new HashSet<>(choices().allKeys())));
+        assertEquals(choices().allKeys(), controller.selectedValues("data_items"));
+    }
+
     @Test
     public void choosingNoneMeansAllAsTheTelemetryManagerReadsIt() {
         controller.saveSelectedValues("data_items", Collections.singleton(RPM));

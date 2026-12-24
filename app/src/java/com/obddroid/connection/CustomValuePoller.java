@@ -1,0 +1,411 @@
+package com.obddroid.connection;
+
+import com.obddroid.connection.ObdLink.CustomValue;
+import com.obddroid.custompid.PidFormulaParser;
+import com.obddroid.link.Clock;
+import com.obddroid.link.LinkCall;
+import com.obddroid.link.LinkState;
+import com.obddroid.link.ObdClient;
+import com.obddroid.link.VehicleLink;
+import com.obddroid.link.elm.EcuMessage;
+import com.obddroid.link.elm.ElmReply;
+import com.obddroid.link.elm.FrameAssembler;
+import com.obddroid.link.elm.Hex;
+import com.obddroid.link.poll.PollPlan;
+import com.obddroid.link.value.ValueDefinition;
+import com.obddroid.link.value.ValueStore;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.function.IntSupplier;
+import java.util.logging.Logger;
+
+/**
+ * Reads the user's custom values (custom PIDs) on the new engine while live data is polled
+ * (docs/protocol-spec.md C19 and 6.4). The engine never sends a custom value itself, so this
+ * sends the request the user typed, evaluates the user's formula on the data bytes of the
+ * answer and publishes the result in the value store under the value's reserved PID.
+ *
+ * <ul>
+ *   <li><b>Period:</b> each value is read every {@link ValueDefinition#pollPeriodMillis()}
+ *       (one second if not set); the one that has been due longest goes first.</li>
+ *   <li><b>One at a time:</b> one request is under way at most, and the next one waits as long
+ *       as the last one took, so the standard PIDs keep at least half of the link's time.</li>
+ *   <li><b>Only read requests:</b> services 01, 02, 09, 21 and 22. Anything else (04 would
+ *       clear the fault codes at every period) and a reserved PID number are never sent.</li>
+ *   <li><b>Failures:</b> after {@code data_disable_max} answers in a row without a usable value
+ *       the value is left alone and marked unavailable (spec 5.2), until live data is started
+ *       again or the vehicle comes back.</li>
+ *   <li><b>No vehicle:</b> nothing is sent unless the vehicle is connected; reading picks up
+ *       again when the engine reports it connected.</li>
+ * </ul>
+ */
+final class CustomValuePoller {
+
+    private static final Logger log = Logger.getLogger("CustomValuePoller");
+
+    /** Time allowed for the adapter to answer one request. */
+    private static final long TIMEOUT_MILLIS = 2_000L;
+
+    /** The longest request: what fits a single CAN frame [ISO 15765-2]. */
+    private static final int MAX_REQUEST_BYTES = 7;
+
+    private enum Kind {
+        /** The formula gave a number. */
+        VALUE,
+        /** The vehicle answered nothing usable: counts towards leaving the value alone. */
+        FAILED,
+        /** The adapter or the bus was in trouble: try again at the next period. */
+        RETRY,
+        /** No vehicle to ask: wait for the engine to report one. */
+        NOT_CONNECTED
+    }
+
+    private static final class Outcome {
+        static final Outcome FAILED = new Outcome(Kind.FAILED, Double.NaN);
+        static final Outcome RETRY = new Outcome(Kind.RETRY, Double.NaN);
+        static final Outcome NOT_CONNECTED = new Outcome(Kind.NOT_CONNECTED, Double.NaN);
+
+        final Kind kind;
+        final double value;
+
+        Outcome(Kind kind, double value) {
+            this.kind = kind;
+            this.value = value;
+        }
+    }
+
+    /** One custom value and where its reading stands. Guarded by {@link #lock}. */
+    private static final class Entry {
+        final ValueDefinition definition;
+        final String request;
+        final int[] requestBytes;
+        final long periodMillis;
+        long dueAt;
+        int failures;
+        boolean suspended;
+
+        Entry(ValueDefinition definition, String request, long now) {
+            this.definition = definition;
+            this.request = request;
+            this.requestBytes = Hex.parseBytes(request);
+            this.periodMillis = definition.pollPeriodMillis() > 0
+                    ? definition.pollPeriodMillis() : PollPlan.DEFAULT_PERIOD_MILLIS;
+            this.dueAt = now;
+        }
+    }
+
+    private final VehicleLink link;
+    private final ValueStore store;
+    private final Clock clock;
+    private final IntSupplier failuresAllowed;
+
+    private final Object lock = new Object();
+    private List<Entry> entries = Collections.emptyList();
+    /** Live data is on. */
+    private boolean wanted;
+    /** A read is scheduled or under way. */
+    private boolean busy;
+    private boolean closed;
+    /** The next request starts no earlier, so that the standard PIDs get their turns. */
+    private long notBefore;
+    private ScheduledExecutorService timer;
+
+    /**
+     * @param failuresAllowed setting {@code data_disable_max}: failures in a row before a value
+     *     is left alone
+     */
+    CustomValuePoller(VehicleLink link, ValueStore store, Clock clock, IntSupplier failuresAllowed) {
+        this.link = link;
+        this.store = store;
+        this.clock = clock;
+        this.failuresAllowed = failuresAllowed;
+        this.notBefore = clock.nowMillis();
+    }
+
+    /** Replaces the values to read; their definitions are registered in the store by the caller. */
+    void setValues(List<CustomValue> values) {
+        long now = clock.nowMillis();
+        List<Entry> next = new ArrayList<>(values.size());
+        for (CustomValue v : values) {
+            try {
+                next.add(new Entry(v.definition(), wireRequest(v.request()), now));
+            } catch (IllegalArgumentException e) {
+                log.warning("custom value " + v.definition().mnemonic() + " is not read: " + e.getMessage());
+            }
+        }
+        List<Entry> old;
+        synchronized (lock) {
+            old = entries;
+            entries = Collections.unmodifiableList(next);
+        }
+        clearUnavailable(old);
+        kick();
+    }
+
+    /** Live data started polling: a user action, so values left alone get a new chance (spec 5.2). */
+    void start() {
+        synchronized (lock) {
+            wanted = true;
+        }
+        restart();
+    }
+
+    /** Live data stopped. A request on the wire finishes; nothing more is sent. */
+    void stop() {
+        synchronized (lock) {
+            wanted = false;
+        }
+    }
+
+    /** The engine reports a vehicle (again): every value gets a new chance. */
+    void vehicleConnected() {
+        restart();
+    }
+
+    /** Ends the reading for good. */
+    void close() {
+        ScheduledExecutorService t;
+        synchronized (lock) {
+            wanted = false;
+            closed = true;
+            t = timer;
+            timer = null;
+        }
+        if (t != null) {
+            t.shutdownNow();
+        }
+    }
+
+    // ---- the request and the answer ------------------------------------------------------------
+
+    /**
+     * The request to send for what the user typed: hex digits, upper case, no spaces.
+     *
+     * @throws IllegalArgumentException with the reason, if the request must not be sent
+     */
+    static String wireRequest(String typed) {
+        String request = Hex.compact(typed == null ? "" : typed.trim());
+        int[] bytes = Hex.parseBytes(request);
+        if (bytes == null || bytes.length < 2 || bytes.length > MAX_REQUEST_BYTES) {
+            throw new IllegalArgumentException("request \"" + typed + "\" is not 2 to "
+                    + MAX_REQUEST_BYTES + " bytes in hex, service byte first");
+        }
+        int service = bytes[0];
+        if (service != 0x01 && service != 0x02 && service != 0x09 && service != 0x21 && service != 0x22) {
+            throw new IllegalArgumentException(String.format(Locale.ROOT,
+                    "service %02X is not a read request (01, 02, 09, 21, 22)", service));
+        }
+        if (bytes.length == 3 && ValueStore.isReserved(service, (bytes[1] << 8) | bytes[2])) {
+            throw new IllegalArgumentException(String.format(Locale.ROOT,
+                    "PID %02X%02X is reserved for custom and sensor values", bytes[1], bytes[2]));
+        }
+        return request;
+    }
+
+    /**
+     * The data bytes (A, B, C, ...) of the first positive answer to the request: a message that
+     * starts with the request's service + 0x40 and repeats the rest of the request [J1979,
+     * ISO 14229-1], with at least one byte after that. Null if there is none.
+     */
+    static int[] dataBytes(int[] request, List<EcuMessage> messages) {
+        for (EcuMessage m : messages) {
+            if (m.isMalformed() || m.length() <= request.length || m.byteAt(0) != request[0] + 0x40) {
+                continue;
+            }
+            boolean echoed = true;
+            for (int i = 1; i < request.length && echoed; i++) {
+                echoed = m.byteAt(i) == request[i];
+            }
+            if (echoed) {
+                return Hex.slice(m.payload(), request.length, m.length());
+            }
+        }
+        return null;
+    }
+
+    /** Asks the vehicle for one value. Runs on the engine's I/O thread. */
+    private Outcome read(ObdClient client, Entry entry) {
+        try {
+            LinkState state = client.state();
+            if (state != LinkState.VEHICLE_CONNECTED && state != LinkState.ECU_SELECTED) {
+                return Outcome.NOT_CONNECTED;
+            }
+            ElmReply reply = client.raw(entry.request, TIMEOUT_MILLIS);
+            switch (reply.status()) {
+                case OK:
+                    break;
+                case NO_DATA:
+                case UNKNOWN_COMMAND:
+                    return Outcome.FAILED;
+                default:
+                    return Outcome.RETRY;
+            }
+            int[] data = dataBytes(entry.requestBytes,
+                    FrameAssembler.assemble(reply.lines(), false, client.protocol()));
+            if (data == null) {
+                return Outcome.FAILED; // a negative response, or not an answer to this request
+            }
+            double value = PidFormulaParser.evaluate(entry.definition.formula(), data);
+            return Double.isNaN(value) || Double.isInfinite(value) ? Outcome.FAILED : new Outcome(Kind.VALUE, value);
+        } catch (PidFormulaParser.FormulaException | RuntimeException e) {
+            log.fine("custom value " + entry.definition.mnemonic() + " not read: " + e);
+            return Outcome.FAILED;
+        }
+    }
+
+    // ---- scheduling ----------------------------------------------------------------------------
+
+    private void restart() {
+        List<Entry> current;
+        synchronized (lock) {
+            current = entries;
+        }
+        clearUnavailable(current);
+        kick();
+    }
+
+    /** Forgets the failures of these values and takes back their unavailable marks. */
+    private void clearUnavailable(List<Entry> list) {
+        List<Entry> marked = new ArrayList<>();
+        synchronized (lock) {
+            for (Entry e : list) {
+                e.failures = 0;
+                if (e.suspended) {
+                    e.suspended = false;
+                    marked.add(e);
+                }
+            }
+        }
+        for (Entry e : marked) {
+            store.clearUnavailable(e.definition.service(), e.definition.pid());
+        }
+    }
+
+    /** Starts reading unless it is going on already or there is nothing to read. */
+    private void kick() {
+        synchronized (lock) {
+            if (!wanted || busy || closed || entries.isEmpty()) {
+                return;
+            }
+            busy = true;
+        }
+        schedule(0);
+    }
+
+    private void schedule(long delayMillis) {
+        try {
+            ScheduledExecutorService t;
+            synchronized (lock) {
+                if (closed) {
+                    busy = false;
+                    return;
+                }
+                if (timer == null) {
+                    timer = Executors.newSingleThreadScheduledExecutor(r -> {
+                        Thread thread = new Thread(r, "custom-values");
+                        thread.setDaemon(true);
+                        return thread;
+                    });
+                }
+                t = timer;
+            }
+            t.schedule(this::tick, delayMillis, TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException e) {
+            synchronized (lock) {
+                busy = false; // closed meanwhile
+            }
+        }
+    }
+
+    /** Sends the request of the value that has been due longest, or waits until one is due. */
+    private void tick() {
+        Entry due = null;
+        long wait = 0;
+        synchronized (lock) {
+            Entry first = null;
+            for (Entry e : entries) {
+                if (!e.suspended && (first == null || e.dueAt < first.dueAt)) {
+                    first = e;
+                }
+            }
+            if (!wanted || closed || first == null) {
+                busy = false;
+                return;
+            }
+            wait = Math.max(first.dueAt, notBefore) - clock.nowMillis();
+            if (wait <= 0) {
+                due = first;
+            }
+        }
+        if (due == null) {
+            schedule(wait);
+            return;
+        }
+        final Entry entry = due;
+        final long started = clock.nowMillis();
+        LinkCall<Outcome> call;
+        try {
+            call = link.submit("custom value", client -> read(client, entry));
+        } catch (IllegalStateException e) {
+            finished(entry, started, Outcome.NOT_CONNECTED); // the link is shut down
+            return;
+        }
+        call.whenDone(new LinkCall.Callback<Outcome>() {
+            @Override
+            public void onResult(Outcome outcome) {
+                finished(entry, started, outcome);
+            }
+
+            @Override
+            public void onFailure(Throwable error) {
+                finished(entry, started, Outcome.NOT_CONNECTED); // no adapter connection
+            }
+
+            @Override
+            public void onCancelled() {
+                finished(entry, started, Outcome.NOT_CONNECTED);
+            }
+        });
+    }
+
+    private void finished(Entry entry, long started, Outcome outcome) {
+        boolean publish = false;
+        boolean unavailable = false;
+        synchronized (lock) {
+            if (outcome.kind == Kind.NOT_CONNECTED) {
+                busy = false; // vehicleConnected() starts it again
+                return;
+            }
+            long now = clock.nowMillis();
+            notBefore = now + (now - started);
+            entry.dueAt = now + entry.periodMillis;
+            boolean current = entries.contains(entry); // else replaced while the request was under way
+            if (outcome.kind == Kind.VALUE) {
+                entry.failures = 0;
+                publish = current;
+            } else if (outcome.kind == Kind.FAILED && ++entry.failures >= failuresAllowed.getAsInt()) {
+                entry.suspended = true;
+                unavailable = current;
+            }
+        }
+        ValueDefinition d = entry.definition;
+        if (publish) {
+            try {
+                store.publish(d.service(), d.pid(), d.field(), outcome.value, null);
+            } catch (IllegalArgumentException e) {
+                log.fine("custom value " + d.mnemonic() + " is no longer registered");
+            }
+        } else if (unavailable) {
+            log.info("custom value " + d.mnemonic() + " gets no usable answer: not read any more");
+            store.markUnavailable(d.service(), d.pid());
+        }
+        tick();
+    }
+}

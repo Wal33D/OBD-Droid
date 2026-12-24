@@ -1,6 +1,7 @@
 package com.obddroid.ui.valueviews;
 
 import com.obddroid.link.decode.DecodedValue;
+import com.obddroid.link.value.ValueDefinition;
 import com.obddroid.link.value.ValueKey;
 import com.obddroid.link.value.ValueStore;
 
@@ -12,7 +13,8 @@ import java.util.concurrent.Executor;
  * Carries store events for the selected values to a screen (docs/ui-spec.md 2.7). Events
  * arrive on the link's I/O thread; the feed hands them to an executor (the main thread's, on a
  * screen) and drops them there if the feed was stopped meanwhile, so nothing reaches a paused
- * screen. A cleared service is passed on as unavailable values.
+ * screen. A cleared service is passed on as unavailable values, and so is the end of the
+ * connection to the vehicle, for every selected value that is not a phone sensor's.
  */
 public final class ValueFeed {
 
@@ -66,7 +68,41 @@ public final class ValueFeed {
             public void onCleared(int service) {
                 onUnavailable(service, ValueStore.ANY);
             }
+
+            @Override
+            public void onVehicleValuesCleared() {
+                List<ValueKey> gone = vehicleValues(store);
+                if (gone.isEmpty()) {
+                    return;
+                }
+                onScreen.execute(() -> {
+                    if (mine == generation) {
+                        for (ValueKey k : gone) {
+                            sink.onUnavailable(k.service(), k.pid());
+                        }
+                    }
+                });
+            }
         });
+    }
+
+    /** The selected values that come from the vehicle, one key for each service and PID. */
+    private List<ValueKey> vehicleValues(ValueStore store) {
+        List<ValueKey> out = new ArrayList<>();
+        for (ValueKey k : selected) {
+            ValueDefinition d = store.definition(k.service(), k.pid(), k.field());
+            if (d != null && d.source() == ValueDefinition.Source.SENSOR) {
+                continue;
+            }
+            boolean listed = false;
+            for (ValueKey o : out) {
+                listed |= o.service() == k.service() && o.pid() == k.pid();
+            }
+            if (!listed) {
+                out.add(k);
+            }
+        }
+        return out;
     }
 
     /** Stops observing; events already queued are dropped. Safe to call twice. */

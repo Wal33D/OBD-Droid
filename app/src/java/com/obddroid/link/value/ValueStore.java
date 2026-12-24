@@ -29,7 +29,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
  */
 public final class ValueStore {
 
-    /** Wildcard for {@link #observe} and {@link #clear}. */
+    /** Wildcard for {@link #observe} and {@link #clear(int)}. */
     public static final int ANY = -1;
     /** The service that custom and sensor values use (OBD-Droid's {@code custom/} tables). */
     public static final int RESERVED_SERVICE = 0x01;
@@ -51,6 +51,13 @@ public final class ValueStore {
 
         /** Values of a service were cleared ({@link #ANY}: all). */
         default void onCleared(int service) {
+        }
+
+        /**
+         * The connection to the vehicle ended or was replaced, and something this observer
+         * watches went with it ({@link #clearVehicleValues()}). Ask the store what is left.
+         */
+        default void onVehicleValuesCleared() {
         }
     }
 
@@ -304,6 +311,42 @@ public final class ValueStore {
         for (Watch w : watches) {
             if (w.service == ANY || service == ANY || w.service == service) {
                 safely(() -> w.observer.onCleared(service));
+            }
+        }
+    }
+
+    /**
+     * Removes what was read from the vehicle, for a connection that ended or is replaced, so that
+     * nothing of the previous connection or vehicle is given as current: every value and every
+     * unavailable mark, except those of registered phone sensor values, which the vehicle has no
+     * part in. Definitions stay. Observers that watch something removed are told.
+     */
+    public void clearVehicleValues() {
+        Set<Long> removed = new HashSet<>();
+        synchronized (this) {
+            Set<Long> sensors = new HashSet<>();
+            for (ValueDefinition d : registered.values()) {
+                if (d.source() == ValueDefinition.Source.SENSOR) {
+                    sensors.add(pidKey(d.service(), d.pid()));
+                }
+            }
+            for (ValueKey k : values.keySet()) {
+                removed.add(pidKey(k.service(), k.pid()));
+            }
+            removed.addAll(unavailable);
+            removed.removeAll(sensors);
+            values.keySet().removeIf(k -> removed.contains(pidKey(k.service(), k.pid())));
+            unavailable.removeAll(removed);
+        }
+        if (removed.isEmpty()) {
+            return;
+        }
+        for (Watch w : watches) {
+            for (long pid : removed) {
+                if (w.matches((int) (pid >>> 32), (int) pid)) {
+                    safely(w.observer::onVehicleValuesCleared);
+                    break;
+                }
             }
         }
     }

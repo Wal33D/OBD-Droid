@@ -28,6 +28,7 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -234,6 +235,81 @@ public class NewEngineLinkTest {
             link.connectNetwork("127.0.0.1", second.getLocalPort());
             awaitStatus("VEHICLE_CONNECTED");
             assertFalse("statuses: " + statuses, statuses.contains("STOPPED"));
+            link.disconnect();
+        }
+    }
+
+    /**
+     * obd-r5j: live data is on, the car is changed. Car B (PID 0D only) is asked for its own PIDs,
+     * never for car A's 0C, and car A's reading is gone from the store.
+     */
+    @Test
+    public void theNextVehicleIsPolledForItsOwnPidsAndShowsNothingOfTheLast() throws Exception {
+        List<String> toCarA = new CopyOnWriteArrayList<>();
+        List<String> toCarB = new CopyOnWriteArrayList<>();
+        try (ServerSocket first = new ServerSocket(0); ServerSocket second = new ServerSocket(0)) {
+            startVehicle(first, toCarA);
+            Thread carB = new Thread(() -> fakeElm(second, toCarB, command -> {
+                if (command.equals("ATDPN")) {
+                    return "A6";
+                }
+                if (command.startsWith("0100")) {
+                    return "41 00 00 08 00 00";
+                }
+                return command.startsWith("010D") ? "41 0D 3C" : null;
+            }), "fake-elm");
+            carB.setDaemon(true);
+            carB.start();
+
+            link.connectNetwork("127.0.0.1", first.getLocalPort());
+            awaitStatus("VEHICLE_CONNECTED");
+            link.startLiveData();
+            await("car A's engine speed", toCarA, () -> link.values().latest(0x01, 0x0C, "value") != null);
+
+            link.disconnect();
+            await("the disconnect", toCarA, () -> toCarA.contains(CLOSED));
+            awaitStatus("DISCONNECTED");
+            assertNull("car A's value outlived its connection", link.values().latest(0x01, 0x0C, "value"));
+            assertNull(link.vehicleLink().pollPlan());
+            assertFalse(link.isActive());
+
+            link.connectNetwork("127.0.0.1", second.getLocalPort());
+            await("car B's speed", toCarB, () -> link.values().latest(0x01, 0x0D, "value") != null);
+            assertEquals(Collections.singleton(0x0D), link.vehicleLink().pollPlan().periods().keySet());
+            assertNull(link.values().latest(0x01, 0x0C, "value"));
+            link.stopActivity();
+            awaitQueue();
+            for (String command : toCarB) {
+                assertFalse("car B was asked for car A's PID: " + toCarB, command.startsWith("010C"));
+            }
+            link.disconnect();
+        }
+    }
+
+    /** obd-r5j: live data that was stopped does not start by itself on the next connection. */
+    @Test
+    public void stoppedLiveDataStaysStoppedOnTheNextConnection() throws Exception {
+        List<String> received = new CopyOnWriteArrayList<>();
+        try (ServerSocket first = new ServerSocket(0); ServerSocket second = new ServerSocket(0)) {
+            startVehicle(first, received);
+            startVehicle(second, received);
+            link.connectNetwork("127.0.0.1", first.getLocalPort());
+            awaitStatus("VEHICLE_CONNECTED");
+            link.startLiveData();
+            await("a polled request", received, () -> received.contains("010C"));
+            link.stopActivity();
+            awaitStatus("STOPPED");
+            link.disconnect();
+            await("the disconnect", received, () -> received.contains(CLOSED));
+            awaitStatus("DISCONNECTED");
+            statuses.clear();
+            received.clear();
+
+            link.connectNetwork("127.0.0.1", second.getLocalPort());
+            awaitStatus("VEHICLE_CONNECTED");
+            awaitQueue();
+            assertNull(link.vehicleLink().pollPlan());
+            assertFalse("sent: " + received, received.contains("010C"));
             link.disconnect();
         }
     }

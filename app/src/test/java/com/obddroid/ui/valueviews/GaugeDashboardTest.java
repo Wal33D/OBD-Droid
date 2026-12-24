@@ -10,6 +10,7 @@ import static org.junit.Assert.assertTrue;
 
 import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.decode.Units;
+import com.obddroid.link.value.ValueDefinition;
 import com.obddroid.link.value.ValueKey;
 import com.obddroid.ui.model.DisplayPreferences;
 import com.obddroid.ui.model.ValuePalette;
@@ -380,6 +381,69 @@ public class GaugeDashboardTest {
         assertEquals("3300", board.rows().get(0).text(METRIC, Locale.US));
         assertEquals(ValueFormat.NOT_AVAILABLE, board.rows().get(1).text(METRIC, Locale.US));
         assertEquals(20, board.rows().get(1).needle(METRIC), 0);
+    }
+
+    /** obd-r5j: the connection ended while the screen was open. */
+    @Test
+    public void dash06_theEndOfTheConnectionMarksVehicleValuesUnavailable() {
+        ValueKey gps = gpsSpeed();
+        ValueBoard board = f.board(RPM, gps, SPEED);
+        List<Integer> changed = new ArrayList<>();
+        board.start(f.store, Runnable::run, changed::add);
+        f.put(RPM, 1200);
+        f.store.publish(gps.service(), gps.pid(), gps.field(), 48, null);
+        changed.clear();
+
+        f.store.clearVehicleValues();
+
+        assertEquals(ValueFormat.NOT_AVAILABLE, board.rows().get(0).text(METRIC, Locale.US));
+        assertEquals("the needle stays", 1200, board.rows().get(0).needle(METRIC), 0);
+        assertEquals("the phone's own value is still current", "48.0", board.rows().get(1).text(METRIC, Locale.US));
+        assertEquals(ValueFormat.NOT_AVAILABLE, board.rows().get(2).text(METRIC, Locale.US));
+        assertEquals(Arrays.asList(0, 2), changed);
+
+        f.put(RPM, 900); // the next vehicle
+        assertEquals("900", board.rows().get(0).text(METRIC, Locale.US));
+        board.stop();
+    }
+
+    /** obd-r5j: the connection ended while the screen was paused; refresh used to skip a missing value. */
+    @Test
+    public void dash06_resumingAfterTheConnectionEndedShowsNoStaleNumber() {
+        ValueKey gps = gpsSpeed();
+        ValueBoard board = f.board(RPM, gps, SPEED);
+        board.start(f.store, Runnable::run, i -> { });
+        f.put(RPM, 1000);
+        f.store.publish(gps.service(), gps.pid(), gps.field(), 48, null);
+        board.stop();
+
+        f.store.clearVehicleValues();
+        board.refresh(f.store);
+
+        assertEquals(ValueFormat.NOT_AVAILABLE, board.rows().get(0).text(METRIC, Locale.US));
+        assertEquals("48.0", board.rows().get(1).text(METRIC, Locale.US));
+        assertEquals("never read: still waiting", ValueFormat.WAITING, board.rows().get(2).text(METRIC, Locale.US));
+    }
+
+    @Test
+    public void dash06_resumingAfterAClearedStoreShowsNoStaleNumber() {
+        ValueBoard board = f.board(RPM);
+        f.put(RPM, 1000);
+        board.refresh(f.store);
+        assertEquals("1000", board.rows().get(0).text(METRIC, Locale.US));
+
+        f.store.clear(0x01);
+        board.refresh(f.store);
+
+        assertEquals(ValueFormat.NOT_AVAILABLE, board.rows().get(0).text(METRIC, Locale.US));
+    }
+
+    /** Registers a phone sensor value, as the telemetry managers do. */
+    private ValueKey gpsSpeed() {
+        ValueDefinition d = ValueDefinition.builder(ValueDefinition.Source.SENSOR, 0x01, 0xF101, "gps_speed")
+                .label("GPS speed").unitMetric("km/h").unitImperial("km/h").decimals(1).range(0, 250).build();
+        f.store.register(d);
+        return d.key();
     }
 
     @Test

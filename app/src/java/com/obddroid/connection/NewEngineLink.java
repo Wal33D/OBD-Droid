@@ -89,6 +89,11 @@ public final class NewEngineLink extends AbstractObdLink {
     private final Object liveDataLock = new Object();
     /** The discovery of a live data start that has not begun polling yet, or null. */
     private LinkCall<ObdResult<SupportedPids>> starting;
+    /**
+     * Live data was given a plan and has not been stopped. The engine drops the plan with the
+     * connection it was made for; the next vehicle then gets its own ({@link #resumeLiveData}).
+     */
+    private boolean polling;
 
     private volatile boolean demo;
     private volatile Supplier<LinkOptions> options = LinkOptions::defaults;
@@ -241,6 +246,7 @@ public final class NewEngineLink extends AbstractObdLink {
     public void sleep() {
         synchronized (liveDataLock) {
             cancelStart();
+            polling = false;
             customValues.stop();
             link.sleep();
         }
@@ -280,6 +286,7 @@ public final class NewEngineLink extends AbstractObdLink {
                 fireEcuAddresses(pids.ecus());
             }
             customValues.vehicleConnected();
+            resumeLiveData();
         }
     }
 
@@ -370,9 +377,23 @@ public final class NewEngineLink extends AbstractObdLink {
             starting = null;
             if (plan != null) {
                 link.poll(plan);
+                polling = true;
                 customValues.start();
             }
         }
+    }
+
+    /**
+     * A vehicle is connected. If live data was being polled when the last connection ended, it
+     * goes on, with the PIDs this vehicle supports rather than the last one's.
+     */
+    private void resumeLiveData() {
+        synchronized (liveDataLock) {
+            if (!polling || starting != null || link.pollPlan() != null) {
+                return;
+            }
+        }
+        startLiveData();
     }
 
     /**
@@ -409,6 +430,7 @@ public final class NewEngineLink extends AbstractObdLink {
     public void stopActivity() {
         synchronized (liveDataLock) {
             cancelStart();
+            polling = false;
             customValues.stop();
             link.stopPolling();
         }

@@ -9,7 +9,8 @@ import com.obddroid.ui.model.OperatingMode;
  * screen (rotation, a notification) finds it again. The link itself lives in LinkService.
  * <p>
  * Holds one {@link MainConnectionState} for its reconnect cooldown, disconnect guard, ECU
- * selection and the once-per-process auto-reconnect check.
+ * selection and the once-per-process auto-reconnect check, and how the overlay's wait for the
+ * vehicle ended on this connection.
  */
 final class HomeSession {
 
@@ -27,6 +28,18 @@ final class HomeSession {
     private boolean vehicleInfoRequested;
     private boolean linkSeenUp;
     private boolean adapterStartRequested;
+    /** Written from whichever thread the vehicle events arrive on. */
+    private volatile VehicleWait vehicleWait = VehicleWait.OPEN;
+
+    /** Where the wait for the vehicle's VIN and data, which the overlay shows, stands. */
+    private enum VehicleWait {
+        /** Not over: nothing has ended it yet, or a new decode runs. */
+        OPEN,
+        /** It failed, and the failure is still on screen. */
+        FAILED,
+        /** Over: the vehicle is shown, or the user dismissed the failure. */
+        OVER
+    }
 
     HomeSession(Runnable forgetVehicle) {
         this.forgetVehicle = forgetVehicle;
@@ -52,6 +65,47 @@ final class HomeSession {
 
     void setVehicleStatus(VehicleStatus status) {
         vehicleStatus = status != null ? status : VehicleStatus.NONE;
+    }
+
+    /**
+     * The overlay entered a state. What it says about the wait for the vehicle is kept for the
+     * next screen: FAILED, READY (the vehicle is shown, or the user tapped the failure away), or
+     * waiting again (a decode started). OFFLINE and CONNECTING say nothing about the wait; every
+     * new screen passes through OFFLINE while it binds its views.
+     */
+    void noteOverlay(ConnectionOverlayController.State state) {
+        if (state == ConnectionOverlayController.State.FAILED) {
+            vehicleWait = VehicleWait.FAILED;
+        } else if (state == ConnectionOverlayController.State.READY) {
+            vehicleWait = VehicleWait.OVER;
+        } else if (ConnectionOverlayController.isWaitingForVehicle(state)) {
+            vehicleWait = VehicleWait.OPEN;
+        }
+    }
+
+    /**
+     * The overlay a newly created screen starts with (ui-spec 3.1): the one its connection is at.
+     * A wait for the vehicle that already ended on this connection is not started again, so a
+     * vehicle without a VIN does not bring the overlay back each time the screen is recreated.
+     *
+     * @param footerHasVehicleData true when the footer already shows a decoded vehicle
+     */
+    ConnectionOverlayController.State startingOverlay(boolean footerHasVehicleData) {
+        if (mode == OperatingMode.OFFLINE) {
+            return ConnectionOverlayController.State.OFFLINE;
+        }
+        if (mode != OperatingMode.ONLINE || footerHasVehicleData) {
+            return ConnectionOverlayController.State.READY;
+        }
+        if (vehicleWait == VehicleWait.FAILED) {
+            return ConnectionOverlayController.State.FAILED;
+        }
+        if (vehicleWait == VehicleWait.OVER) {
+            return ConnectionOverlayController.State.READY;
+        }
+        return vehicleStatus.isVehicleConnected()
+                ? ConnectionOverlayController.State.DECODING
+                : ConnectionOverlayController.State.CONNECTING;
     }
 
     /** True after the link dropped without the user asking, until the next connect. */
@@ -99,9 +153,9 @@ final class HomeSession {
     }
 
     /**
-     * A new connection starts: forget the vehicle, its status, the ECU and the lost mark. After a
-     * lost link the last vehicle stays known until here; the adapter may be in another car now, so
-     * the VIN has to be read again.
+     * A new connection starts: forget the vehicle, its status, the ECU, the lost mark and how the
+     * wait for the last vehicle ended. After a lost link the last vehicle stays known until here;
+     * the adapter may be in another car now, so the VIN has to be read again.
      */
     void startConnection(OperatingMode newMode) {
         mode = newMode;
@@ -110,6 +164,7 @@ final class HomeSession {
         vehicleInfoRequested = false;
         linkSeenUp = false;
         adapterStartRequested = false;
+        vehicleWait = VehicleWait.OPEN;
         connection.resetEcu();
         forgetVehicle.run();
     }
@@ -122,6 +177,7 @@ final class HomeSession {
         vehicleInfoRequested = false;
         linkSeenUp = false;
         adapterStartRequested = false;
+        vehicleWait = VehicleWait.OPEN;
         connection.resetEcu();
     }
 }

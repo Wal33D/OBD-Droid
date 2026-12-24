@@ -326,6 +326,11 @@ unsupported → a message and back to the grid; a single unsupported PID in serv
 - Rotation and other configuration changes keep the connection: the link lives in
   `LinkService`, not in the activity; a recreated activity re-reads the state
   (`ALREADY_CONNECTED`).
+- A recreated activity shows the overlay its connection is at, and does not wait for
+  the vehicle a second time. When the wait already failed on this connection (no VIN,
+  a decoding error, the 15 s timeout), the new screen shows FAILED again until the
+  user taps it away, and stays READY after that. A decode that starts later, and the
+  next connection, are waited for as usual.
 - Help shows a dialog about the home screen (`HelpDialogUtils`).
 - The immersive setting applies (2.8).
 - Logging uses OBD-Droid's own logger name and log file name. The logging-level

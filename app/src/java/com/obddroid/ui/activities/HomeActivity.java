@@ -292,6 +292,8 @@ public class HomeActivity extends AppCompatActivity {
         footer = findViewById(R.id.vehicle_footer);
         overlay = new ConnectionOverlayController(this, session.connection,
                 () -> footer != null && footer.hasVehicleData(), log);
+        // How the wait for the vehicle ends is kept for the screen that replaces this one.
+        overlay.setStateListener(session::noteOverlay);
         if (footer != null) {
             footer.setOverlayView(findViewById(R.id.footer_overlay));
             footer.setVehicleInfoReadyListener(() -> overlay.onFooterVehicleInfoReady());
@@ -530,18 +532,9 @@ public class HomeActivity extends AppCompatActivity {
         }
     }
 
+    /** Shows the overlay this connection is at: on a new screen, and for a link found running. */
     private void syncOverlay() {
-        OperatingMode mode = session.mode();
-        if (mode == OperatingMode.OFFLINE) {
-            overlay.setState(ConnectionOverlayController.State.OFFLINE);
-        } else if (mode != OperatingMode.ONLINE
-                || (footer != null && footer.hasVehicleData())) {
-            overlay.setState(ConnectionOverlayController.State.READY);
-        } else if (session.vehicleStatus().isVehicleConnected()) {
-            overlay.setState(ConnectionOverlayController.State.DECODING);
-        } else {
-            overlay.setState(ConnectionOverlayController.State.CONNECTING);
-        }
+        overlay.setState(session.startingOverlay(footer != null && footer.hasVehicleData()));
     }
 
     /**

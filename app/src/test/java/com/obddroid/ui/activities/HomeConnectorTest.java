@@ -12,6 +12,7 @@ import com.obddroid.link.decode.VehicleInfo;
 import com.obddroid.link.decode.VehicleInfoDecoder;
 import com.obddroid.link.elm.EcuMessage;
 import com.obddroid.services.VehicleManager;
+import com.obddroid.ui.activities.ConnectionOverlayController.State;
 import com.obddroid.ui.model.OperatingMode;
 
 import org.junit.Before;
@@ -568,5 +569,78 @@ public class HomeConnectorTest {
 
         // Other launch flags (here NEW_TASK) say nothing about a replay.
         assertFalse(HomeIntents.isSeenBefore(false, 0x10000000));
+    }
+
+    // ---- The overlay a newly created screen starts with (ui-spec 3.1, Other behaviour) ----------
+
+    private void connectToAVehicle() {
+        connector.onPickerResult("BLUETOOTH", "00:11:22:33:44:55", null, 0);
+        link.state = ConnectionState.CONNECTED;
+        connector.onVehicleStatus(VehicleStatus.CONNECTED);
+    }
+
+    @Test
+    public void aNewScreenStartsWithTheOverlayOfItsConnection() {
+        assertEquals(State.OFFLINE, session.startingOverlay(false));
+        assertEquals(State.OFFLINE, session.startingOverlay(true));
+
+        connector.onPickerResult("BLUETOOTH", "00:11:22:33:44:55", null, 0);
+        assertEquals(State.CONNECTING, session.startingOverlay(false));
+        link.state = ConnectionState.CONNECTED;
+        connector.onVehicleStatus(VehicleStatus.CONNECTED);
+        assertEquals(State.DECODING, session.startingOverlay(false));
+        assertEquals("the footer shows the vehicle", State.READY, session.startingOverlay(true));
+
+        connector.disconnect();
+        connector.onPickerResult("DEMO", null, null, 0);
+        assertEquals("the demo has no vehicle to wait for", State.READY, session.startingOverlay(false));
+    }
+
+    @Test
+    public void aNewScreenDoesNotWaitAgainForAVinThatAlreadyFailed() {
+        connectToAVehicle();
+        // The vehicle has no Service 09: the wait fails, and the failure stays on screen.
+        session.noteOverlay(State.DECODING);
+        session.noteOverlay(State.FAILED);
+        assertEquals("a failure nobody dismissed is shown again, without a new wait",
+                State.FAILED, session.startingOverlay(false));
+
+        // The user taps it away, then changes the font size: the overlay stays hidden.
+        session.noteOverlay(State.READY);
+        assertEquals(State.READY, session.startingOverlay(false));
+        // The new screen passes through OFFLINE while it binds its views; that changes nothing.
+        session.noteOverlay(State.OFFLINE);
+        session.noteOverlay(State.READY);
+        assertEquals(State.READY, session.startingOverlay(false));
+    }
+
+    @Test
+    public void aDecodeThatStartsAfterAFailureIsWaitedForAgain() {
+        connectToAVehicle();
+        session.noteOverlay(State.FAILED);
+        session.noteOverlay(State.READY);
+
+        // The VIN arrives late and decoding starts: the overlay is back, and so is the wait.
+        session.noteOverlay(State.DECODING);
+        assertEquals(State.DECODING, session.startingOverlay(false));
+        session.noteOverlay(State.FAILED);
+        session.noteOverlay(State.FINALIZING);
+        assertEquals(State.DECODING, session.startingOverlay(false));
+    }
+
+    @Test
+    public void theFailedVinIsForgottenWithItsConnection() {
+        connectToAVehicle();
+        session.noteOverlay(State.FAILED);
+        session.noteOverlay(State.READY);
+
+        // The link drops: back to the connect prompt.
+        link.state = ConnectionState.OFFLINE;
+        assertTrue(connector.onConnectionState(ConnectionState.OFFLINE));
+        assertEquals(State.OFFLINE, session.startingOverlay(false));
+
+        // The next connection may be to another car: its VIN is waited for again.
+        connectToAVehicle();
+        assertEquals(State.DECODING, session.startingOverlay(false));
     }
 }

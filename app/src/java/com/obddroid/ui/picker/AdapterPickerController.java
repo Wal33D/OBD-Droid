@@ -90,6 +90,8 @@ public final class AdapterPickerController {
     private boolean bluetoothRequestPending;
     private boolean bluetoothRefused;
     private final Map<String, DeviceSource.Attached> usbByName = new HashMap<>();
+    /** The plugged-in device to choose at the next USB listing, or null. */
+    private String usbToChoose;
     private boolean finished;
 
     public AdapterPickerController(Host host, DeviceSource source, UsbAccess usb, PickerSettings settings,
@@ -105,6 +107,19 @@ public final class AdapterPickerController {
     /** The tab on screen. */
     public PickerTab tab() {
         return tab;
+    }
+
+    /**
+     * Starts the picker as the screen that opened it asked (ui-spec 3.1, 3.7): on the tab the
+     * request names. A request for a USB adapter that was just plugged in also chooses that
+     * device once, at the first listing, as if its row had been tapped: the system's USB
+     * permission is asked when it is missing, and the result is returned when it is held. A
+     * device that is gone by then, or is no serial adapter, gets the usual notice and the USB
+     * tab stays open.
+     */
+    public void open(PickerRequest request) {
+        usbToChoose = request.usbDevice();
+        show(request.tab());
     }
 
     /** Switches to a tab and (re)loads what it lists. */
@@ -255,6 +270,13 @@ public final class AdapterPickerController {
         host.showRows(PickerTab.USB, usable);
         host.showUsbSummary(usable.size(), usableCount);
         host.showEmpty(PickerTab.USB, usable.isEmpty() ? Empty.NO_USB : null);
+
+        // One listing answers the request; a user who left the USB tab meanwhile chooses alone.
+        String wanted = usbToChoose;
+        usbToChoose = null;
+        if (wanted != null && tab == PickerTab.USB) {
+            chooseUsb(wanted);
+        }
     }
 
     /**

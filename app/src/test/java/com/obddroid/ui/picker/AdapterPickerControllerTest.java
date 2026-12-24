@@ -381,6 +381,148 @@ public class AdapterPickerControllerTest {
                 AdapterPickerController.Notice.USB_GONE), host.notices);
     }
 
+    // ---- ui-spec 3.1: opened for a USB adapter that was just plugged in (obd-62t) -------------
+
+    /** The request as it reaches the picker: through the extras of the intent that starts it. */
+    private static PickerRequest sentForAttached(String deviceName, boolean restored) {
+        Map<String, String> extras = PickerRequest.attachedUsb(deviceName).extras();
+        return PickerRequest.fromExtras(extras.get(PickerRequest.EXTRA_START_TAB),
+                extras.get(PickerRequest.EXTRA_CHOOSE_USB), restored);
+    }
+
+    @Test
+    public void openedForAPluggedInAdapterStartsOnTheUsbTabAndReturnsThatDevice() {
+        source.paired.add(new DeviceSource.Paired("OBDII", "00:11:22:33:44:01"));
+        source.usb.add(new DeviceSource.Attached("/dev/bus/usb/001/005", 0x0403, 0x6001, "FT232R", "port-a"));
+        source.usb.add(new DeviceSource.Attached("/dev/bus/usb/002/003", 0x1A86, 0x7523, null, "port-b"));
+        // Android grants the device to the app the user let the attach open.
+        usb.granted.add("/dev/bus/usb/002/003");
+
+        picker.open(sentForAttached("/dev/bus/usb/002/003", false));
+
+        assertEquals(PickerTab.USB, picker.tab());
+        assertNull("the usual tab is not loaded", host.rows.get(PickerTab.BLUETOOTH));
+        assertEquals(2, host.rows.get(PickerTab.USB).size());
+        assertExtras(host.result, "adapter_type", "USB", "usb_port", "/dev/bus/usb/002/003");
+        assertSame("port-b", host.result.usbPort());
+        assertEquals(1, host.deliveries);
+        assertTrue(usb.requests.isEmpty());
+        assertTrue(host.notices.isEmpty());
+    }
+
+    @Test
+    public void openedForAPluggedInAdapterAsksUsbPermissionFirst() {
+        source.usb.add(new DeviceSource.Attached("/dev/bus/usb/002/003", 0x10C4, 0xEA60, "CP2102", "port-c"));
+
+        picker.open(sentForAttached("/dev/bus/usb/002/003", false));
+
+        assertEquals(Arrays.asList("/dev/bus/usb/002/003"), usb.requests);
+        assertNull("nothing before the answer", host.result);
+        usb.answer(true);
+        assertExtras(host.result, "adapter_type", "USB", "usb_port", "/dev/bus/usb/002/003");
+        assertSame("port-c", host.result.usbPort());
+    }
+
+    @Test
+    public void thePluggedInAdapterIsChosenOnceNotAtEveryListing() {
+        source.usb.add(new DeviceSource.Attached("/dev/bus/usb/002/003", 0x067B, 0x2303, null, "port-d"));
+        picker.open(sentForAttached("/dev/bus/usb/002/003", false));
+        usb.answer(false);
+        assertEquals(Arrays.asList(AdapterPickerController.Notice.USB_PERMISSION_REFUSED), host.notices);
+
+        // The list is read again by the refresh button, the timer and each return to the picker.
+        picker.refreshUsb();
+        picker.resume();
+        picker.show(PickerTab.USB);
+
+        assertEquals("asked once", 1, usb.requests.size());
+        assertEquals(1, host.notices.size());
+        assertNull(host.result);
+        assertEquals(1, host.rows.get(PickerTab.USB).size());
+    }
+
+    @Test
+    public void aPluggedInAdapterThatIsGoneOrNoSerialAdapterLeavesTheUsbTabOpen() {
+        source.usb.add(new DeviceSource.Attached("/dev/bus/usb/001/004", 0x046D, 0xC52B, "Receiver", null));
+
+        picker.open(sentForAttached("/dev/bus/usb/009/009", false));
+        assertEquals(Arrays.asList(AdapterPickerController.Notice.USB_GONE), host.notices);
+
+        AdapterPickerController second = new AdapterPickerController(host, source, usb, settings, NOW, NOW);
+        second.open(sentForAttached("/dev/bus/usb/001/004", false));
+        assertEquals(Arrays.asList(AdapterPickerController.Notice.USB_GONE,
+                AdapterPickerController.Notice.USB_NOT_SERIAL), host.notices);
+
+        assertEquals(PickerTab.USB, picker.tab());
+        assertEquals(PickerTab.USB, second.tab());
+        assertEquals(1, host.rows.get(PickerTab.USB).size());
+        assertNull(host.result);
+        assertTrue(usb.requests.isEmpty());
+    }
+
+    @Test
+    public void anAttachThatNamesNoDeviceOpensTheUsbTabAndWaitsForTheUser() {
+        source.usb.add(new DeviceSource.Attached("/dev/bus/usb/002/003", 0x1A86, 0x7523, null, "port-b"));
+        usb.granted.add("/dev/bus/usb/002/003");
+
+        picker.open(sentForAttached(null, false));
+
+        assertEquals(PickerTab.USB, picker.tab());
+        assertEquals(1, host.rows.get(PickerTab.USB).size());
+        assertNull(host.result);
+        assertTrue(host.notices.isEmpty());
+    }
+
+    @Test
+    public void aPickerCreatedAgainFromSavedStateKeepsTheUsbTabButChoosesNothing() {
+        source.usb.add(new DeviceSource.Attached("/dev/bus/usb/002/003", 0x1A86, 0x7523, null, "port-b"));
+
+        // The user refused the USB permission and turned the phone: same extras, saved state.
+        picker.open(sentForAttached("/dev/bus/usb/002/003", true));
+
+        assertEquals(PickerTab.USB, picker.tab());
+        assertEquals(1, host.rows.get(PickerTab.USB).size());
+        assertTrue("no second permission prompt", usb.requests.isEmpty());
+        assertNull(host.result);
+    }
+
+    @Test
+    public void aUserWhoLeftTheUsbTabBeforeTheListingArrivedChoosesAlone() {
+        final List<Runnable> queued = new ArrayList<>();
+        picker = new AdapterPickerController(host, source, usb, settings, queued::add, NOW);
+        source.usb.add(new DeviceSource.Attached("/dev/bus/usb/002/003", 0x1A86, 0x7523, null, "port-b"));
+        usb.granted.add("/dev/bus/usb/002/003");
+
+        picker.open(sentForAttached("/dev/bus/usb/002/003", false));
+        picker.show(PickerTab.NETWORK);
+        for (Runnable listing : new ArrayList<>(queued)) {
+            listing.run();
+        }
+        assertNull(host.result);
+
+        // Back on the USB tab the device is listed, not chosen for the user.
+        picker.show(PickerTab.USB);
+        for (Runnable listing : new ArrayList<>(queued)) {
+            listing.run();
+        }
+        assertNull(host.result);
+        assertTrue(host.notices.isEmpty());
+    }
+
+    @Test
+    public void theUsualRequestOpensTheBluetoothTabAndChoosesNothing() {
+        source.paired.add(new DeviceSource.Paired("OBDII", "00:11:22:33:44:01"));
+        source.usb.add(new DeviceSource.Attached("/dev/bus/usb/002/003", 0x1A86, 0x7523, null, "port-b"));
+        usb.granted.add("/dev/bus/usb/002/003");
+
+        picker.open(PickerRequest.fromExtras(null, null, false));
+
+        assertEquals(PickerTab.BLUETOOTH, picker.tab());
+        assertEquals(1, host.rows.get(PickerTab.BLUETOOTH).size());
+        assertNull(host.rows.get(PickerTab.USB));
+        assertNull(host.result);
+    }
+
     // ---- nicknames ------------------------------------------------------------------------
 
     @Test

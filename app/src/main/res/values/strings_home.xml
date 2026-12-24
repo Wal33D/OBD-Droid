@@ -44,7 +44,7 @@
 
     <string name="home_usb_attached_title">USB adapter plugged in</string>
     <string name="home_usb_attached_message">Connect to the USB adapter now?</string>
-    <string name="home_usb_attached_connect">Choose and connect</string>
+    <string name="home_usb_attached_connect">Connect</string>
 
     <string name="home_ecu_not_ready">Connect to the vehicle first: no ECU has answered yet.</string>
     <string name="home_test_control_loading">Asking the vehicle for its on-board tests…</string>

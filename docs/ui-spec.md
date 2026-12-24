@@ -244,7 +244,9 @@ vehicle footer, and the host for the Test Control view.
   in 9.2): open the main screen and offer to connect to that device. Each attach is
   offered once: a screen that the system creates again with the same intent (a
   configuration change, a restore from saved state, a reopen from the recent apps
-  list) does not ask a second time;
+  list) does not ask a second time. Accepting the offer opens the picker with a request
+  for that device (3.7, "Start request"), so the connection starts without the user
+  finding the USB tab and the device again;
 - notifications: the CSV logging service and the full-scan service open the main
   screen with `SINGLE_TOP | CLEAR_TOP`. A new intent while the screen runs must not
   restart or drop the connection;
@@ -664,6 +666,18 @@ device-list activities are declared in the manifest but no own code starts them.
 - the result extras of 3.1, unchanged;
 - runtime permissions (Bluetooth connect and scan, location where the platform needs
   it) through `PermissionManager`, with a clear message when refused.
+
+**Start request.** The screen that opens the picker can say what it starts with
+(`PickerRequest`, as string extras of the starting intent). Without a request the
+picker starts on the Bluetooth tab and waits for the user. For a USB adapter that was
+just plugged in (3.1) the request names the USB tab and the system's name of the
+device: the picker starts on the USB tab and, at its first USB listing, chooses that
+device as if its row had been tapped. It asks for the USB permission when the app does
+not hold it and returns the device once it does. A device that is gone by then, or is
+not a serial adapter, gets the usual message and the USB tab stays open. The device is
+chosen once: later listings choose nothing, and a picker that the system creates again
+from saved state keeps the USB tab but chooses nothing. An attach that names no device
+opens the USB tab only.
 
 **Stored medium.** The preference `comm_medium` holds how the phone reaches the
 adapter, as a number: 0 Bluetooth, 1 USB, 2 network (the Wi-Fi tab). The number is the

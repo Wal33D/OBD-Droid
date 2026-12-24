@@ -8,6 +8,8 @@ import android.bluetooth.BluetoothManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.hardware.usb.UsbDevice;
+import android.hardware.usb.UsbManager;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.Menu;
@@ -24,6 +26,7 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.IntentCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -46,12 +49,14 @@ import com.obddroid.ui.components.VehicleInfoFooter;
 import com.obddroid.ui.helpers.StateCleanupDialog;
 import com.obddroid.ui.model.OperatingMode;
 import com.obddroid.ui.model.UiPreferences;
+import com.obddroid.ui.picker.PickerRequest;
 import com.obddroid.utils.HelpDialogUtils;
 import com.obddroid.utils.SnackbarHelper;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -393,10 +398,18 @@ public class HomeActivity extends AppCompatActivity {
     // ---- connection --------------------------------------------------------------------------
 
     private void openPicker() {
+        openPicker(PickerRequest.usual());
+    }
+
+    private void openPicker(PickerRequest request) {
         // The picker takes over: a countdown still running must not connect behind it or open
         // a second one.
         countdown.stop();
-        picker.launch(new Intent(this, UnifiedAdapterSelectionActivity.class));
+        Intent start = new Intent(this, UnifiedAdapterSelectionActivity.class);
+        for (Map.Entry<String, String> extra : request.extras().entrySet()) {
+            start.putExtra(extra.getKey(), extra.getValue());
+        }
+        picker.launch(start);
     }
 
     private void onPicked(ActivityResult result) {
@@ -544,12 +557,23 @@ public class HomeActivity extends AppCompatActivity {
         String action = intent != null ? intent.getAction() : null;
         if (HomeIntents.actionFor(action, seenBefore, connector.isLinkUp())
                 == HomeIntents.Action.OFFER_USB_CONNECT) {
+            // Accepting connects to the adapter that was plugged in: the picker opens on its USB
+            // tab and chooses that device (ui-spec 3.1).
+            final PickerRequest request = PickerRequest.attachedUsb(attachedUsbName(intent));
             dialogBuilder().setTitle(R.string.home_usb_attached_title)
                     .setMessage(R.string.home_usb_attached_message)
-                    .setPositiveButton(R.string.home_usb_attached_connect, (d, w) -> openPicker())
+                    .setPositiveButton(R.string.home_usb_attached_connect,
+                            (d, w) -> openPicker(request))
                     .setNegativeButton(R.string.home_disconnect_no, null)
                     .show();
         }
+    }
+
+    /** The system's name of the USB device an attach intent is about, or null when it names none. */
+    private static String attachedUsbName(Intent intent) {
+        UsbDevice device = IntentCompat.getParcelableExtra(intent, UsbManager.EXTRA_DEVICE,
+                UsbDevice.class);
+        return device != null ? device.getDeviceName() : null;
     }
 
     /**

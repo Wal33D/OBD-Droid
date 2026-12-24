@@ -1,5 +1,6 @@
 package com.obddroid.link.android;
 
+import com.obddroid.link.VehicleLink;
 import com.obddroid.link.transport.PumpedTransport;
 import com.obddroid.link.transport.Transport;
 
@@ -49,11 +50,34 @@ public final class TcpTransport {
      * @throws IOException if the connection fails or times out
      */
     public static Transport open(SocketFactory factory, String host, int port) throws IOException {
+        return open(factory, host, port, new PendingSocket());
+    }
+
+    /** As {@link #open(String, int)}, for a link that may give the connection up while it opens. */
+    public static VehicleLink.TransportOpener opener(String host, int port) {
+        PendingSocket pending = new PendingSocket();
+        return new VehicleLink.TransportOpener() {
+            @Override
+            public Transport open() throws IOException {
+                return TcpTransport.open(SocketFactory.getDefault(), host, port, pending);
+            }
+
+            @Override
+            public void cancel() {
+                pending.cancel();
+            }
+        };
+    }
+
+    private static Transport open(SocketFactory factory, String host, int port, PendingSocket pending)
+            throws IOException {
         validate(host, port);
         Socket socket = factory.createSocket();
         try {
+            pending.connecting(socket);
             socket.setTcpNoDelay(true);
             socket.connect(new InetSocketAddress(host.trim(), port), CONNECT_TIMEOUT_MILLIS);
+            pending.connected();
         } catch (IOException | RuntimeException e) {
             try {
                 socket.close();

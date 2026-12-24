@@ -47,11 +47,63 @@ public final class VehicleLink {
     /** Opens a transport. Runs on the I/O thread, so it may block (Bluetooth, TCP connect). */
     public interface TransportOpener {
         Transport open() throws IOException;
+
+        /**
+         * Gives up an {@link #open} in progress, or not started yet, because the connection is no
+         * longer wanted: open() should then throw soon. Called from any thread, also when nothing is
+         * opening. The I/O thread is interrupted as well, so only an open() that ignores interrupts
+         * (a socket connect) needs this.
+         */
+        default void cancel() {
+        }
     }
 
     /** Work on the client, run on the I/O thread. */
     public interface Task<T> {
         T run(ObdClient client);
+    }
+
+    /** One {@link #connect} call, until the next connect or disconnect ends it. */
+    private static final class Connection {
+        final TransportOpener opener;
+        final LinkListener listener;
+        /** Set by the thread that ends it; from then on nothing is sent and no event is reported. */
+        volatile boolean ended;
+
+        Connection(TransportOpener opener, LinkListener listener) {
+            this.opener = opener;
+            this.listener = listener;
+        }
+
+        /** The transport, failing as soon as the connection has ended; the I/O thread closes it. */
+        Transport gate(Transport transport) {
+            return new Transport() {
+                @Override
+                public void write(byte[] data) throws IOException {
+                    checkOpen();
+                    transport.write(data);
+                }
+
+                @Override
+                public int read(byte[] buffer, long timeoutMillis) throws IOException {
+                    checkOpen();
+                    int n = transport.read(buffer, timeoutMillis);
+                    checkOpen();
+                    return n;
+                }
+
+                @Override
+                public void close() throws IOException {
+                    transport.close();
+                }
+            };
+        }
+
+        private void checkOpen() throws IOException {
+            if (ended) {
+                throw new IOException("disconnected by the app");
+            }
+        }
     }
 
     /** How the I/O thread waits for the next due poll; tests replace it to move a virtual clock. */
@@ -77,9 +129,12 @@ public final class VehicleLink {
     private final Object lock = new Object();
     private final ArrayDeque<LinkCall<?>> queue = new ArrayDeque<>();
     private boolean shutdown;
+    /** The connection asked for last, or null after a disconnect. Guarded by {@link #lock}. */
+    private Connection latest;
     private final Thread worker;
 
     // Owned by the I/O thread.
+    private Connection connection;
     private ObdClient client;
     private Poller poller;
     private PollPlan plan;
@@ -100,6 +155,9 @@ public final class VehicleLink {
     private final LinkListener clientListener = new LinkListener() {
         @Override
         public void onStateChanged(LinkState previous, LinkState current) {
+            if (connection.ended) {
+                return; // the call that ended it reports DISCONNECTED
+            }
             clientState = current;
             if (current == LinkState.NO_VEHICLE_DATA) {
                 recheckDelay = RECHECK_FIRST_MILLIS;
@@ -113,8 +171,14 @@ public final class VehicleLink {
 
         @Override
         public void onInitStep(int step, String command, String outcome) {
+            if (connection.ended) {
+                return;
+            }
             for (LinkListener l : listeners) {
                 l.onInitStep(step, command, outcome);
+            }
+            if (connection.listener != null) {
+                connection.listener.onInitStep(step, command, outcome);
             }
         }
     };
@@ -201,27 +265,46 @@ public final class VehicleLink {
 
     /**
      * Opens the transport and runs initialisation (spec 4.2) on the I/O thread. A connection
-     * already open is closed first. An earlier {@link #stopPolling()} does not carry over: the new
-     * connection reports the vehicle's own state.
+     * already open or opening is ended first, as by {@link #disconnect()}. An earlier
+     * {@link #stopPolling()} does not carry over: the new connection reports the vehicle's own state.
      *
      * @param adapterId names the adapter for the supported-PID cache when the vehicle has no VIN
      *     (Bluetooth address, host and port); null uses the adapter's identity line
      */
     public LinkCall<InitResult> connect(TransportOpener opener, LinkOptions options, String adapterId) {
-        return enqueue("connect", () -> {
+        return connect(opener, options, adapterId, null);
+    }
+
+    /**
+     * As above, with a listener for this connection's events only, called after the others. It hears
+     * nothing of the connections before, and nothing once a disconnect() or another connect() ended
+     * this one, except an event already being delivered at that moment.
+     */
+    public LinkCall<InitResult> connect(TransportOpener opener, LinkOptions options, String adapterId,
+            LinkListener own) {
+        Connection wanted = new Connection(opener, own);
+        return replaceConnection("connect", wanted, () -> {
             closeClient();
+            setLinkState(LinkState.DISCONNECTED);
+            if (wanted.ended) {
+                return endedResult();
+            }
             pollingStopped = false;
             asleep = false;
+            connection = wanted;
             setLinkState(LinkState.CONNECTING);
             Transport transport;
             try {
                 transport = opener.open();
             } catch (IOException | RuntimeException e) {
+                if (wanted.ended) {
+                    return endedResult();
+                }
                 log.debug("opening the transport failed: " + e);
                 setLinkState(LinkState.DISCONNECTED);
                 return new InitResult(LinkState.DISCONNECTED, ObdError.LINK_LOST, null, null, null);
             }
-            ObdClient c = new ObdClient(transport, clock, options, table, log);
+            ObdClient c = new ObdClient(wanted.gate(transport), clock, options, table, log);
             c.addListener(clientListener);
             c.addRawListener(rawForwarder);
             if (cache != null) {
@@ -232,9 +315,17 @@ public final class VehicleLink {
             poller.setPlan(plan);
             pollIdle = false;
             InitResult r = c.initialize();
+            if (wanted.ended) {
+                return endedResult();
+            }
             snapshot();
             return r;
         });
+    }
+
+    /** The outcome of a connection that was ended before its initialisation was over. */
+    private static InitResult endedResult() {
+        return new InitResult(LinkState.DISCONNECTED, ObdError.CANCELLED, null, null, null);
     }
 
     /** Opens an already constructed transport. */
@@ -242,9 +333,15 @@ public final class VehicleLink {
         return connect(() -> transport, options, adapterId);
     }
 
-    /** Stops polling and closes the transport. The plan is kept for the next connection. */
+    /**
+     * Stops polling and closes the transport. The plan is kept for the next connection.
+     *
+     * <p>A connection being opened or initialised, or a request in flight, is given up at once:
+     * nothing more is sent, its result is an error, and the next state is
+     * {@link LinkState#DISCONNECTED}.
+     */
     public LinkCall<Void> disconnect() {
-        return enqueue("disconnect", () -> {
+        return replaceConnection("disconnect", null, () -> {
             closeClient();
             setLinkState(LinkState.DISCONNECTED);
             return null;
@@ -463,6 +560,28 @@ public final class VehicleLink {
         return call;
     }
 
+    /**
+     * Queues a call that takes the place of the current connection, and ends that one now: the I/O
+     * thread is interrupted, so whatever it is doing for it stops, and then runs the queued call.
+     */
+    private <T> LinkCall<T> replaceConnection(String name, Connection next, LinkCall.Body<T> body) {
+        Connection old;
+        LinkCall<T> call;
+        synchronized (lock) {
+            call = enqueue(name, body);
+            old = latest;
+            latest = next;
+            if (old != null) {
+                old.ended = true;
+                worker.interrupt(); // under the lock: loop() clears it before the next call
+            }
+        }
+        if (old != null) {
+            old.opener.cancel();
+        }
+        return call;
+    }
+
     private void loop() {
         while (true) {
             LinkCall<?> call;
@@ -470,6 +589,9 @@ public final class VehicleLink {
             synchronized (lock) {
                 while (true) {
                     call = queue.poll();
+                    if (call != null) {
+                        Thread.interrupted(); // meant for the work before this call
+                    }
                     recheck = canRecheck();
                     if (call != null || recheck || canPoll()) {
                         break;
@@ -608,6 +730,7 @@ public final class VehicleLink {
         adapterInfo = null;
         protocol = null;
         supportedPids = null;
+        connection = null;
     }
 
     private void snapshot() {
@@ -635,6 +758,10 @@ public final class VehicleLink {
         state = next;
         for (LinkListener l : listeners) {
             l.onStateChanged(previous, next);
+        }
+        Connection c = connection;
+        if (c != null && c.listener != null && !c.ended) {
+            c.listener.onStateChanged(previous, next);
         }
     }
 }

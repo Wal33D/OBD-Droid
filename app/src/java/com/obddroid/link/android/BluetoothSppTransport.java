@@ -7,6 +7,7 @@ import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothSocket;
 import android.os.Build;
 
+import com.obddroid.link.VehicleLink;
 import com.obddroid.link.transport.PumpedTransport;
 import com.obddroid.link.transport.Transport;
 
@@ -50,8 +51,32 @@ public final class BluetoothSppTransport {
      * @throws IOException if neither the secure nor the insecure socket connects, or a permission
      *     is missing
      */
-    @SuppressLint("MissingPermission") // the caller holds requiredPermissions(); SecurityException is handled
     public static Transport open(BluetoothAdapter adapter, BluetoothDevice device) throws IOException {
+        return open(adapter, device, new PendingSocket());
+    }
+
+    /**
+     * As {@link #open(BluetoothAdapter, BluetoothDevice)}, for a link that may give the connection up
+     * while it opens: closing the socket aborts its connect().
+     */
+    public static VehicleLink.TransportOpener opener(BluetoothAdapter adapter, BluetoothDevice device) {
+        PendingSocket pending = new PendingSocket();
+        return new VehicleLink.TransportOpener() {
+            @Override
+            public Transport open() throws IOException {
+                return BluetoothSppTransport.open(adapter, device, pending);
+            }
+
+            @Override
+            public void cancel() {
+                pending.cancel();
+            }
+        };
+    }
+
+    @SuppressLint("MissingPermission") // the caller holds requiredPermissions(); SecurityException is handled
+    private static Transport open(BluetoothAdapter adapter, BluetoothDevice device, PendingSocket pending)
+            throws IOException {
         if (device == null) {
             throw new IOException("no Bluetooth device");
         }
@@ -64,10 +89,10 @@ public final class BluetoothSppTransport {
         }
         BluetoothSocket socket;
         try {
-            socket = connect(device, true);
+            socket = connect(device, true, pending);
         } catch (IOException secureFailure) {
             try {
-                socket = connect(device, false);
+                socket = connect(device, false, pending); // fails at once if cancelled
             } catch (IOException insecureFailure) {
                 IOException e = new IOException("Bluetooth connection failed (secure: " + secureFailure.getMessage()
                         + "; insecure: " + insecureFailure.getMessage() + ")", insecureFailure);
@@ -80,12 +105,15 @@ public final class BluetoothSppTransport {
     }
 
     @SuppressLint("MissingPermission") // SecurityException becomes an IOException below
-    private static BluetoothSocket connect(BluetoothDevice device, boolean secure) throws IOException {
+    private static BluetoothSocket connect(BluetoothDevice device, boolean secure, PendingSocket pending)
+            throws IOException {
         BluetoothSocket socket = null;
         try {
             socket = secure ? device.createRfcommSocketToServiceRecord(SPP_UUID)
                     : device.createInsecureRfcommSocketToServiceRecord(SPP_UUID);
+            pending.connecting(socket);
             socket.connect();
+            pending.connected();
             return socket;
         } catch (SecurityException e) {
             closeQuietly(socket);

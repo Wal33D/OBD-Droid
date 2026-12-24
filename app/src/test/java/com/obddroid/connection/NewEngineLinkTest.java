@@ -25,6 +25,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -44,6 +45,11 @@ public class NewEngineLinkTest {
 
     /** How long a test waits for an event: generous, so a loaded machine does not fail it. */
     private static final long WAIT_MS = 30_000;
+
+    /** What a fake vehicle returns to leave a command without any reply. */
+    private static final String NO_REPLY = "(no reply)";
+    /** Recorded among the received commands when the link closes the connection. */
+    private static final String CLOSED = "(closed)";
 
     /** Notified whenever a listener or the fake adapter records something. */
     private final Object events = new Object();
@@ -252,8 +258,87 @@ public class NewEngineLinkTest {
         }
     }
 
+    @Test
+    public void disconnectingDuringInitialisationEndsItAtOnce() throws Exception {
+        List<String> received = new CopyOnWriteArrayList<>();
+        try (ServerSocket server = new ServerSocket(0)) {
+            startSilentVehicle(server, received);
+            link.connectNetwork("127.0.0.1", server.getLocalPort());
+            await("0100", received, () -> received.contains("0100"));
+            link.disconnect();
+            assertEquals(ConnectionState.OFFLINE, link.state());
+            await("the socket to close", received, () -> received.contains(CLOSED));
+            awaitStatus("DISCONNECTED");
+        }
+        // No resend of 0100 after its timeout, and none of the commands that would follow.
+        assertEquals("sent: " + received, received.indexOf("0100") + 1, received.indexOf(CLOSED));
+        assertEquals(Arrays.asList(ConnectionState.CONNECTING, ConnectionState.CONNECTED, ConnectionState.OFFLINE),
+                states);
+        assertTrue("a wanted disconnect is not reported: " + messages, messages.isEmpty());
+    }
+
+    @Test
+    public void anotherAdapterAfterADisconnectHearsNothingOfTheFirst() throws Exception {
+        List<String> received = new CopyOnWriteArrayList<>();
+        try (ServerSocket first = new ServerSocket(0); ServerSocket second = new ServerSocket(0)) {
+            startSilentVehicle(first, received);
+            startVehicle(second, new CopyOnWriteArrayList<>());
+            link.connectNetwork("127.0.0.1", first.getLocalPort());
+            await("0100", received, () -> received.contains("0100"));
+            link.disconnect();
+            link.connectNetwork("127.0.0.1", second.getLocalPort());
+            awaitStatus("VEHICLE_CONNECTED");
+            assertEquals(Arrays.asList(ConnectionState.CONNECTING, ConnectionState.CONNECTED, ConnectionState.OFFLINE,
+                    ConnectionState.CONNECTING, ConnectionState.CONNECTED), states);
+            assertTrue("messages: " + messages, messages.isEmpty());
+        }
+    }
+
+    /** Home takes an OFFLINE while it wants a connection as "connection lost". */
+    @Test
+    public void switchingAdaptersWithoutADisconnectNeverReportsOffline() throws Exception {
+        try (ServerSocket first = new ServerSocket(0); ServerSocket second = new ServerSocket(0)) {
+            startVehicle(first, new CopyOnWriteArrayList<>());
+            startVehicle(second, new CopyOnWriteArrayList<>());
+            link.connectNetwork("127.0.0.1", first.getLocalPort());
+            awaitStatus("VEHICLE_CONNECTED");
+            statuses.clear();
+            link.connectNetwork("127.0.0.1", second.getLocalPort());
+            awaitStatus("VEHICLE_CONNECTED");
+            assertEquals(Arrays.asList(ConnectionState.CONNECTING, ConnectionState.CONNECTED,
+                    ConnectionState.CONNECTING, ConnectionState.CONNECTED), states);
+            assertTrue("messages: " + messages, messages.isEmpty());
+        }
+    }
+
+    @Test
+    public void anAdapterThatHangsUpIsStillReportedAsLost() throws Exception {
+        try (ServerSocket server = new ServerSocket(0)) {
+            Thread adapter = new Thread(() -> {
+                try (Socket s = server.accept()) {
+                    s.getInputStream().read();
+                } catch (IOException e) {
+                    // the link closed first
+                }
+            }, "fake-elm");
+            adapter.setDaemon(true);
+            adapter.start();
+            link.connectNetwork("127.0.0.1", server.getLocalPort());
+            await("the message", messages, () -> messages.contains("connection lost"));
+            assertEquals(ConnectionState.OFFLINE, link.state());
+        }
+    }
+
     private String lastStatus() {
         return statuses.get(statuses.size() - 1);
+    }
+
+    /** An adapter that answers, on a vehicle whose 0100 never gets a reply. */
+    private void startSilentVehicle(ServerSocket server, List<String> received) {
+        Thread adapter = new Thread(() -> fakeElm(server, received,
+                command -> command.startsWith("0100") ? NO_REPLY : null), "fake-elm");
+        adapter.setDaemon(true);
+        adapter.start();
     }
 
     /** Starts {@link #fakeElm} with an engine ECU behind it that supports PID 0C only. */
@@ -285,7 +370,8 @@ public class NewEngineLinkTest {
 
     /**
      * A minimal ELM327 on the first connection: what {@code vehicle} answers, else a banner for
-     * ATZ, OK for other AT commands, NO DATA for requests. Records every command it receives.
+     * ATZ, OK for other AT commands, NO DATA for requests. Records every command it receives, and
+     * {@link #CLOSED} when the connection ends.
      */
     private void fakeElm(ServerSocket server, List<String> received, Function<String, String> vehicle) {
         try (Socket s = server.accept()) {
@@ -308,6 +394,9 @@ public class NewEngineLinkTest {
                 record(received, command);
                 String answer = vehicle.apply(command);
                 String reply;
+                if (NO_REPLY.equals(answer)) {
+                    continue;
+                }
                 if (answer != null) {
                     reply = answer + "\r\r>";
                 } else if (command.equals("ATZ") || command.equals("ATWS")) {
@@ -323,6 +412,7 @@ public class NewEngineLinkTest {
         } catch (IOException e) {
             // the link closed the connection
         }
+        record(received, CLOSED);
     }
 
     private void awaitStatus(String status) throws InterruptedException {

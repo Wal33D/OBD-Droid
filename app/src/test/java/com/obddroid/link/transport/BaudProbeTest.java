@@ -3,6 +3,7 @@ package com.obddroid.link.transport;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import com.obddroid.link.VirtualClock;
 
@@ -81,6 +82,20 @@ public class BaudProbeTest {
         FakeLine line = new FakeLine(9600, "\u00F8\u0086>");
         assertEquals(9600, BaudProbe.find(line, line, line.clock));
         assertEquals(java.util.Arrays.asList(38400, 9600), line.rates);
+    }
+
+    @Test
+    public void anInterruptEndsTheProbe() {
+        FakeLine line = new FakeLine(57600, "");
+        Thread.currentThread().interrupt();
+        try {
+            BaudProbe.find(line, line, line.clock);
+            fail("probed on after an interrupt");
+        } catch (IOException expected) {
+            assertEquals(1, line.rates.size());
+        } finally {
+            assertTrue("the interrupt stays set for the caller", Thread.interrupted());
+        }
     }
 
     @Test

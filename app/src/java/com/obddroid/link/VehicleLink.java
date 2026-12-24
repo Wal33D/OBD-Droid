@@ -519,7 +519,10 @@ public final class VehicleLink {
         return submitObd("discover", c -> c.discoverSupported(service));
     }
 
-    /** Addresses one ECU physically (C13). */
+    /**
+     * Addresses one ECU physically (C13). The selection lasts until {@link #selectAllEcus} or the
+     * next adapter reset, which the state leaving {@link LinkState#ECU_SELECTED} shows (spec 4.5).
+     */
     public LinkCall<ObdResult<Integer>> selectEcu(int ecu) {
         return submitObd("select ECU", c -> c.selectEcu(ecu));
     }

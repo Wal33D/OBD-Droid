@@ -981,6 +981,87 @@ public class ObdClientTest {
         assertEquals(0, t.remainingExpectations());
     }
 
+    /** Spec 4.5: the reset puts the adapter back on functional addressing, so no ECU is selected. */
+    @Test
+    public void adapterResetForgetsTheSelectedEcu() {
+        ObdClient client = connectedCan(t);
+        t.expect("ATSH7E0", "OK\r\r>").expect("ATCRA7E8", "OK\r\r>");
+        assertTrue(client.selectEcu(0x7E8).isOk());
+        final List<String> seen = new ArrayList<>();
+        client.addListener(new LinkListener() {
+            @Override
+            public void onStateChanged(LinkState previous, LinkState current) {
+                seen.add(current + " " + (client.selectedEcu() == EcuMessage.UNKNOWN_ECU ? "all" : "one"));
+            }
+
+            @Override
+            public void onInitStep(int step, String command, String outcome) {
+            }
+        });
+        t.expect("010C", "LV RESET\r\r>");
+        expectAdapterInit(t, "ATAT1", "AT@1", null);
+        expectCanVehicle(t);
+        assertEquals(ObdError.ADAPTER_RESET, client.readCurrent(0x0C).error());
+        assertEquals("nothing is sent to select the ECU again", 0, t.remainingExpectations());
+        assertEquals(EcuMessage.UNKNOWN_ECU, client.selectedEcu());
+        assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
+        assertEquals(Arrays.asList("ADAPTER_INIT all", "ADAPTER_READY all", "SEARCHING all", "VEHICLE_CONNECTED all"),
+                seen);
+
+        // The caller selects again; with no filter left in the adapter, "?" to ATCRA is no failure.
+        t.expect("ATSH7E0", "OK\r\r>").expect("ATCRA7E8", "?\r\r>");
+        assertTrue(client.selectEcu(0x7E8).isOk());
+        assertEquals(0x7E8, client.selectedEcu());
+        assertEquals(LinkState.ECU_SELECTED, client.state());
+    }
+
+    @Test
+    public void resetOnErrorCountForgetsTheSelectedEcu() {
+        ObdClient client = connectedCan(t, LinkOptions.builder().resetOnErrorCount(2));
+        t.expect("ATSH7E0", "OK\r\r>").expect("ATCRA7E8", "OK\r\r>");
+        assertTrue(client.selectEcu(0x7E8).isOk());
+        t.expect("010C", "7F 01 22\r\r>").expect("010C", "7F 01 22\r\r>");
+        expectAdapterInit(t, "ATAT1", "AT@1", null);
+        expectCanVehicle(t);
+        client.readCurrent(0x0C);
+        assertEquals(0x7E8, client.selectedEcu());
+        client.readCurrent(0x0C);
+        assertEquals(0, t.remainingExpectations());
+        assertEquals(EcuMessage.UNKNOWN_ECU, client.selectedEcu());
+        assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
+    }
+
+    /** The vehicle is silent when init runs again; its first answer later is to a request to all ECUs. */
+    @Test
+    public void silentVehicleAfterAnAdapterResetComesBackWithNoEcuSelected() {
+        ObdClient client = connectedCan(t);
+        t.expect("ATSH7E0", "OK\r\r>").expect("ATCRA7E8", "OK\r\r>");
+        assertTrue(client.selectEcu(0x7E8).isOk());
+        t.expect("010C", "LV RESET\r\r>");
+        expectAdapterInit(t, "ATAT1", "AT@1", null);
+        t.expect("0100", "NO DATA\r\r>");
+        assertEquals(ObdError.ADAPTER_RESET, client.readCurrent(0x0C).error());
+        assertEquals(LinkState.NO_VEHICLE_DATA, client.state());
+
+        t.expect("010C", "41 0C 1A F8\r\r>");
+        assertTrue(client.readCurrent(0x0C).isOk());
+        assertEquals("the answer came to a request sent to all ECUs", LinkState.VEHICLE_CONNECTED, client.state());
+        assertEquals(EcuMessage.UNKNOWN_ECU, client.selectedEcu());
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    /** The same when the adapter does not come back from the reset: the selection does not outlive it. */
+    @Test
+    public void adapterSilentAfterAResetHasNoEcuSelected() {
+        ObdClient client = connectedCan(t);
+        t.expect("ATSH7E0", "OK\r\r>").expect("ATCRA7E8", "OK\r\r>");
+        assertTrue(client.selectEcu(0x7E8).isOk());
+        t.expect("010C", "LV RESET\r\r>").expect("ATZ", Reply.silence()).expect("ATWS", Reply.silence());
+        assertEquals(ObdError.ADAPTER_RESET, client.readCurrent(0x0C).error());
+        assertEquals(LinkState.DISCONNECTED, client.state());
+        assertEquals(EcuMessage.UNKNOWN_ECU, client.selectedEcu());
+    }
+
     @Test
     public void customValuesAreNeverSent() {
         ObdClient client = connectedCan(t);

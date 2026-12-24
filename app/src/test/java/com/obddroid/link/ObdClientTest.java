@@ -450,6 +450,116 @@ public class ObdClientTest {
     }
 
     @Test
+    public void noDataWithTheIgnitionOffKeepsMultiPidForAnEcuThatAcceptedIt() {
+        // obd-z8e: the ECU took a shared request, then the ignition goes off and every request
+        // gets NO DATA. That says nothing about multi-PID requests (spec 5.2, quirk Q-09).
+        ObdClient client = connectedCan(t);
+        int start = t.sent().size();
+        t.expect("010C0D", "41 0C 1A F8 0D 3C\r\r>")
+                .expect("010C0D", "NO DATA\r\r>")
+                .expect("010C", "NO DATA\r\r>")
+                .expect("010D", "NO DATA\r\r>");
+        assertEquals(2, client.readCurrent(0x0C, 0x0D).value().size());
+        assertEquals(Boolean.TRUE, client.multiPidAccepted());
+
+        assertEquals(ObdError.NO_DATA, client.readCurrent(0x0C, 0x0D).error());
+        assertEquals(0, t.remainingExpectations());
+        assertEquals(Boolean.TRUE, client.multiPidAccepted());
+
+        // Ignition back on: the two PIDs share one request again.
+        t.expect("010C0D", "41 0C 1A F8 0D 3C\r\r>");
+        ObdResult<List<DecodedValue>> r = client.readCurrent(0x0C, 0x0D);
+        assertEquals(2, r.value().size());
+        assertNumber("1726.00", r.value().get(0));
+        assertNumber("60", r.value().get(1));
+        assertEquals(0, t.remainingExpectations());
+        assertEquals(list("010C0D", "010C0D", "010C", "010D", "010C0D"), tail(t.sent(), t.sent().size() - start));
+        assertEquals(Boolean.TRUE, client.multiPidAccepted());
+    }
+
+    @Test
+    public void sharedRequestThatFailsWithItsSinglePidRetriesDecidesNothing() {
+        // obd-z8e: no shared request was accepted yet and the single-PID requests fail as well,
+        // so the ECU has not shown that it answers one PID at a time only.
+        ObdClient client = connectedCan(t);
+        int start = t.sent().size();
+        t.expect("010C0D", "NO DATA\r\r>")
+                .expect("010C", "NO DATA\r\r>")
+                .expect("010D", "NO DATA\r\r>");
+        assertEquals(ObdError.NO_DATA, client.readCurrent(0x0C, 0x0D).error());
+        assertEquals(0, t.remainingExpectations());
+        assertNull(client.multiPidAccepted());
+
+        // The next round asks for both in one request again, and this ECU answers it.
+        t.expect("010C0D", "41 0C 1A F8 0D 3C\r\r>");
+        assertEquals(2, client.readCurrent(0x0C, 0x0D).value().size());
+        assertEquals(0, t.remainingExpectations());
+        assertEquals(list("010C0D", "010C", "010D", "010C0D"), tail(t.sent(), t.sent().size() - start));
+        assertEquals(Boolean.TRUE, client.multiPidAccepted());
+    }
+
+    @Test
+    public void q09_fallBackIsDecidedOnceASinglePidRequestAnswersWhatTheSharedOneDidNot() {
+        // A Q-09 ECU with the ignition off at first: undecided while nothing answers, single-PID
+        // requests for the session from the first round where one PID alone is answered.
+        ObdClient client = connectedCan(t);
+        int start = t.sent().size();
+        t.expect("010C0D", "NO DATA\r\r>")
+                .expect("010C", "NO DATA\r\r>")
+                .expect("010D", "NO DATA\r\r>");
+        assertFalse(client.readCurrent(0x0C, 0x0D).isOk());
+        assertNull(client.multiPidAccepted());
+
+        t.expect("010C0D", "NO DATA\r\r>")
+                .expect("010C", "41 0C 1A F8\r\r>")
+                .expect("010D", "41 0D 3C\r\r>");
+        assertEquals(2, client.readCurrent(0x0C, 0x0D).value().size());
+        assertEquals(Boolean.FALSE, client.multiPidAccepted());
+
+        t.expect("010C", "41 0C 1A F8\r\r>")
+                .expect("010D", "41 0D 3C\r\r>");
+        assertEquals(2, client.readCurrent(0x0C, 0x0D).value().size());
+        assertEquals(0, t.remainingExpectations());
+        assertEquals(list("010C0D", "010C", "010D", "010C0D", "010C", "010D", "010C", "010D"),
+                tail(t.sent(), t.sent().size() - start));
+        assertEquals(Boolean.FALSE, client.multiPidAccepted());
+    }
+
+    @Test
+    public void incompleteSharedReplyDecidesNothingWhenTheMissingPidsFailSinglyToo() {
+        // The ECU answered only the first PID of three; the other two get NO DATA alone as well
+        // (it does not support them), so nothing shows that it refuses shared requests.
+        ObdClient client = connectedCan(t);
+        t.expect("010C0D05", "41 0C 1A F8\r\r>")
+                .expect("010D", "NO DATA\r\r>")
+                .expect("0105", "NO DATA\r\r>");
+        ObdResult<List<DecodedValue>> r = client.readCurrent(0x0C, 0x0D, 0x05);
+        assertEquals(1, r.value().size());
+        assertNumber("1726.00", r.value().get(0));
+        assertEquals(0, t.remainingExpectations());
+        assertNull(client.multiPidAccepted());
+    }
+
+    @Test
+    public void anEcuThatAcceptedAMultiPidRequestKeepsBatchingAfterOneFailedSharedRequest() {
+        // Spec 5.2: batching is on once the ECU accepted a multi-PID request. A later shared
+        // request that fails while the single-PID retries answer does not turn it off.
+        ObdClient client = connectedCan(t);
+        int start = t.sent().size();
+        t.expect("010C0D", "41 0C 1A F8 0D 3C\r\r>")
+                .expect("010C0D", "NO DATA\r\r>")
+                .expect("010C", "41 0C 1A F8\r\r>")
+                .expect("010D", "41 0D 3C\r\r>")
+                .expect("010C0D", "41 0C 1A F8 0D 3C\r\r>");
+        assertEquals(2, client.readCurrent(0x0C, 0x0D).value().size());
+        assertEquals(2, client.readCurrent(0x0C, 0x0D).value().size());
+        assertEquals(Boolean.TRUE, client.multiPidAccepted());
+        assertEquals(2, client.readCurrent(0x0C, 0x0D).value().size());
+        assertEquals(0, t.remainingExpectations());
+        assertEquals(list("010C0D", "010C0D", "010C", "010D", "010C0D"), tail(t.sent(), t.sent().size() - start));
+    }
+
+    @Test
     public void pidOfUnknownLengthIsRequestedAloneAndBatchingStaysOn() {
         // obd-cj3: the PID table lists neither 64 nor 66, so nothing says where their data ends
         // in a shared reply. The vehicle supports 0C, 0D, 64 and 66.

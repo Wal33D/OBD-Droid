@@ -52,7 +52,7 @@
     <string name="picker_settings_title_usb">USB adapter settings</string>
     <string name="picker_settings_title_network">Wi-Fi adapter settings</string>
     <string name="picker_settings_protocol">Vehicle protocol</string>
-    <string name="picker_settings_secure">Try a secure Bluetooth connection first</string>
+    <string name="picker_settings_secure">Only use a secure Bluetooth connection (no insecure retry)</string>
     <string name="picker_settings_baud">Serial speed (baud)</string>
     <string name="picker_settings_usb_note">Android asks for USB access the first time you choose a USB adapter.</string>
     <string name="picker_settings_network_note">The address and port are typed on the Wi-Fi tab.</string>

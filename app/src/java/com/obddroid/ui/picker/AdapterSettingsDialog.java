@@ -20,7 +20,7 @@ import java.util.List;
 
 /**
  * The picker's per-tab settings: the preferred vehicle protocol for every tab, plus the
- * secure-first Bluetooth switch or the USB serial speed, and a shortcut to the system's
+ * secure-only Bluetooth switch or the USB serial speed, and a shortcut to the system's
  * Bluetooth or Wi-Fi settings. Values go to {@link PickerSettings}.
  */
 public final class AdapterSettingsDialog {

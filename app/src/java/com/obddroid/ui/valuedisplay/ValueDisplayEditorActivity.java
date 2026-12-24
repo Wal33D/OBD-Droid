@@ -34,9 +34,7 @@ import com.google.android.material.textfield.TextInputLayout;
 import com.obddroid.R;
 import com.obddroid.connection.LinkService;
 import com.obddroid.connection.LiveValues;
-import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.decode.Units;
-import com.obddroid.link.elm.EcuMessage;
 import com.obddroid.link.value.ValueDefinition;
 import com.obddroid.link.value.ValueKey;
 import com.obddroid.link.value.ValueStore;
@@ -113,7 +111,7 @@ public final class ValueDisplayEditorActivity extends AppCompatActivity {
         ValueKey key = ValueKeys.tryParse(getIntent().getStringExtra(EXTRA_VALUE_KEY));
         ValueDefinition definition = key == null ? null
                 : values.definition(key.service(), key.pid(), key.field());
-        if (key == null || (definition == null && currentValue(key) == null)) {
+        if (key == null || (definition == null && ValueDisplayEditor.reading(values, key) == null)) {
             setContentView(missingView());
             return;
         }
@@ -463,18 +461,9 @@ public final class ValueDisplayEditorActivity extends AppCompatActivity {
     }
 
     private void showCurrent() {
-        DecodedValue v = currentValue(editor.key());
-        currentView.setText(v == null ? getString(R.string.value_display_no_value)
-                : getString(R.string.value_display_current, v.display(unitSystem)));
-    }
-
-    /** The value under the key; for a key without an ECU, the newest from any ECU. */
-    private DecodedValue currentValue(ValueKey key) {
-        DecodedValue v = values.get(key);
-        if (v == null && key.ecu() == EcuMessage.UNKNOWN_ECU) {
-            v = values.latest(key.service(), key.pid(), key.field());
-        }
-        return v;
+        String now = editor.currentText(values);
+        currentView.setText(now == null ? getString(R.string.value_display_no_value)
+                : getString(R.string.value_display_current, now));
     }
 
     // ---- live value (ui-spec 2.7: observe while started, post to the main thread) --------------
@@ -486,19 +475,8 @@ public final class ValueDisplayEditorActivity extends AppCompatActivity {
             return;
         }
         final ValueKey key = editor.key();
-        subscription = values.observe(key.service(), key.pid(), new ValueStore.Observer() {
-            @Override
-            public void onValue(ValueKey arrived, DecodedValue value, long atMillis) {
-                if (arrived.field().equals(key.field())) {
-                    uiThread.post(ValueDisplayEditorActivity.this::showCurrentWhileStarted);
-                }
-            }
-
-            @Override
-            public void onCleared(int service) {
-                uiThread.post(ValueDisplayEditorActivity.this::showCurrentWhileStarted);
-            }
-        });
+        subscription = values.observe(key.service(), key.pid(), editor.currentObserver(
+                () -> uiThread.post(ValueDisplayEditorActivity.this::showCurrentWhileStarted)));
         showCurrent();
     }
 

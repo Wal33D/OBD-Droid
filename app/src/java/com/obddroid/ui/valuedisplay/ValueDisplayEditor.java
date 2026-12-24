@@ -1,12 +1,16 @@
 package com.obddroid.ui.valuedisplay;
 
+import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.decode.Units;
+import com.obddroid.link.elm.EcuMessage;
 import com.obddroid.link.value.ValueDefinition;
 import com.obddroid.link.value.ValueKey;
+import com.obddroid.link.value.ValueStore;
 import com.obddroid.ui.model.DisplayPreferences;
 import com.obddroid.ui.model.DisplayPreferencesStore;
 import com.obddroid.ui.model.ScaleRange;
 import com.obddroid.ui.model.ValuePalette;
+import com.obddroid.ui.valueviews.ValueFormat;
 
 import java.text.DecimalFormat;
 import java.text.NumberFormat;
@@ -23,7 +27,8 @@ import java.util.Locale;
  * from the values seen when the definition has none) and the palette colour; the screen shows
  * those defaults as hints. The scale is typed in the unit system chosen in settings and stored
  * in metric units, as {@link DisplayPreferences} keeps it. Numbers are read and written in the
- * device locale. Not thread-safe; use it on the screen's thread.
+ * device locale. It also gives the text of the value's current reading (2.6). Not thread-safe;
+ * use it on the screen's thread.
  */
 public final class ValueDisplayEditor {
 
@@ -282,6 +287,69 @@ public final class ValueDisplayEditor {
     }
 
     // Cancel needs no method: the form only reaches the store through save() and reset().
+
+    // ---- the current value (ui-spec 2.6) -------------------------------------------------------
+
+    /** The reading under the key; for a key without an ECU, the newest from any ECU. Null when none. */
+    public static DecodedValue reading(ValueStore values, ValueKey key) {
+        DecodedValue v = values.get(key);
+        if (v == null && key.ecu() == EcuMessage.UNKNOWN_ECU) {
+            v = values.latest(key.service(), key.pid(), key.field());
+        }
+        return v;
+    }
+
+    /**
+     * The value's reading as the "now" line shows it, or null before the first reading.
+     *
+     * <p>A value that is not available shows "n/a": the store no longer asks for its PID because
+     * it stopped answering (the last reading is still stored, and is not the current one), or the
+     * vehicle marked the reading so. A number is written as the gauges write it
+     * ({@link ValueFormat}): the reading's decimals, the device locale, no grouping; then the unit
+     * of the chosen unit system. A text reading is shown as it is.
+     */
+    public String currentText(ValueStore values) {
+        if (values.isUnavailable(key.service(), key.pid())) {
+            return ValueFormat.NOT_AVAILABLE;
+        }
+        DecodedValue v = reading(values, key);
+        if (v == null) {
+            return null;
+        }
+        if (!v.hasNumber()) {
+            return v.text() != null ? v.text() : ValueFormat.NOT_AVAILABLE;
+        }
+        Units.Measurement shown = Units.convert(v.value(), v.unit(), system);
+        String number = ValueFormat.number(shown.value, v.decimals(), locale);
+        return shown.unit == null || shown.unit.isEmpty() ? number : number + " " + shown.unit;
+    }
+
+    /**
+     * An observer for the value's service and PID that runs {@code changed} when
+     * {@link #currentText} may have a new answer: a reading of the value arrived, its PID stopped
+     * answering, or the store was cleared. {@code changed} runs on the thread that changed the
+     * store (ui-spec 2.7); the screen posts from it to its own.
+     */
+    public ValueStore.Observer currentObserver(final Runnable changed) {
+        return new ValueStore.Observer() {
+            @Override
+            public void onValue(ValueKey arrived, DecodedValue value, long atMillis) {
+                if (arrived.field().equals(key.field())) {
+                    changed.run();
+                }
+            }
+
+            @Override
+            public void onUnavailable(int service, int pid) {
+                changed.run();
+            }
+
+            @Override
+            public void onCleared(int service) {
+                changed.run();
+            }
+        };
+    }
 
     // ---- numbers -------------------------------------------------------------------------------
 

@@ -27,6 +27,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
@@ -180,7 +181,7 @@ public class CustomValuePollerTest {
 
     @Test
     public void aCustomValueIsRequestedAtItsPeriodAndItsFormulaResultIsStored() throws Exception {
-        try (ServerSocket server = new ServerSocket(0)) {
+        try (ServerSocket server = loopbackServer()) {
             startVehicle(server, command -> command.equals("221634") ? "62 16 34 01 F4" : null);
             ValueStore store = link.values();
             setCustomValues(custom(BOOST, "(A*256+B)/10", "22 16 34"));
@@ -212,7 +213,7 @@ public class CustomValuePollerTest {
 
     @Test
     public void refusedRequestsAndReservedPidNumbersNeverGoOnTheBus() throws Exception {
-        try (ServerSocket server = new ServerSocket(0)) {
+        try (ServerSocket server = loopbackServer()) {
             startVehicle(server, command -> command.equals("2101") ? "61 01 5A" : null);
             // the refused ones come first: they would be sent first
             setCustomValues(custom(BOOST, "A", "0400"), custom(OTHER, "A", "01F182"), custom(OIL, "A-48", "2101"));
@@ -232,7 +233,7 @@ public class CustomValuePollerTest {
 
     @Test
     public void aValueTheVehicleDoesNotAnswerIsLeftAloneAfterThreeTries() throws Exception {
-        try (ServerSocket server = new ServerSocket(0)) {
+        try (ServerSocket server = loopbackServer()) {
             // 221634 gets NO DATA, 2105 a negative response
             startVehicle(server, command -> command.equals("2101") ? "61 01 5A"
                     : command.equals("2105") ? "7F 21 12" : null);
@@ -261,7 +262,7 @@ public class CustomValuePollerTest {
 
     @Test
     public void valuesSetWhileLiveDataRunsAreReadAndReplacedOnesAreNot() throws Exception {
-        try (ServerSocket server = new ServerSocket(0)) {
+        try (ServerSocket server = loopbackServer()) {
             startVehicle(server, command -> command.equals("2101") ? "61 01 5A"
                     : command.equals("221634") ? "62 16 34 01 F4" : null);
             link.connectNetwork("127.0.0.1", server.getLocalPort());
@@ -287,7 +288,7 @@ public class CustomValuePollerTest {
     /** obd-9af: "Values to read" limits the custom values as it limits the standard PIDs. */
     @Test
     public void onlyTheCustomValuesTheUserChoseAreRead() throws Exception {
-        try (ServerSocket server = new ServerSocket(0)) {
+        try (ServerSocket server = loopbackServer()) {
             startVehicle(server, command -> command.equals("221634") ? "62 16 34 01 F4"
                     : command.equals("2101") ? "61 01 5A" : null);
             CustomValue boost = custom(BOOST, "(A*256+B)/10", "22 16 34");
@@ -361,6 +362,14 @@ public class CustomValuePollerTest {
             link.readCurrent(new int[] {0x0C}, (ObdResult<List<DecodedValue>> r) -> done.countDown());
             assertTrue(done.await(WAIT_MS, TimeUnit.MILLISECONDS));
         }
+    }
+
+    /**
+     * A listening socket on 127.0.0.1 only. One bound to every address can be given a port that
+     * another process already holds on 127.0.0.1, and that process then gets the connection.
+     */
+    private static ServerSocket loopbackServer() throws IOException {
+        return new ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"));
     }
 
     /**

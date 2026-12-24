@@ -39,6 +39,7 @@ import com.obddroid.link.value.ValueStore;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Executor;
@@ -100,6 +101,11 @@ public final class NewEngineLink extends AbstractObdLink {
     private List<CustomValue> allCustomValues = Collections.emptyList();
     /** The selection live data was last started with. Guarded by {@link #liveDataLock}. */
     private LiveSelection planned = LiveSelection.all();
+    /**
+     * The PIDs the screen that started live data last needs, chosen or not; empty for a plain
+     * start and once stopped. Guarded by {@link #liveDataLock}.
+     */
+    private Set<Integer> needed = Collections.emptySet();
 
     private volatile boolean demo;
     private volatile Supplier<LinkOptions> options = LinkOptions::defaults;
@@ -293,6 +299,7 @@ public final class NewEngineLink extends AbstractObdLink {
         synchronized (liveDataLock) {
             cancelStart();
             polling = false;
+            needed = Collections.emptySet();
             customValues.stop();
             link.sleep();
         }
@@ -395,21 +402,37 @@ public final class NewEngineLink extends AbstractObdLink {
     /**
      * Polls the supported PIDs the user chose to read ({@link #setLiveSelection}), and reads the
      * chosen custom values. The choice is read now, so a changed setting counts from the next
-     * start (the live data screen starts again whenever it comes to the front).
+     * start (the live data screen starts again whenever it comes to the front). PIDs a feature
+     * screen asked for with its own start are dropped.
      */
     @Override
     public void startLiveData() {
+        startLiveData(Collections.<Integer>emptySet());
+    }
+
+    /**
+     * As {@link #startLiveData()}, and polls the supported PIDs among {@code neededPids} as well,
+     * chosen or not: a feature screen gets the values it works with whatever "Values to read"
+     * says (docs/protocol-spec.md 11). They hold for this start, and for the next vehicle if the
+     * connection is lost meanwhile; the next start or stop drops them.
+     */
+    @Override
+    public void startLiveData(Set<Integer> neededPids) {
         LiveSelection chosen = currentSelection();
+        Set<Integer> needs = neededPids == null || neededPids.isEmpty()
+                ? Collections.<Integer>emptySet()
+                : Collections.unmodifiableSet(new HashSet<>(neededPids));
         LinkCall<ObdResult<SupportedPids>> discovery;
         synchronized (liveDataLock) {
             cancelStart();
+            needed = needs;
             discovery = link.discoverSupported(SERVICE_01);
             starting = discovery;
         }
         discovery.whenDone(new LinkCall.Callback<ObdResult<SupportedPids>>() {
             @Override
             public void onResult(ObdResult<SupportedPids> result) {
-                finishStart(discovery, livePlan(result, chosen), chosen);
+                finishStart(discovery, livePlan(result, chosen, needs), chosen);
             }
 
             @Override
@@ -439,15 +462,18 @@ public final class NewEngineLink extends AbstractObdLink {
 
     /**
      * A vehicle is connected. If live data was being polled when the last connection ended, it
-     * goes on, with the PIDs this vehicle supports rather than the last one's.
+     * goes on, with the PIDs this vehicle supports rather than the last one's, and with the PIDs
+     * the screen that started it needs.
      */
     private void resumeLiveData() {
+        Set<Integer> needs;
         synchronized (liveDataLock) {
             if (!polling || starting != null || link.pollPlan() != null) {
                 return;
             }
+            needs = needed;
         }
-        startLiveData();
+        startLiveData(needs);
     }
 
     /**
@@ -462,11 +488,12 @@ public final class NewEngineLink extends AbstractObdLink {
     }
 
     /**
-     * The supported PIDs with a chosen value; null if the vehicle named no PIDs to poll. A
-     * choice that leaves none of the supported PIDs gives an empty plan: live data is on, so
-     * the chosen custom values are read, and no standard PID is asked for.
+     * The supported PIDs with a chosen value, and those the screen needs; null if the vehicle
+     * named no PIDs to poll. A choice that leaves none of the supported PIDs gives an empty
+     * plan: live data is on, so the chosen custom values are read, and no standard PID is asked
+     * for.
      */
-    private PollPlan livePlan(ObdResult<SupportedPids> result, LiveSelection chosen) {
+    private PollPlan livePlan(ObdResult<SupportedPids> result, LiveSelection chosen, Set<Integer> needs) {
         if (result == null || !result.isOk() || result.value() == null) {
             log.info("new engine: no supported Service 01 PIDs to poll: "
                     + (result == null ? "no result" : result.error()));
@@ -477,7 +504,8 @@ public final class NewEngineLink extends AbstractObdLink {
         int count = 0;
         for (int pid : result.value().all()) {
             // Skip the "supported PIDs" bitmaps (00, 20, 40, ...): discovery has them already
-            if (pid % 0x20 != 0 && (chosenPids == null || chosenPids.contains(pid))) {
+            if (pid % 0x20 != 0
+                    && (chosenPids == null || chosenPids.contains(pid) || needs.contains(pid))) {
                 plan.add(pid);
                 count++;
             }
@@ -504,6 +532,7 @@ public final class NewEngineLink extends AbstractObdLink {
         synchronized (liveDataLock) {
             cancelStart();
             polling = false;
+            needed = Collections.emptySet();
             customValues.stop();
             link.stopPolling();
         }

@@ -226,9 +226,10 @@ public class FuelEconomyActivity extends AppCompatActivity {
         log.info("=== FuelEconomyActivity onResume() ===");
 
         // Always request live data polling to ensure OBD data is being collected,
-        // even when values are stored already (e.g. when navigating from LiveDataActivity)
+        // even when values are stored already (e.g. when navigating from LiveDataActivity).
+        // The PIDs this screen reads are polled even if "Values to read" leaves them out.
         try {
-            LinkService.get().link().startLiveData();
+            LinkService.get().link().startLiveData(FuelObdReader.PIDS);
         } catch (Exception e) {
             log.warning("Failed to request Live Data service: " + e.getMessage());
         }

@@ -420,6 +420,125 @@ public class NewEngineLinkTest {
         }
     }
 
+    /**
+     * obd-4c4: a feature screen names the PIDs it works with, and they are polled although the
+     * user did not choose to read them. The live data list still shows the chosen values only,
+     * and the next plain start polls the chosen values only.
+     */
+    @Test
+    public void aScreenGetsThePidsItNeedsWhateverTheUserChoseToRead() throws Exception {
+        List<String> received = new CopyOnWriteArrayList<>();
+        AtomicReference<Set<String>> saved = new AtomicReference<>(Collections.singleton("01/0C/value"));
+        link.setLiveSelection(() -> LiveSelection.of(saved.get(), link.values()));
+        try (ServerSocket server = new ServerSocket(0)) {
+            startVehicleWithSpeed(server, received);
+            link.connectNetwork("127.0.0.1", server.getLocalPort());
+            awaitStatus("VEHICLE_CONNECTED");
+
+            // Vehicle speed is needed and supported; coolant temperature (05) is needed, but
+            // this vehicle does not support it, so it is not asked for
+            link.startLiveData(new HashSet<>(Arrays.asList(0x0D, 0x05)));
+            await("the needed vehicle speed", received, () -> link.values().latest(0x01, 0x0D, "value") != null);
+            assertEquals(new HashSet<>(Arrays.asList(0x0C, 0x0D)), plannedPids());
+
+            List<Integer> shown = new ArrayList<>();
+            for (DecodedValue v : LiveValues.shown(link.values(), LiveSelection.of(saved.get(), link.values()))) {
+                shown.add(v.pid());
+            }
+            assertEquals("the live data list shows what was chosen", Collections.singletonList(0x0C), shown);
+
+            // A needed PID that is chosen too is polled once, like any other
+            link.startLiveData(Collections.singleton(0x0C));
+            await("the plan for engine speed alone", received,
+                    () -> Collections.singleton(0x0C).equals(plannedPids()));
+
+            // A choice that names nothing this vehicle supports still gives the screen its PIDs
+            saved.set(Collections.singleton("01/05/value"));
+            link.startLiveData(Collections.singleton(0x0D));
+            await("the plan for the needed vehicle speed alone", received,
+                    () -> Collections.singleton(0x0D).equals(plannedPids()));
+
+            // The live data screen starts without needs: the screen that had them is closed
+            saved.set(Collections.singleton("01/0C/value"));
+            link.startLiveData();
+            await("the plan for the chosen engine speed alone", received,
+                    () -> Collections.singleton(0x0C).equals(plannedPids()));
+
+            // No needs is the plain start
+            link.startLiveData(Collections.singleton(0x0D));
+            await("vehicle speed again", received,
+                    () -> new HashSet<>(Arrays.asList(0x0C, 0x0D)).equals(plannedPids()));
+            link.startLiveData(null);
+            await("engine speed alone again", received, () -> Collections.singleton(0x0C).equals(plannedPids()));
+            link.disconnect();
+        }
+    }
+
+    /** obd-4c4: with every value chosen (nothing saved), naming needed PIDs changes nothing. */
+    @Test
+    public void neededPidsAddNothingWhenEveryValueIsRead() throws Exception {
+        List<String> received = new CopyOnWriteArrayList<>();
+        try (ServerSocket server = new ServerSocket(0)) {
+            startVehicleWithSpeed(server, received);
+            link.connectNetwork("127.0.0.1", server.getLocalPort());
+            awaitStatus("VEHICLE_CONNECTED");
+
+            link.startLiveData(new HashSet<>(Arrays.asList(0x0D, 0x05)));
+            await("vehicle speed", received, () -> link.values().latest(0x01, 0x0D, "value") != null);
+            assertEquals(new HashSet<>(Arrays.asList(0x0C, 0x0D)), plannedPids());
+            link.disconnect();
+        }
+    }
+
+    /**
+     * obd-4c4: the screen that needs PIDs is still open when the connection is lost, so the next
+     * vehicle is polled for them too.
+     */
+    @Test
+    public void theNextVehicleIsPolledForTheNeededPidsToo() throws Exception {
+        List<String> toCarA = new CopyOnWriteArrayList<>();
+        List<String> toCarB = new CopyOnWriteArrayList<>();
+        link.setLiveSelection(() -> LiveSelection.of(Collections.singleton("01/0C/value"), link.values()));
+        try (ServerSocket first = new ServerSocket(0); ServerSocket second = new ServerSocket(0)) {
+            startVehicle(first, toCarA);
+            startVehicleWithSpeed(second, toCarB);
+            link.connectNetwork("127.0.0.1", first.getLocalPort());
+            awaitStatus("VEHICLE_CONNECTED");
+            link.startLiveData(Collections.singleton(0x0D));
+            await("car A's engine speed", toCarA, () -> link.values().latest(0x01, 0x0C, "value") != null);
+            assertEquals("car A has no vehicle speed to give", Collections.singleton(0x0C), plannedPids());
+            link.disconnect();
+            awaitStatus("DISCONNECTED");
+
+            link.connectNetwork("127.0.0.1", second.getLocalPort());
+            await("car B's vehicle speed", toCarB, () -> link.values().latest(0x01, 0x0D, "value") != null);
+            assertEquals(new HashSet<>(Arrays.asList(0x0C, 0x0D)), plannedPids());
+            link.disconnect();
+        }
+    }
+
+    /** obd-4c4: a stop ends the screen's needs; live data started again reads the chosen values. */
+    @Test
+    public void stoppingDropsTheNeededPids() throws Exception {
+        List<String> received = new CopyOnWriteArrayList<>();
+        link.setLiveSelection(() -> LiveSelection.of(Collections.singleton("01/0C/value"), link.values()));
+        try (ServerSocket server = new ServerSocket(0)) {
+            startVehicleWithSpeed(server, received);
+            link.connectNetwork("127.0.0.1", server.getLocalPort());
+            awaitStatus("VEHICLE_CONNECTED");
+            link.startLiveData(Collections.singleton(0x0D));
+            await("the needed vehicle speed", received, () -> link.values().latest(0x01, 0x0D, "value") != null);
+
+            link.stopActivity();
+            int before = Collections.frequency(received, "010C");
+            link.startLiveData();
+            await("engine speed, several times more", received,
+                    () -> Collections.frequency(received, "010C") >= before + 2);
+            assertEquals(Collections.singleton(0x0C), plannedPids());
+            link.disconnect();
+        }
+    }
+
     private Set<Integer> plannedPids() {
         PollPlan plan = link.vehicleLink().pollPlan();
         return plan == null ? null : plan.periods().keySet();

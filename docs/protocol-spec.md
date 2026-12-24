@@ -726,9 +726,26 @@ Transitions are delivered on a background thread. UI code must post to the main 
 | `elm_cmd_disable` | commands never to send |
 | `elm_reset_on_nrc` | error count before automatic re-init (9) |
 | `data_disable_max` | failures before a PID is suspended (5.2) |
-| `data_items` | which values to show/poll |
+| `data_items` | which values to show/poll; a feature screen's own PIDs are polled regardless (below) |
 | `measure_system` | metric / imperial (6.3) |
 | preferred protocol (picker) | `ATSPh` instead of `ATSP0` |
+
+**What `data_items` limits, and what it does not** (decided 2026-12-23, obd-4c4).
+The setting ("Values to read") limits the Live Data list, and what is polled when no feature
+screen is open. A feature screen always gets the values it needs while it is open, whatever
+is ticked:
+
+- A plain live data start polls the supported PIDs with a ticked value. No saved selection
+  means all of them.
+- A feature screen (Fuel Economy, Track Mode) starts live data with the Service 01 PIDs it
+  reads. Those the vehicle supports are polled as well, ticked or not; a PID the vehicle
+  does not support is never asked for. With no saved selection they add nothing.
+- The screen's PIDs count for that start only. They are dropped when live data is stopped
+  (the screen closes) and when another screen starts live data; the screen asks again each
+  time it comes to the front. If the connection is lost while the screen is open, the next
+  vehicle is polled for them too.
+- The values of those PIDs go to the value store like any other. The Live Data list still
+  shows only the ticked values (ui-spec 3.2).
 
 **What an `elm_cmd_disable` entry matches.** The app's picker stores command stems without
 their parameters (`ATE`, `ATL`, `ATS`, `ATH`, `ATAT`, `ATSP`, `ATST`, `ATSH`, `ATCRA`, ...).

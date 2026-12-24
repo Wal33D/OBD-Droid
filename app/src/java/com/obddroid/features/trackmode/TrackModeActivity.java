@@ -140,9 +140,10 @@ public class TrackModeActivity extends AppCompatActivity implements
         super.onResume();
         startUpdates();
 
-        // Start polling the vehicle's live data
+        // Start polling the vehicle's live data. The PIDs Track Mode reads are polled even if
+        // "Values to read" leaves them out.
         try {
-            LinkService.get().link().startLiveData();
+            LinkService.get().link().startLiveData(TelemetryRecorder.OBD_PIDS);
             Log.i(TAG, "Live data polling requested");
         } catch (Exception e) {
             Log.w(TAG, "Failed to request live data: " + e.getMessage());

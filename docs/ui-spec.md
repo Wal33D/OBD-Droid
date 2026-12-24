@@ -431,6 +431,22 @@ old engine's item names, and the GPS and motion telemetry managers add their own
 entries to `data_items` when the user has a saved selection; obd-7ba.9 moves those
 managers onto the new format.
 
+**What "values to show and poll" limits** (decided 2026-12-23, obd-4c4). The
+selection limits the Live Data list, and what the link polls when no feature screen is
+open. A feature screen always gets the values it needs while it is open, whatever is
+ticked: it asks the link for its own PIDs when it comes to the front, the link polls them
+in addition to the selection, and drops them when the screen closes (protocol-spec 11).
+The Live Data list still shows only the ticked values. The feature screens and their PIDs
+(Service 01):
+
+| Screen | PIDs it asks for |
+|---|---|
+| Fuel Economy | 04 engine load, 0B manifold pressure, 0C engine speed, 0D vehicle speed, 0F intake air temperature, 11 throttle position, 2F fuel tank level |
+| Track Mode | 04 engine load, 05 coolant temperature, 0C engine speed, 0D vehicle speed, 0F intake air temperature, 11 throttle position |
+
+A new screen that reads live values on its own (not through the Live Data list) asks for
+its PIDs the same way.
+
 **Tests.**
 
 - UI-SET-01: every entry in the table exists with its key, type, choices and default
@@ -442,6 +458,9 @@ managers onto the new format.
   off disables the model entry.
 - UI-SET-05: the value lists offer every registered definition, store `ValueKey`
   strings, and treat "no saved selection" as "all".
+- UI-SET-05a: with a saved selection that leaves out a PID a feature screen asks for, the
+  PID is polled while that screen has live data started, the Live Data list does not show
+  it, and a plain start afterwards polls the selection only (link-level, fake adapter).
 - UI-SET-06: delete-all-conversations asks first and does nothing on cancel.
 - UI-SET-07: changing `measure_system` changes the unit shown by an open list
   (store-level fake).

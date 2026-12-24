@@ -3,6 +3,7 @@ package com.obddroid.link.transport;
 import com.obddroid.link.Clock;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
 
 /**
  * Finds the line speed of a serial adapter (spec 3.3): the ELM327 default 38400 8-N-1 first,
@@ -29,7 +30,7 @@ public final class BaudProbe {
      * Tries each speed of {@link #RATES} in turn and leaves the port at the first that answers.
      *
      * @return the speed found, or -1 if none answered (the port is left at the last speed tried)
-     * @throws IOException if the transport failed (link lost)
+     * @throws IOException if the transport failed (link lost) or the thread was interrupted
      */
     public static int find(Transport transport, Control control, Clock clock) throws IOException {
         for (int rate : RATES) {
@@ -56,6 +57,9 @@ public final class BaudProbe {
                 return false;
             }
             int n = transport.read(buf, left);
+            if (Thread.currentThread().isInterrupted()) {
+                throw new InterruptedIOException("interrupted while probing the line speed");
+            }
             if (n < 0) {
                 throw new IOException("end of stream while probing the line speed");
             }

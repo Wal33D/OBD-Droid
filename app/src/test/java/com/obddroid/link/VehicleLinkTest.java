@@ -14,6 +14,7 @@ import com.obddroid.link.elm.ElmReply;
 import com.obddroid.link.elm.ElmStatus;
 import com.obddroid.link.poll.PollPlan;
 import com.obddroid.link.transport.ScriptedTransport;
+import com.obddroid.link.transport.Transport;
 import com.obddroid.link.value.ValueKey;
 import com.obddroid.link.value.ValueStore;
 
@@ -21,6 +22,7 @@ import org.junit.After;
 import org.junit.Test;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -354,6 +356,168 @@ public class VehicleLinkTest {
         assertTrue(t.isClosed());
         assertEquals(LinkState.DISCONNECTED, l.state());
         assertEquals(ObdError.NOT_SUPPORTED, l.readCurrent(0x0C).get(WAIT, TimeUnit.SECONDS).error());
+    }
+
+    /** The scripted adapter, except that it never answers {@code silentOn}: only an interrupt ends that wait. */
+    private Transport silentOn(String silentOn, CountDownLatch waiting) {
+        return new Transport() {
+            private boolean silent;
+
+            @Override
+            public void write(byte[] data) throws IOException {
+                silent = new String(data, StandardCharsets.US_ASCII).trim().equals(silentOn);
+                t.write(data);
+            }
+
+            @Override
+            public int read(byte[] buffer, long timeoutMillis) throws IOException {
+                if (!silent || timeoutMillis == 0) {
+                    return t.read(buffer, timeoutMillis);
+                }
+                waiting.countDown();
+                try {
+                    new CountDownLatch(1).await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return 0;
+            }
+
+            @Override
+            public void close() throws IOException {
+                t.close();
+            }
+        };
+    }
+
+    /** Collects the states one connection's own listener hears. */
+    private static LinkListener recordingTo(List<String> heard) {
+        return new LinkListener() {
+            @Override
+            public void onStateChanged(LinkState previous, LinkState current) {
+                heard.add(current.name());
+            }
+
+            @Override
+            public void onInitStep(int step, String command, String outcome) {
+            }
+        };
+    }
+
+    @Test
+    public void disconnectEndsAnInitialisationInProgress() throws Exception {
+        expectAdapterInit(t);
+        t.expect("0100", "");
+        CountDownLatch waiting = new CountDownLatch(1);
+        VehicleLink l = link(null);
+        LinkCall<InitResult> connect = l.connect(silentOn("0100", waiting), noVin(), null);
+        assertTrue(waiting.await(WAIT, TimeUnit.SECONDS));
+        int sent = t.sent().size();
+
+        l.disconnect().get(WAIT, TimeUnit.SECONDS);
+        InitResult r = connect.get(WAIT, TimeUnit.SECONDS);
+        assertEquals(LinkState.DISCONNECTED, r.state());
+        assertEquals(ObdError.CANCELLED, r.error());
+        assertTrue(t.isClosed());
+        assertEquals("nothing sent after the disconnect", sent, t.sent().size());
+        assertEquals(Arrays.asList("CONNECTING", "ADAPTER_INIT", "ADAPTER_READY", "SEARCHING", "DISCONNECTED"), states);
+    }
+
+    @Test
+    public void disconnectEndsARequestInFlightOfAnOpenConnection() throws Exception {
+        expectAdapterInit(t);
+        expectCanVehicle(t);
+        t.expect("010C", "");
+        CountDownLatch waiting = new CountDownLatch(1);
+        VehicleLink l = link(null);
+        assertTrue(l.connect(silentOn("010C", waiting), noVin(), null).get(WAIT, TimeUnit.SECONDS).vehicleConnected());
+        LinkCall<ObdResult<List<DecodedValue>>> read = l.readCurrent(0x0C);
+        assertTrue(waiting.await(WAIT, TimeUnit.SECONDS));
+        int sent = t.sent().size();
+
+        l.disconnect().get(WAIT, TimeUnit.SECONDS);
+        assertFalse(read.get(WAIT, TimeUnit.SECONDS).isOk());
+        assertTrue(t.isClosed());
+        assertEquals("nothing sent after the disconnect", sent, t.sent().size());
+        assertFalse("not a lost link: " + states, states.contains("LINK_LOST"));
+        assertEquals(LinkState.DISCONNECTED, l.state());
+    }
+
+    /** An opener that blocks, ignoring interrupts, until it is cancelled; then it hands out {@code late}. */
+    private static final class BlockedOpener implements VehicleLink.TransportOpener {
+        final CountDownLatch opening = new CountDownLatch(1);
+        final CountDownLatch cancelled = new CountDownLatch(1);
+        final Transport late;
+
+        BlockedOpener(Transport late) {
+            this.late = late;
+        }
+
+        @Override
+        public Transport open() throws IOException {
+            opening.countDown();
+            while (cancelled.getCount() > 0) {
+                try {
+                    cancelled.await();
+                } catch (InterruptedException e) {
+                    // like a socket connect
+                }
+            }
+            if (late == null) {
+                throw new IOException("cancelled");
+            }
+            return late;
+        }
+
+        @Override
+        public void cancel() {
+            cancelled.countDown();
+        }
+    }
+
+    @Test
+    public void disconnectCancelsATransportBeingOpened() throws Exception {
+        BlockedOpener opener = new BlockedOpener(null);
+        VehicleLink l = link(null);
+        LinkCall<InitResult> connect = l.connect(opener, noVin(), null);
+        assertTrue(opener.opening.await(WAIT, TimeUnit.SECONDS));
+        l.disconnect().get(WAIT, TimeUnit.SECONDS);
+        assertEquals(ObdError.CANCELLED, connect.get(WAIT, TimeUnit.SECONDS).error());
+        assertEquals(Arrays.asList("CONNECTING", "DISCONNECTED"), states);
+    }
+
+    @Test
+    public void aTransportThatOpensAfterTheDisconnectIsClosedUnused() throws Exception {
+        BlockedOpener opener = new BlockedOpener(t);
+        VehicleLink l = link(null);
+        l.connect(opener, noVin(), null);
+        assertTrue(opener.opening.await(WAIT, TimeUnit.SECONDS));
+        l.disconnect().get(WAIT, TimeUnit.SECONDS);
+        assertTrue(t.isClosed());
+        assertTrue("sent: " + t.sent(), t.sent().isEmpty());
+        assertEquals(Arrays.asList("CONNECTING", "DISCONNECTED"), states);
+    }
+
+    @Test
+    public void connectingAgainEndsTheFirstAndEachHearsOnlyItsOwn() throws Exception {
+        BlockedOpener first = new BlockedOpener(null);
+        BlockedOpener neverOpened = new BlockedOpener(null);
+        List<String> firstHeard = new CopyOnWriteArrayList<>();
+        List<String> secondHeard = new CopyOnWriteArrayList<>();
+        expectAdapterInit(t);
+        expectCanVehicle(t);
+        VehicleLink l = link(null);
+        l.connect(first, noVin(), null, recordingTo(firstHeard));
+        assertTrue(first.opening.await(WAIT, TimeUnit.SECONDS));
+        // The one in between is ended while still queued or opening; the last one wins either way.
+        l.connect(neverOpened, noVin(), null);
+        assertTrue(l.connect(() -> t, noVin(), null, recordingTo(secondHeard))
+                .get(WAIT, TimeUnit.SECONDS).vehicleConnected());
+        assertEquals(Arrays.asList("CONNECTING"), firstHeard);
+        assertEquals(Arrays.asList("CONNECTING", "ADAPTER_INIT", "ADAPTER_READY", "SEARCHING", "VEHICLE_CONNECTED"),
+                secondHeard);
+        assertFalse("interrupt leaked into the new connection",
+                l.submit("next", c -> Thread.currentThread().isInterrupted()).get(WAIT, TimeUnit.SECONDS));
     }
 
     @Test

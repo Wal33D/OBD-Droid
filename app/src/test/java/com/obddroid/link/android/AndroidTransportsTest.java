@@ -6,6 +6,9 @@ import static org.junit.Assert.fail;
 
 import org.junit.Test;
 
+import java.io.IOException;
+import java.util.concurrent.atomic.AtomicInteger;
+
 /**
  * Construction checks of the Android transports (docs/rewrite/PLAN.md 3.4: thin, no JVM tests
  * beyond construction; the owner's bench run covers them). Nothing here opens Bluetooth, USB or
@@ -41,6 +44,42 @@ public class AndroidTransportsTest {
             }
         }
         assertEquals("tcp:192.168.0.10:35000", TcpTransport.adapterId(" 192.168.0.10 ", 35000));
+    }
+
+    @Test
+    public void cancellingClosesTheSocketBeingConnected() throws IOException {
+        AtomicInteger closed = new AtomicInteger();
+        PendingSocket pending = new PendingSocket();
+        pending.connecting(closed::incrementAndGet);
+        pending.cancel();
+        assertEquals(1, closed.get());
+        // connect() may have succeeded at that very moment, and Bluetooth tries a second socket.
+        assertRefused(pending::connected);
+        assertRefused(() -> pending.connecting(closed::incrementAndGet));
+        assertEquals(1, closed.get());
+    }
+
+    @Test
+    public void aConnectedSocketBelongsToTheTransport() throws IOException {
+        AtomicInteger closed = new AtomicInteger();
+        PendingSocket pending = new PendingSocket();
+        pending.connecting(closed::incrementAndGet);
+        pending.connected();
+        pending.cancel();
+        assertEquals(0, closed.get());
+    }
+
+    private interface Step {
+        void run() throws IOException;
+    }
+
+    private static void assertRefused(Step step) {
+        try {
+            step.run();
+            fail("went on after the cancel");
+        } catch (IOException expected) {
+            // ok
+        }
     }
 
     @Test

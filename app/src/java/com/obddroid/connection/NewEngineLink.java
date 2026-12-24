@@ -73,15 +73,18 @@ public final class NewEngineLink extends AbstractObdLink {
     private final Messages messages;
     private final VehicleLink link;
 
+    /** Guards {@link #current} together with the connection state it decides. */
+    private final Object connectionLock = new Object();
+    /** The adapter connection asked for last; null once disconnected. Events of others are dropped. */
+    private AdapterConnection current;
+
     private volatile boolean demo;
-    private volatile boolean closing;
-    private volatile String deviceName;
     private volatile Supplier<LinkOptions> options = LinkOptions::defaults;
 
     private final LinkListener engineListener = new LinkListener() {
         @Override
         public void onStateChanged(LinkState previous, LinkState current) {
-            onEngineState(previous, current);
+            onEngineState(current);
         }
 
         @Override
@@ -153,7 +156,7 @@ public final class NewEngineLink extends AbstractObdLink {
         final BluetoothAdapter bt = adapter;
         String address = device != null ? device.getAddress() : null;
         open(ConnectionMedium.BLUETOOTH, bluetoothName(device), address,
-                () -> BluetoothSppTransport.open(bt, device));
+                BluetoothSppTransport.opener(bt, device));
     }
 
     @Override
@@ -175,15 +178,20 @@ public final class NewEngineLink extends AbstractObdLink {
     @Override
     public void connectNetwork(String host, int port) {
         open(ConnectionMedium.NETWORK, host + ":" + port, TcpTransport.adapterId(host, port),
-                () -> TcpTransport.open(host, port));
+                TcpTransport.opener(host, port));
     }
 
     private void open(ConnectionMedium medium, String name, String adapterId, VehicleLink.TransportOpener opener) {
         stopDemoQuietly();
         setMedium(medium);
-        deviceName = name;
-        closing = true; // until CONNECTING: closing an open connection first is expected
-        link.connect(opener, currentOptions(), adapterId);
+        LinkOptions settings = currentOptions();
+        AdapterConnection connection = new AdapterConnection(name);
+        synchronized (connectionLock) {
+            link.connect(opener, settings, adapterId, connection);
+            current = connection;
+            // Now, not when the engine gets to it: the user can already disconnect it.
+            setState(ConnectionState.CONNECTING);
+        }
     }
 
     private LinkOptions currentOptions() {
@@ -198,11 +206,13 @@ public final class NewEngineLink extends AbstractObdLink {
 
     @Override
     public void disconnect() {
-        closing = true;
-        link.disconnect();
-        ConnectionState s = state();
-        if (!demo && (s == ConnectionState.CONNECTING || s == ConnectionState.CONNECTED)) {
-            setState(ConnectionState.OFFLINE);
+        synchronized (connectionLock) {
+            link.disconnect();
+            current = null;
+            ConnectionState s = state();
+            if (s == ConnectionState.CONNECTING || s == ConnectionState.CONNECTED) {
+                setState(ConnectionState.OFFLINE);
+            }
         }
     }
 
@@ -235,7 +245,6 @@ public final class NewEngineLink extends AbstractObdLink {
 
     private void stopDemoQuietly() {
         if (demo) {
-            closing = true;
             link.disconnect();
             demo = false;
         }
@@ -243,43 +252,62 @@ public final class NewEngineLink extends AbstractObdLink {
 
     // ---- engine events -----------------------------------------------------------------------
 
-    private void onEngineState(LinkState previous, LinkState current) {
-        fireStatus(current.name());
-        if (current == LinkState.VEHICLE_CONNECTED || current == LinkState.ECU_SELECTED) {
+    private void onEngineState(LinkState state) {
+        fireStatus(state.name());
+        if (state == LinkState.VEHICLE_CONNECTED || state == LinkState.ECU_SELECTED) {
             SupportedPids pids = link.supportedPids();
             if (pids != null && !pids.ecus().isEmpty()) {
                 fireEcuAddresses(pids.ecus());
             }
         }
-        if (demo) {
-            return;
+    }
+
+    /** Turns the engine states of one adapter connection into the app's, while it is the current one. */
+    private final class AdapterConnection implements LinkListener {
+
+        private final String deviceName;
+
+        AdapterConnection(String deviceName) {
+            this.deviceName = deviceName;
         }
-        switch (current) {
-            case CONNECTING:
-                // Closing the previous connection is over; a drop from here on is unexpected.
-                closing = false;
-                setState(ConnectionState.CONNECTING);
-                break;
-            case DISCONNECTED:
-            case LINK_LOST:
-                ConnectionState before = state();
-                if (before != ConnectionState.CONNECTING && before != ConnectionState.CONNECTED) {
-                    break; // the demo or an earlier connection closing: nothing to report
+
+        @Override
+        public void onStateChanged(LinkState previous, LinkState state) {
+            synchronized (connectionLock) {
+                if (current == this) {
+                    report(state);
                 }
-                setState(ConnectionState.OFFLINE);
-                if (!closing) {
+            }
+        }
+
+        @Override
+        public void onInitStep(int step, String command, String outcome) {
+            // engineListener logs the steps
+        }
+
+        private void report(LinkState state) {
+            ConnectionState before = state();
+            switch (state) {
+                case CONNECTING:
+                    break; // open() reported it
+                case DISCONNECTED:
+                case LINK_LOST:
+                    if (before != ConnectionState.CONNECTING && before != ConnectionState.CONNECTED) {
+                        break; // reported already
+                    }
+                    setState(ConnectionState.OFFLINE);
                     fireMessage(before == ConnectionState.CONNECTING
                             ? messages.unableToConnect()
                             : messages.connectionLost());
-                }
-                break;
-            default:
-                // The transport is open: the adapter is initialising or talking to the vehicle.
-                if (state() != ConnectionState.CONNECTED) {
-                    fireDeviceName(deviceName);
-                    setState(ConnectionState.CONNECTED);
-                }
-                break;
+                    break;
+                default:
+                    // The transport is open: the adapter is initialising or talking to the vehicle.
+                    if (before != ConnectionState.CONNECTED) {
+                        fireDeviceName(deviceName);
+                        setState(ConnectionState.CONNECTED);
+                    }
+                    break;
+            }
         }
     }
 
@@ -424,11 +452,13 @@ public final class NewEngineLink extends AbstractObdLink {
 
     @Override
     public void dispose() {
-        closing = true;
         demo = false;
         link.removeListener(engineListener);
+        synchronized (connectionLock) {
+            current = null;
+            setState(ConnectionState.OFFLINE);
+        }
         link.shutdown();
-        setState(ConnectionState.OFFLINE);
     }
 
     // ---- helpers -----------------------------------------------------------------------------

@@ -213,7 +213,7 @@ public final class NewEngineLink extends AbstractObdLink {
 
     @Override
     public void sleep() {
-        link.stopPolling();
+        link.sleep();
     }
 
     @Override

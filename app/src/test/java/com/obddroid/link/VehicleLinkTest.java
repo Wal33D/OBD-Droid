@@ -29,6 +29,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * The vehicle link (spec 2.2, 5.2, 10, C20): one I/O thread, futures, polling between one-shot
@@ -359,7 +360,7 @@ public class VehicleLinkTest {
     public void suspendedPidIsResumedByTheUser() throws Exception {
         t.on("010A", "41 0A 64\r\r>"); // after the strict steps run out
         VehicleLink l = connected("010A", "NO DATA\r\r>", "010A", "NO DATA\r\r>", "010A", "NO DATA\r\r>",
-                "010A", "41 0A 64\r\r>");
+                "0100", "41 00 BE 3E B8 10\r\r>", "010A", "41 0A 64\r\r>");
         final CountDownLatch unavailable = new CountDownLatch(1);
         store.observe(0x01, 0x0A, new ValueStore.Observer() {
             @Override
@@ -372,12 +373,183 @@ public class VehicleLinkTest {
         // Nothing is left to poll: the link idles until the user re-enables the PID.
         l.submit("sync", c -> null).get(WAIT, TimeUnit.SECONDS);
         assertEquals(1, t.remainingExpectations());
+        assertEquals("other PIDs answer: only this one is unavailable", LinkState.VEHICLE_CONNECTED, l.state());
 
         CountDownLatch value = valuesOf(0x0A, 1);
         l.resume(0x0A);
         assertTrue(value.await(WAIT, TimeUnit.SECONDS));
         assertFalse(store.isUnavailable(0x01, 0x0A));
         l.stopPolling().get(WAIT, TimeUnit.SECONDS);
+    }
+
+    /** Answers {@code reply} to every listed command from now on. */
+    private void answer(String reply, String... commands) {
+        for (String command : commands) {
+            t.on(command, reply + "\r\r>");
+        }
+    }
+
+    /** Released when the link enters {@code state}. */
+    private CountDownLatch reaches(LinkState state) {
+        final CountDownLatch latch = new CountDownLatch(1);
+        link.addListener(new LinkListener() {
+            @Override
+            public void onStateChanged(LinkState previous, LinkState current) {
+                if (current == state) {
+                    latch.countDown();
+                }
+            }
+
+            @Override
+            public void onInitStep(int step, String command, String outcome) {
+            }
+        });
+        return latch;
+    }
+
+    /** The vehicle answers again, on the I/O thread so that no request is in flight. */
+    private LinkCall<Void> ignitionOn(VehicleLink l) {
+        return l.submit("ignition on", c -> {
+            answer("41 00 BE 3E B8 10", "0100");
+            answer("41 0C 1A F8", "010C");
+            answer("41 0D 3C", "010D");
+            return null;
+        });
+    }
+
+    /** Polls 0C and 0D with the ignition off until the link has noticed; the link is then asleep. */
+    private VehicleLink silentVehicle() throws Exception {
+        VehicleLink l = connected();
+        answer("NO DATA", "0100", "010C0D", "010C", "010D");
+        CountDownLatch silent = new CountDownLatch(1);
+        // Asleep from the moment it notices, or the virtual clock would run through the re-checks.
+        l.addListener(new LinkListener() {
+            @Override
+            public void onStateChanged(LinkState previous, LinkState current) {
+                if (current == LinkState.NO_VEHICLE_DATA && silent.getCount() > 0) {
+                    l.sleep();
+                    silent.countDown();
+                }
+            }
+
+            @Override
+            public void onInitStep(int step, String command, String outcome) {
+            }
+        });
+        l.poll(PollPlan.builder().add(0x0C).add(0x0D).build());
+        assertTrue(silent.await(WAIT, TimeUnit.SECONDS));
+        l.submit("sync", c -> null).get(WAIT, TimeUnit.SECONDS);
+        assertEquals("stopping does not make it look connected", LinkState.NO_VEHICLE_DATA, l.state());
+        assertTrue(store.isUnavailable(0x01, 0x0C));
+        assertTrue(store.isUnavailable(0x01, 0x0D));
+        return l;
+    }
+
+    @Test
+    public void pollingAgainResumesEveryPidOfASilentVehicle() throws Exception {
+        VehicleLink l = silentVehicle();
+        ignitionOn(l).get(WAIT, TimeUnit.SECONDS);
+        CountDownLatch rpm = valuesOf(0x0C, 2);
+        CountDownLatch speed = valuesOf(0x0D, 2);
+        l.poll(PollPlan.builder().add(0x0C).add(0x0D).build()).get(WAIT, TimeUnit.SECONDS);
+        assertEquals(LinkState.VEHICLE_CONNECTED, l.state());
+        assertTrue(rpm.await(WAIT, TimeUnit.SECONDS));
+        assertTrue(speed.await(WAIT, TimeUnit.SECONDS));
+        assertFalse(store.isUnavailable(0x01, 0x0C));
+        assertFalse(store.isUnavailable(0x01, 0x0D));
+    }
+
+    @Test
+    public void pollingAgainWithTheIgnitionStillOffStaysNoVehicleData() throws Exception {
+        VehicleLink l = silentVehicle();
+        states.clear();
+        l.poll(PollPlan.builder().add(0x0C).build()).get(WAIT, TimeUnit.SECONDS);
+        assertEquals(LinkState.NO_VEHICLE_DATA, l.state());
+        assertTrue("states: " + states, states.isEmpty());
+    }
+
+    @Test
+    public void pollingAgainResumesAPidOfAVehicleThatAnswers() throws Exception {
+        VehicleLink l = connected("010A", "NO DATA\r\r>", "010A", "NO DATA\r\r>", "010A", "NO DATA\r\r>",
+                "0100", "41 00 BE 3E B8 10\r\r>");
+        answer("41 0A 64", "010A");
+        CountDownLatch unavailable = new CountDownLatch(1);
+        store.observe(0x01, 0x0A, new ValueStore.Observer() {
+            @Override
+            public void onUnavailable(int service, int pid) {
+                unavailable.countDown();
+            }
+        });
+        PollPlan plan = PollPlan.builder().add(0x0A).build();
+        l.poll(plan);
+        assertTrue(unavailable.await(WAIT, TimeUnit.SECONDS));
+        l.stopPolling().get(WAIT, TimeUnit.SECONDS);
+        CountDownLatch value = valuesOf(0x0A, 1);
+        l.poll(plan);
+        assertTrue(value.await(WAIT, TimeUnit.SECONDS));
+    }
+
+    @Test
+    public void aSilentVehicleIsAskedAgainAndPollingRecovers() throws Exception {
+        VehicleLink l = connected();
+        answer("NO DATA", "0100", "010C0D", "010C", "010D");
+        CountDownLatch silent = reaches(LinkState.NO_VEHICLE_DATA);
+        l.poll(PollPlan.builder().add(0x0C).add(0x0D).build());
+        assertTrue(silent.await(WAIT, TimeUnit.SECONDS));
+        CountDownLatch back = reaches(LinkState.VEHICLE_CONNECTED);
+        CountDownLatch rpm = valuesOf(0x0C, 1);
+        CountDownLatch speed = valuesOf(0x0D, 1);
+        ignitionOn(l);
+        assertTrue(back.await(WAIT, TimeUnit.SECONDS));
+        assertTrue(rpm.await(WAIT, TimeUnit.SECONDS));
+        assertTrue(speed.await(WAIT, TimeUnit.SECONDS));
+    }
+
+    @Test
+    public void aSilentVehicleIsAskedLessAndLessOften() throws Exception {
+        final List<Long> waits = new CopyOnWriteArrayList<>();
+        final CountDownLatch enough = new CountDownLatch(7);
+        final AtomicBoolean silent = new AtomicBoolean();
+        link = new VehicleLink(store, null, clock, TestSupport.table(), null, (lock, ms) -> {
+            if (silent.get() && enough.getCount() > 0) {
+                waits.add(ms);
+                enough.countDown();
+            }
+            clock.advance(ms);
+        });
+        link.addListener(new LinkListener() {
+            @Override
+            public void onStateChanged(LinkState previous, LinkState current) {
+                silent.set(current == LinkState.NO_VEHICLE_DATA);
+            }
+
+            @Override
+            public void onInitStep(int step, String command, String outcome) {
+            }
+        });
+        expectAdapterInit(t);
+        expectCanVehicle(t);
+        assertTrue(link.connect(t, noVin(), null).get(WAIT, TimeUnit.SECONDS).vehicleConnected());
+        answer("NO DATA", "0100", "010C");
+        link.poll(PollPlan.builder().add(0x0C).build());
+        assertTrue(enough.await(WAIT, TimeUnit.SECONDS));
+        assertEquals(Arrays.asList(5_000L, 10_000L, 20_000L, 40_000L, 60_000L, 60_000L, 60_000L), waits);
+    }
+
+    @Test
+    public void pollingDetectsAVehicleThatWasNeverReached() throws Exception {
+        expectAdapterInit(t);
+        t.expect("0100", "SEARCHING...\rUNABLE TO CONNECT\r\r>");
+        VehicleLink l = link(null);
+        assertFalse(l.connect(t, noVin(), null).get(WAIT, TimeUnit.SECONDS).vehicleConnected());
+        assertEquals(LinkState.NO_VEHICLE_DATA, l.state());
+
+        expectCanVehicle(t);
+        answer("41 0C 1A F8", "010C");
+        CountDownLatch rpm = valuesOf(0x0C, 1);
+        l.poll(PollPlan.builder().add(0x0C).build()).get(WAIT, TimeUnit.SECONDS);
+        assertEquals(LinkState.VEHICLE_CONNECTED, l.state());
+        assertTrue(rpm.await(WAIT, TimeUnit.SECONDS));
     }
 
     @Test

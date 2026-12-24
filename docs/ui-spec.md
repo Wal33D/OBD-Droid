@@ -293,6 +293,10 @@ under `LAST_ADAPTER_TYPE`, the Bluetooth address under `LAST_DEV_ADDRESS`, the n
 address under `DEVICE_ADDRESS`/`DEVICE_PORT`), asks `LinkService` to connect, and sets
 the mode to ONLINE or DEMO. The overlay then follows CONNECTING → DECODING →
 FINALIZING → READY (or FAILED), with the 15 s vehicle timeout it already has.
+When nothing could be started (the picker left no USB port, the phone has no
+Bluetooth, or the Bluetooth address is not one), no link event will follow, so the
+mode goes back to OFFLINE and a message says that no adapter was chosen. A Bluetooth
+pick that started nothing does not replace the saved last adapter.
 
 **Disconnect.** The connected icon asks for confirmation. On yes: stop the link, mode
 OFFLINE, forget the ECU (`resetEcu`), overlay OFFLINE, footer back to "no vehicle".
@@ -303,9 +307,11 @@ Only one disconnect runs at a time (`beginDisconnect`/`endDisconnect`).
 and whether the link is already up. On COUNTDOWN show `AutoReconnectCountdown`
 naming the adapter (`adapterDisplayName`), then reconnect according to
 `planReconnect`: Bluetooth and Wi-Fi reconnect directly; USB opens the picker; a
-missing address shows a message and opens the picker. A manual reconnect is refused
+missing address shows a message and opens the picker. A Bluetooth reconnect that the
+phone cannot start (no Bluetooth, or a saved address that is not one) leaves the mode
+OFFLINE, shows a message and opens the picker. A manual reconnect is refused
 for 15 s after the last one (`reconnectCooldownSecondsLeft`), with a message giving
-the seconds left.
+the seconds left; a reconnect that started nothing does not count as the last one.
 
 **Test Control view.** The Test Control card (allowed when
 `DashboardCards.testControlAllowed`) switches to a list of the vehicle's on-board

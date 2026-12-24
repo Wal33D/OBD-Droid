@@ -37,6 +37,7 @@
 
     <string name="home_picker_nothing">No adapter was chosen.</string>
     <string name="home_reconnect_no_address">The last adapter\'s address is not saved. Choose it again.</string>
+    <string name="home_reconnect_not_started">A connection to the last adapter could not be started. Choose an adapter.</string>
     <plurals name="home_reconnect_wait">
         <item quantity="one">Wait %d second before reconnecting.</item>
         <item quantity="other">Wait %d seconds before reconnecting.</item>

@@ -40,11 +40,16 @@ public class HomeConnectorTest {
         ConnectionState state = ConnectionState.NONE;
         boolean demo;
         boolean usbPortChosen = true;
+        /** False plays a phone without Bluetooth, or an address the phone does not accept. */
+        boolean bluetoothUsable = true;
 
         @Override public void setMedium(ConnectionMedium medium) { calls.add("medium " + medium); }
-        @Override public void connectBluetooth(String address, boolean secure) {
+        @Override public boolean connectBluetooth(String address, boolean secure) {
             calls.add("bluetooth " + address + (secure ? " secure" : ""));
-            state = ConnectionState.CONNECTING;
+            if (bluetoothUsable) {
+                state = ConnectionState.CONNECTING;
+            }
+            return bluetoothUsable;
         }
         @Override public boolean connectUsb() {
             calls.add("usb");
@@ -120,6 +125,23 @@ public class HomeConnectorTest {
         link.usbPortChosen = false;
         assertEquals(HomeConnector.Picked.INVALID, connector.onPickerResult("USB", null, null, 0));
         assertEquals(OperatingMode.OFFLINE, session.mode());
+    }
+
+    @Test
+    public void bluetoothResultTheLinkRefusesStartsNothing() {
+        settings.putString(HomeConnector.KEY_LAST_ADAPTER_TYPE, "NETWORK");
+        settings.putString(HomeConnector.KEY_LAST_BT_ADDRESS, "00:11:22:33:44:55");
+        link.bluetoothUsable = false;
+
+        assertEquals(HomeConnector.Picked.INVALID,
+                connector.onPickerResult("BLUETOOTH", "not an address", null, 0));
+
+        assertEquals(Arrays.asList("medium BLUETOOTH", "bluetooth not an address"), link.calls);
+        assertEquals(OperatingMode.OFFLINE, session.mode());
+        assertFalse(connector.isLinkUp());
+        // A pick that started nothing does not replace the last adapter.
+        assertEquals("NETWORK", settings.getString(HomeConnector.KEY_LAST_ADAPTER_TYPE));
+        assertEquals("00:11:22:33:44:55", settings.getString(HomeConnector.KEY_LAST_BT_ADDRESS));
     }
 
     @Test
@@ -479,6 +501,33 @@ public class HomeConnectorTest {
         settings.putString(HomeConnector.KEY_LAST_ADAPTER_TYPE, "NETWORK");
         assertEquals(HomeConnector.Reconnect.Kind.MISSING_ADDRESS, connector.reconnect(false, 0).kind);
         assertTrue(link.calls.isEmpty());
+    }
+
+    @Test
+    public void bluetoothReconnectTheLinkRefusesSaysSoAndOpensThePicker() {
+        settings.putString(HomeConnector.KEY_LAST_ADAPTER_TYPE, "BLUETOOTH");
+        settings.putString(HomeConnector.KEY_LAST_BT_ADDRESS, "00:11:22:33:44:55");
+        link.bluetoothUsable = false;
+
+        assertEquals(HomeConnector.Reconnect.Kind.NOT_STARTED, connector.reconnect(false, 1000).kind);
+
+        assertEquals(Arrays.asList("medium BLUETOOTH", "bluetooth 00:11:22:33:44:55"), link.calls);
+        assertEquals(OperatingMode.OFFLINE, session.mode());
+        assertFalse(connector.isLinkUp());
+    }
+
+    @Test
+    public void aReconnectThatStartedNothingDoesNotStartTheCooldown() {
+        settings.putString(HomeConnector.KEY_LAST_ADAPTER_TYPE, "BLUETOOTH");
+        settings.putString(HomeConnector.KEY_LAST_BT_ADDRESS, "00:11:22:33:44:55");
+        link.bluetoothUsable = false;
+        long start = 100_000L;
+        assertEquals(HomeConnector.Reconnect.Kind.NOT_STARTED, connector.reconnect(true, start).kind);
+
+        // Nothing is connecting, so the next tap is not told to wait.
+        link.bluetoothUsable = true;
+        assertEquals(HomeConnector.Reconnect.Kind.CONNECTING, connector.reconnect(true, start + 1_000).kind);
+        assertEquals(OperatingMode.ONLINE, session.mode());
     }
 
     @Test

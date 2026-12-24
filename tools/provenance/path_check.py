@@ -20,9 +20,12 @@ Checks which paths a merge request touches, by the role of its bead:
 The role comes from --role, or from a bead title passed with --title: "(clean)",
 "(integrator)" or "(spec)"; a title with none of them is role none.
 
-Whatever the role, two findings are printed as REVIEW lines for the mayor (obd-3gi).
+Whatever the role, also none, three findings are printed as REVIEW lines for the mayor.
 They pass the gate and name files and counts only:
 
+- A change to a gate file (obd-r6r): anything under tools/provenance/ (the gates, their
+  tests, new-packages.txt) or docs/rewrite/derived-paths.txt. One line per file. The
+  land-bot holds the merge request until the mayor's sign-off is on the bead.
 - MIXED: the merge request changes a file under a new-package root and also a path
   that derived-paths.txt lists (PLAN.md 5.3 rule 3: whoever works on derived files
   does not edit the new packages).
@@ -31,7 +34,7 @@ They pass the gate and name files and counts only:
   read beads: land_gate.py does and passes --attestation yes or no. Without it the
   attestation is "unchecked", which is reported like a missing one.
 
-Each file behind such a line is also printed as a TOUCHED line.
+Each file behind a MIXED or UNATTESTED line is also printed as a TOUCHED line.
 
 Exit codes: 0 pass, 1 a path is outside the role, 2 the gate could not run.
 """
@@ -59,7 +62,7 @@ BUILD_FILES = (
 GATE_DIR = "tools/provenance/"
 TEST_ROOTS = ("app/src/test/", "app/src/androidTest/")
 ROLES = ("clean", "integrator", "spec")
-NO_ROLE = "none"  # not a rewrite bead: only the REVIEW lines apply
+NO_ROLE = "none"  # not a rewrite bead: no path is refused, the REVIEW lines apply
 ATTESTATIONS = ("yes", "no", "unchecked")
 REVIEW_NAMES = 10  # file names per list in a MIXED or UNATTESTED line; TOUCHED lines give all
 
@@ -130,10 +133,36 @@ def build_lines_ok(repo: str, base: str, rev: str, path: str, roots: Sequence[st
     return bad
 
 
+def gate_file_kind(path: str) -> Optional[str]:
+    """What a gate file is, for its REVIEW line; None for any other path."""
+    if path.startswith(GATE_DIR):
+        return "gate tooling"
+    if path == pc.DERIVED_PATHS_FILE:
+        return "derived list"
+    return None
+
+
+def gate_review(items) -> List[str]:
+    """The REVIEW notes for changed gate files, one per file, for every role (obd-r6r).
+
+    A renamed file counts under both names, so moving a file out of tools/provenance/
+    is a change to the gate tooling; such a line names the old path too.
+    """
+    notes: List[str] = []
+    for status, path, old in items:
+        letter = status[0]
+        renamed_from = old if old and letter == "R" else None
+        kind = gate_file_kind(path) or (gate_file_kind(renamed_from) if renamed_from else None)
+        if kind is None:
+            continue
+        name = "%s -> %s" % (renamed_from, path) if renamed_from else path
+        notes.append("%s %s (%s changed: the mayor reviews it)" % (letter, name, kind))
+    return notes
+
+
 def check(role: str, items, roots, derived, repo, base, rev):
-    """Return (violations, review notes, integrator-added files)."""
+    """Return (violations, integrator-added files)."""
     violations: List[str] = []
-    review: List[str] = []
     added: List[str] = []
     for status, path, old in items:
         letter = status[0]
@@ -143,9 +172,6 @@ def check(role: str, items, roots, derived, repo, base, rev):
         if letter == "C" and old and (pc.matches_any(old, derived) or old == pc.DERIVED_PATHS_FILE):
             violations.append("%s %s: copied from derived path %s" % (letter, path, old))
             continue
-
-        if path.startswith(GATE_DIR) or path == pc.NEW_PACKAGES_FILE:
-            review.append("%s %s (gate tooling changed: the mayor reviews it)" % (letter, path))
 
         if role == "spec":
             if not all(p.startswith("docs/") for p in touched):
@@ -180,7 +206,7 @@ def check(role: str, items, roots, derived, repo, base, rev):
             violations.append("%s %s: a new file at a derived path" % (letter, path))
         else:
             added.append(path)
-    return violations, review, added
+    return violations, added
 
 
 def _names(paths: Sequence[str]) -> str:
@@ -189,7 +215,7 @@ def _names(paths: Sequence[str]) -> str:
 
 
 def cross_review(items, roots, derived, attestation: str = "unchecked") -> Tuple[List[str], List[str]]:
-    """The REVIEW notes that hold for every role (obd-3gi), and their TOUCHED lines.
+    """The MIXED and UNATTESTED notes, for every role (obd-3gi), and their TOUCHED lines.
 
     ``roots`` and ``derived`` are the lists at the merge base together with what the
     branch adds to them. A renamed file counts under both of its names. The source of
@@ -263,7 +289,7 @@ def integrator_added(repo: str, base_sha: str, rev_sha: str, override: Optional[
     roots = roots_for(repo, base_sha, rev_sha, override, "integrator")
     derived = pc.derived_paths_at(repo, base_sha)
     items = changes(repo, base_sha, rev_sha)
-    return sorted(check("integrator", items, roots, derived, repo, base_sha, rev_sha)[2])
+    return sorted(check("integrator", items, roots, derived, repo, base_sha, rev_sha)[1])
 
 
 def add_extra_arguments(ap: argparse.ArgumentParser) -> None:
@@ -324,14 +350,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             raise pc.GateError("revision %r not found" % args.rev)
         base_sha = pc.merge_base(repo, rev_sha, args.base)
         # The roots and derived list at the merge base decide; roots added by this branch
-        # count too, but changing the list is flagged for review.
+        # count too, and changing either list is flagged for review.
         roots = roots_for(repo, base_sha, rev_sha, args.roots, role)
         derived = pc.derived_paths_at(repo, base_sha)
         items = changes(repo, base_sha, rev_sha)
         if role == NO_ROLE:
-            violations, review, added = [], [], []
+            violations, added = [], []
         else:
-            violations, review, added = check(role, items, roots, derived, repo, base_sha, rev_sha)
+            violations, added = check(role, items, roots, derived, repo, base_sha, rev_sha)
+        review = gate_review(items)
         cross, touched = cross_review(
             items, *review_lists(repo, base_sha, rev_sha, args.roots), attestation=args.attestation
         )

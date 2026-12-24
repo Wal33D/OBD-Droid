@@ -43,10 +43,11 @@ python3 tools/provenance/land_gate.py --notify-mayor
 2. It reads the bead title: `--title`, or `bd show <id> --json` with the id from
    `--issue`, the branch name, the branch's upstream (the refinery's `temp` branch tracks
    the MR branch) or the commit subjects since the merge base. A title without
-   `(clean)`, `(integrator)` or `(spec)` is not a rewrite bead: its role is `none` and
-   step 4 is skipped. `--role clean|integrator|spec|none` sets the role directly.
+   `(clean)`, `(integrator)` or `(spec)` is not a rewrite bead: its role is `none`, and
+   step 4 runs only if the branch changes a file under a new-package root.
+   `--role clean|integrator|spec|none` sets the role directly.
 3. It runs the path gate on every merge request (obd-3gi), with the role from step 2
-   (a rewrite bead's checkout is unshallowed first).
+   (a checkout that step 4 will gate is unshallowed first).
    If the branch changes a file under a new-package root, it first reads the bead's
    comments (`bd comments <id> --json`) for the clean-room attestation and passes the
    answer on as `--attestation yes` or `--attestation no`. See
@@ -60,26 +61,52 @@ python3 tools/provenance/land_gate.py --notify-mayor
    itself need not pass a whole-tree run. `--whole-tree` drops `--changed-only` for an
    audit; it has no place in the land gate.
 
+   A bead with no role gets the same two gates, run as for a clean bead, when its
+   branch changes a file under a new-package root (obd-r6r): the roots at the merge
+   base plus any root the branch adds; added, changed and deleted files count. The
+   script says so first:
+
+   ```
+   land: no role, and the branch changes <n> file(s) under a new-package root: overlap and blame run as for a clean bead
+   ```
+
+   The path gate still refuses no path of such a bead. When no such file changes, it
+   prints `== overlap, blame: skipped (not a rewrite bead, and no file under a
+   new-package root changed)`. If the roots cannot be read, the gates run and exit 2.
+
 Any check that exits 1 or 2, and a bead it cannot identify, prints `FIX-FIRST <check>`
 and the script exits non-zero: the MR does not land. Path-gate `REVIEW` lines pass, are
-printed as `REVIEW-FOR-MAYOR`, and with `--notify-mayor` are mailed to `mayor/` for
-sign-off. `--offline` and `--no-upstream` pass through to the overlap gate;
-`--no-unshallow` skips the fetch.
+printed as `REVIEW-FOR-MAYOR`, and with `--notify-mayor` are mailed to `mayor/` in one
+mail per run. The land-bot holds a merge request with such a line, `land: PASS`
+included, until the mayor's sign-off is on the bead. `--offline` and `--no-upstream`
+pass through to the overlap gate; `--no-unshallow` skips the fetch.
 
 ### Review lines on every merge request
 
-Two findings go to the mayor whatever the bead's role is, also when it has none
-(obd-3gi). On 2026-12-23 two maintenance merges changed new-package files and derived
-files in one session, and no gate said so. Both findings pass the gate. They name files
-and counts, never a line of a file:
+Three findings go to the mayor whatever the bead's role is, also when it has none.
+All three pass the gate. They name files and counts, never a line of a file:
 
 ```
+REVIEW <status> <path> (gate tooling changed: the mayor reviews it)
+REVIEW <status> <path> (derived list changed: the mayor reviews it)
 REVIEW MIXED <n> new-package file(s) and <m> derived file(s) changed in one merge request (PLAN.md 5.3 rule 3); new-package: <files>; derived: <files>
 REVIEW UNATTESTED <n> new-package file(s) changed and the bead has no clean-room attestation comment (PLAN.md 5.2 rule 7): <files>
 REVIEW UNATTESTED <n> new-package file(s) changed and the clean-room attestation was not checked, no bead was read (PLAN.md 5.2 rule 7): <files>
 ```
 
-- **MIXED.** The branch changes at least one file under a new-package root and at least
+- **Gate files** (obd-r6r). The first wording is printed once for each changed file
+  under `tools/provenance/`: the gates, their tests, this README, `new-packages.txt`.
+  The second is printed when `docs/rewrite/derived-paths.txt` changes. `<status>` is
+  git's letter: `A` added, `M` changed, `D` deleted, `C` copied. A renamed file counts
+  under both names and is printed as `R <old path> -> <new path>`. A root added to
+  `new-packages.txt` widens what clean beads may write, and an entry taken off
+  `derived-paths.txt` narrows what the gates compare with, so the mayor signs off
+  every such change. Until obd-r6r these lines were printed for rewrite beads only, and
+  never for `derived-paths.txt`: obd-3gi and obd-d46 changed the gates on beads with no
+  role and landed with no line.
+- **MIXED** (obd-3gi; on 2026-12-23 two maintenance merges changed new-package files
+  and derived files in one session, and no gate said so).
+  The branch changes at least one file under a new-package root and at least
   one path that `derived-paths.txt` lists. Whoever works on derived files does not edit
   the new packages (PLAN.md 5.3 rule 3).
 - **UNATTESTED.** The branch changes at least one file under a new-package root, and no
@@ -96,7 +123,7 @@ REVIEW UNATTESTED <n> new-package file(s) changed and the clean-room attestation
   `TOUCHED derived <path>`; these lines are not mailed.
 - **The attestation answer.** `path_check.py` does not read beads. It takes
   `--attestation yes|no|unchecked` (default `unchecked`, which is reported like `no`,
-  in the third wording above). `land_gate.py` reads the comments of the bead it found.
+  in the last wording above). `land_gate.py` reads the comments of the bead it found.
   `land_gate.py --attestation yes|no` gives the land-bot's own answer and skips the
   lookup. With `--title` or `--role` there is no bead id, so without `--attestation`
   the answer is `unchecked`; so it is when `bd comments` fails (a `WARN` line says so).
@@ -137,11 +164,11 @@ python3 tools/provenance/blame_check.py   --base origin/main --integrator
 - **Output.** File names and counts only. A reviewer who has to see the matching lines
   passes `--show` to `overlap_check.py` or `blame_check.py` (PLAN.md: for reviewers
   only).
-- **Path gate `REVIEW` lines.** On a rewrite bead, a change to `tools/provenance/`
-  (including `new-packages.txt`) passes the gate but is printed as `REVIEW`. The mayor
-  signs these off, because a branch that adds a root to `new-packages.txt` widens what
-  clean beads may write. `MIXED` and `UNATTESTED` lines are printed on every merge
-  request (see above).
+- **Path gate `REVIEW` lines.** A change to anything under `tools/provenance/`
+  (including `new-packages.txt`) or to `docs/rewrite/derived-paths.txt` passes the gate
+  but is printed as `REVIEW`, and so are `MIXED` and `UNATTESTED`. All of them are
+  printed on every merge request, whatever the role (see
+  [Review lines on every merge request](#review-lines-on-every-merge-request)).
 - **Whole tree.** Without `--changed-only`, the overlap gate checks every file under
   the new-package roots, not only the changed ones, so the same command serves the
   close-out (R7) and audits; the blame gate always checks the whole tree.
@@ -164,8 +191,8 @@ python3 tools/provenance/blame_check.py   --base origin/main --integrator
     packages at the merge base are never edited. A root the branch adds to
     `new-packages.txt` is flagged `REVIEW`, and its files are integrator-added.
   - spec: `docs/` only.
-  - none (a title without a role): no path is refused; only the `MIXED` and
-    `UNATTESTED` lines apply.
+  - none (a title without a role): no path is refused; the `REVIEW` lines apply, and
+    `land_gate.py` runs the overlap and blame gates when a new-package file changes.
   - clean, integrator or spec: a file copied from a derived path fails.
 
 ## Rules the gates follow

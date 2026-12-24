@@ -10,28 +10,32 @@ with the target branch merged in or not). In order:
    The title comes from --title, or from ``bd show <id> --json`` where the id is --issue
    or is read from the branch name (current branch, then its upstream), then from the
    commit subjects since the merge base. No role: the MR is not a rewrite bead; the
-   path gate runs with --role none and the overlap and blame gates are skipped.
-3. Path gate, on every MR (obd-3gi): path_check.py with the role (a rewrite bead's
-   checkout is unshallowed first: blame needs the history). When the branch
+   path gate runs with --role none, and step 4 runs only when the branch changes a
+   file under a new-package root.
+3. Path gate, on every MR (obd-3gi): path_check.py with the role (a checkout that
+   step 4 will gate is unshallowed first: blame needs the history). When the branch
    changes a file under a new-package root, the bead's comments are read first
    (``bd comments <id> --json``) for the clean-room attestation of PLAN.md 5.2 rule 7,
    and the answer goes to path_check.py as --attestation yes or no. --attestation here
    gives the land-bot's own answer instead. With no bead id (--title, --role) and no
    --attestation, the attestation is unchecked and is reported like a missing one.
-4. Rewrite beads only: keep the AndrOBD mirror outside any worktree, then run
-   overlap_check.py --refresh --changed-only and blame_check.py (with --integrator for
-   an integrator bead). The overlap gate checks only the lines the branch added
-   (obd-wja): a match already on the target branch is not this MR's to fix.
-   --whole-tree checks every file in the new packages instead, for an audit (main
-   itself may not pass it).
+4. Rewrite beads, and a bead with no role whose branch changes a file under a
+   new-package root (obd-r6r; it is gated as a clean bead is): keep the AndrOBD mirror
+   outside any worktree, then run overlap_check.py --refresh --changed-only and
+   blame_check.py (with --integrator for an integrator bead). The overlap gate checks
+   only the lines the branch added (obd-wja): a match already on the target branch is
+   not this MR's to fix. --whole-tree checks every file in the new packages instead,
+   for an audit (main itself may not pass it).
 
 Every check prints its own lines, then this script prints one summary. A check that exits
 1 (a finding) or 2 (no verdict: missing history, base or cache) is FIX-FIRST: the MR does
 not land. Path-gate REVIEW lines pass but are printed as ``REVIEW-FOR-MAYOR``; with
---notify-mayor they are also mailed to the mayor, who signs them off. They are: a change
-to tools/provenance/ or a new root in new-packages.txt (rewrite beads); MIXED, new-package
-files and derived files changed in one MR; UNATTESTED, new-package files changed on a
-bead with no clean-room attestation (both on every MR).
+--notify-mayor they are also mailed to the mayor; the land-bot holds the MR until the
+mayor's sign-off is on the bead. They are printed whatever the role is, also with none:
+a change to anything under tools/provenance/ (new-packages.txt included) or to
+docs/rewrite/derived-paths.txt, one line per file (obd-r6r); MIXED, new-package files
+and derived files changed in one MR; UNATTESTED, new-package files changed on a bead
+with no clean-room attestation.
 
 Exit codes: 0 pass, 1 a check found something, 2 a check could not reach a verdict.
 """
@@ -152,10 +156,10 @@ def bead_attested(bd: str, issue: str, repo: str) -> bool:
     return any(is_attestation(c.get("text") or "") for c in data if isinstance(c, dict))
 
 
-def changes_new_packages(repo: str, base_sha: str, changed: Sequence[str]) -> bool:
-    """Whether a changed path lies under a new-package root (merge base's roots plus the branch's)."""
+def new_package_changes(repo: str, base_sha: str, changed: Sequence[str]) -> List[str]:
+    """The changed paths under a new-package root (merge base's roots plus the branch's)."""
     roots = roots_for(repo, base_sha, pc.resolve_commit(repo, "HEAD") or "HEAD")
-    return any(pc.matches_any(p, roots) for p in changed)
+    return [p for p in changed if pc.matches_any(p, roots)]
 
 
 def changed_paths(repo: str, base_sha: str) -> List[str]:
@@ -285,15 +289,27 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         pc.eprint("land: ERROR: %s" % exc)
         results.append(("bead role", pc.EXIT_ERROR))
 
+    # Which changed files lie under a new-package root. None: the roots cannot be read;
+    # the gates below then run and say so themselves (exit 2).
+    new_package: Optional[List[str]] = None
+    if role_known:
+        try:
+            new_package = new_package_changes(repo, base_sha, changed)
+        except pc.GateError as exc:
+            print("WARN %s" % exc)
+    # Step 4 gates a rewrite bead, and a bead with no role that changes new-package
+    # files: those lines are held to the clean standard whoever wrote them (obd-r6r).
+    gated = role is not None or (role_known and new_package != [])
+
     # 3. The path gate, on every merge request whose bead is known.
-    if role is not None and not args.no_unshallow:
+    if gated and not args.no_unshallow:
         unshallow(repo)
     if role_known:
         path_cmd = [py, os.path.join(HERE, "path_check.py"), "--base", args.base, "--role", role or NO_ROLE]
         try:
             if args.attestation:
                 path_cmd += ["--attestation", args.attestation]
-            elif issue is not None and changes_new_packages(repo, base_sha, changed):
+            elif issue is not None and new_package:
                 attested = bead_attested(args.bd, issue, repo)
                 print("land: clean-room attestation comment on %s: %s" % (issue, "found" if attested else "none"))
                 path_cmd += ["--attestation", "yes" if attested else "no"]
@@ -304,8 +320,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         results.append(("path", code))
         review = [line[len("REVIEW "):] for line in out.splitlines() if line.startswith("REVIEW ")]
 
-    # 4. The overlap and blame gates, on rewrite beads.
-    if role is not None:
+    # 4. The overlap and blame gates.
+    if gated:
+        if role is None:
+            why = (
+                "the new-package roots could not be read"
+                if new_package is None
+                else "the branch changes %d file(s) under a new-package root" % len(new_package)
+            )
+            print("land: no role, and %s: overlap and blame run as for a clean bead" % why)
         if args.cache:
             env[CACHE_ENV] = args.cache
         else:
@@ -329,7 +352,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         )
         results.append(("blame", code))
     elif role_known:
-        print("== overlap, blame: skipped (not a rewrite bead)")
+        print("== overlap, blame: skipped (not a rewrite bead, and no file under a new-package root changed)")
 
     # Summary.
     print("== land gate summary")

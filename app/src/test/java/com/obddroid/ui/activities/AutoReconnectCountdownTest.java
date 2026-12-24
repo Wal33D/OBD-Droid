@@ -4,10 +4,18 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import android.app.Activity;
+import android.view.View;
+
+import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
 public class AutoReconnectCountdownTest {
@@ -20,6 +28,17 @@ public class AutoReconnectCountdownTest {
     private int cancelNotices;
     private final AutoReconnectCountdown countdown = new AutoReconnectCountdown(
             LOG, () -> "adapter", () -> reconnects++, bar, ticker, () -> cancelNotices++);
+    private final LogLines logged = new LogLines();
+
+    @Before
+    public void listenToTheLog() {
+        LOG.addHandler(logged);
+    }
+
+    @After
+    public void stopListening() {
+        LOG.removeHandler(logged);
+    }
 
     @Test
     public void secondsRoundUp() {
@@ -173,6 +192,120 @@ public class AutoReconnectCountdownTest {
         assertEquals(1, reconnects);
     }
 
+    @Test
+    public void aTickThatComesLateStillEndsTheCountdownOnce() {
+        countdown.show();
+        ticker.advance(4000);
+
+        // The queue stalls past the end: the next tick finds less than no time left.
+        ticker.stall(2500);
+        ticker.advance(0);
+        assertEquals(1, reconnects);
+        assertFalse(bar.visible);
+        assertEquals(4000, bar.progress);
+        assertEquals("Auto-reconnecting to adapter in 1s...", bar.message);
+
+        ticker.advance(60_000);
+        assertEquals(1, reconnects);
+        assertEquals(0, ticker.pending());
+    }
+
+    @Test
+    public void theLogHasOneLineForACancelAndOneForRunningOut() {
+        countdown.show();
+        logged.records.clear();
+        countdown.cancel();
+        assertEquals(1, logged.count(Level.INFO));
+        assertEquals(0, logged.count(Level.WARNING));
+
+        countdown.show();
+        logged.records.clear();
+        ticker.advance(AutoReconnectCountdown.DURATION_MS);
+        assertEquals(1, reconnects);
+        assertEquals(1, logged.count(Level.INFO));
+        assertEquals(0, logged.count(Level.WARNING));
+    }
+
+    @Test
+    public void showWithoutABarIsLoggedAsAWarning() {
+        AutoReconnectCountdown unbound =
+                new AutoReconnectCountdown(null, LOG, () -> "adapter", () -> reconnects++);
+
+        unbound.show();
+        assertEquals(1, reconnects);
+        assertEquals(1, logged.count(Level.WARNING));
+    }
+
+    @Test
+    public void bindingToALayoutWithoutTheBarWarnsAndLeavesShowReconnectingAtOnce() {
+        // The android.jar of unit tests finds no view: findViewById returns null.
+        AutoReconnectCountdown noBar =
+                new AutoReconnectCountdown(new Activity(), LOG, () -> "adapter", () -> reconnects++);
+
+        noBar.bind();
+        assertEquals(1, logged.count(Level.WARNING));
+
+        noBar.show();
+        assertEquals(1, reconnects);
+    }
+
+    @Test
+    public void boundToABarShowWaitsInsteadOfReconnecting() {
+        // A bar with neither progress bar, text nor button: the countdown must cope with that.
+        AutoReconnectCountdown bound =
+                new AutoReconnectCountdown(new ActivityWithBar(), LOG, () -> "adapter", () -> reconnects++);
+
+        bound.bind();
+        assertEquals(0, logged.count(Level.WARNING));
+        assertEquals(1, logged.count(Level.INFO));
+
+        bound.show();
+        assertEquals(0, reconnects);
+        assertEquals(0, logged.count(Level.WARNING));
+
+        bound.stop();
+        assertEquals(0, reconnects);
+    }
+
+    /** An activity whose layout holds the countdown bar and nothing else. */
+    private static final class ActivityWithBar extends Activity {
+        private final View barView = new View(null);
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public <T extends View> T findViewById(int id) {
+            return id == com.obddroid.R.id.auto_reconnect_countdown_bar ? (T) barView : null;
+        }
+    }
+
+    /** Keeps what the countdown logs. */
+    private static final class LogLines extends Handler {
+        final List<LogRecord> records = new ArrayList<>();
+
+        int count(Level level) {
+            int found = 0;
+            for (LogRecord record : records) {
+                if (record.getLevel() == level) {
+                    found++;
+                }
+            }
+            return found;
+        }
+
+        @Override
+        public void publish(LogRecord record) {
+            records.add(record);
+        }
+
+        @Override
+        public void flush() {
+        }
+
+        @Override
+        public void close() {
+        }
+    }
+
     private static final class FakeBar implements AutoReconnectCountdown.Bar {
         boolean visible;
         String message;
@@ -191,7 +324,7 @@ public class AutoReconnectCountdownTest {
         }
 
         @Override
-        public void setMessage(String message) {
+        public void setCountdownText(String message) {
             this.message = message;
         }
 
@@ -230,6 +363,11 @@ public class AutoReconnectCountdownTest {
 
         int pending() {
             return tasks.size();
+        }
+
+        /** Move the clock on without running anything, as when the main thread is busy. */
+        void stall(long ms) {
+            now += ms;
         }
 
         void advance(long ms) {

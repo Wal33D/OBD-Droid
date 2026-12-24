@@ -34,7 +34,8 @@ final class AutoReconnectCountdown {
 
         void setProgress(int progress);
 
-        void setMessage(String message);
+        /** Replace the text of a bar that is already showing. */
+        void setCountdownText(String message);
 
         void hide();
     }
@@ -105,7 +106,7 @@ final class AutoReconnectCountdown {
     void bind() {
         View barView = activity.findViewById(R.id.auto_reconnect_countdown_bar);
         if (barView == null) {
-            log.warning("Countdown bar not found in layout");
+            log.warning("This screen's layout has no auto-reconnect bar; show() will reconnect without a countdown");
             return;
         }
 
@@ -124,13 +125,13 @@ final class AutoReconnectCountdown {
         // Clicking anywhere on the bar also cancels
         barView.setOnClickListener(v -> cancel());
 
-        log.info("Auto-reconnect countdown bar initialized");
+        log.info("Auto-reconnect bar bound: a tap on it or on its button cancels");
     }
 
     /** Show the bar and start counting down; without a bar, reconnect at once. */
     void show() {
         if (bar == null) {
-            log.warning("Countdown bar not initialized, falling back to direct reconnect");
+            log.warning("No auto-reconnect bar is bound, so there is nothing to count down on: reconnecting at once");
             reconnect.run();
             return;
         }
@@ -162,7 +163,7 @@ final class AutoReconnectCountdown {
 
     /** Stop the countdown, hide the bar and tell the user. */
     void cancel() {
-        log.info("Auto-reconnect cancelled by user");
+        log.info("The user cancelled the auto-reconnect countdown");
         end();
         cancelNotice.run();
     }
@@ -189,23 +190,24 @@ final class AutoReconnectCountdown {
             public void run() {
                 long remaining = endTime - ticker.now();
 
-                if (remaining <= 0) {
-                    // Countdown complete - trigger reconnect
-                    tick = null;
-                    bar.hide();
-                    log.info("Auto-reconnect countdown complete, initiating connection");
-                    reconnect.run();
-                } else {
+                if (remaining > 0) {
                     bar.setProgress(progress(remaining));
 
                     int seconds = secondsLeft(remaining);
                     if (seconds != secondsRemaining) {
                         secondsRemaining = seconds;
-                        bar.setMessage(message(adapterName.get(), seconds));
+                        bar.setCountdownText(message(adapterName.get(), seconds));
                     }
 
                     ticker.post(this, UPDATE_INTERVAL_MS);
+                    return;
                 }
+
+                // Out of time, exactly or on a late tick: the bar goes and the reconnect runs, once.
+                tick = null;
+                bar.hide();
+                log.info("Auto-reconnect countdown ran out; handing over to the reconnect");
+                reconnect.run();
             }
         };
 
@@ -226,7 +228,7 @@ final class AutoReconnectCountdown {
 
         @Override
         public void show(String message) {
-            setMessage(message);
+            setCountdownText(message);
             setProgress(0);
             bar.setVisibility(View.VISIBLE);
         }
@@ -239,7 +241,7 @@ final class AutoReconnectCountdown {
         }
 
         @Override
-        public void setMessage(String message) {
+        public void setCountdownText(String message) {
             if (text != null) {
                 text.setText(message);
             }

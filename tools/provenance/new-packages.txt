@@ -91,3 +91,8 @@ app/src/main/res/layout/home_test_row.xml
 app/src/main/res/values/ids_home.xml
 app/src/main/res/values/dimens_home.xml
 app/src/main/res/values/strings_home.xml
+
+# The startup auto-reconnect countdown bar (obd-f4t): OBD-Droid's own class, split out of
+# MainActivity by obd-4tt; the lines that still traced to that file were written again
+app/src/java/com/obddroid/ui/activities/AutoReconnectCountdown.java
+app/src/test/java/com/obddroid/ui/activities/AutoReconnectCountdownTest.java

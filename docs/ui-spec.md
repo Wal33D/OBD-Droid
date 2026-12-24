@@ -241,7 +241,10 @@ vehicle footer, and the host for the Test Control view.
 
 - the launcher (`MAIN`/`LAUNCHER`);
 - a USB adapter being plugged in (`USB_DEVICE_ATTACHED`, filtered by the device filter
-  in 9.2): open the main screen and offer to connect to that device;
+  in 9.2): open the main screen and offer to connect to that device. Each attach is
+  offered once: a screen that the system creates again with the same intent (a
+  configuration change, a restore from saved state, a reopen from the recent apps
+  list) does not ask a second time;
 - notifications: the CSV logging service and the full-scan service open the main
   screen with `SINGLE_TOP | CLEAR_TOP`. A new intent while the screen runs must not
   restart or drop the connection;
@@ -352,7 +355,8 @@ unsupported → a message and back to the grid; a single unsupported PID in serv
   warning; leaving it runs the cleanup and returns to the grid.
 - UI-MAIN-08: each `NrcAction` leads to the behaviour above.
 - UI-MAIN-09: a `SINGLE_TOP` notification intent while connected neither disconnects
-  nor reconnects.
+  nor reconnects; a USB attach intent is offered once, and not again when the screen
+  is recreated with it.
 - UI-MAIN-10: every card in `DashboardCards.ALL` opens its target; long press shows
   its explanation (keep `DashboardCardsTest`).
 

@@ -321,7 +321,10 @@ public class HomeActivity extends AppCompatActivity {
 
         testScreen.showGrid();
         syncOverlay();
-        handleIntent(getIntent());
+        // A recreated screen gets the intent of the one before it again: that is not a new request.
+        Intent first = getIntent();
+        handleIntent(first, HomeIntents.isSeenBefore(savedInstanceState != null,
+                first != null ? first.getFlags() : 0));
     }
 
     @Override
@@ -329,7 +332,7 @@ public class HomeActivity extends AppCompatActivity {
         super.onNewIntent(intent);
         // A notification brings the screen back: the connection stays as it is.
         setIntent(intent);
-        handleIntent(intent);
+        handleIntent(intent, false);
     }
 
     @Override
@@ -541,9 +544,13 @@ public class HomeActivity extends AppCompatActivity {
         }
     }
 
-    private void handleIntent(Intent intent) {
+    /**
+     * @param seenBefore true when a screen before this one was already given this intent
+     */
+    private void handleIntent(Intent intent, boolean seenBefore) {
         String action = intent != null ? intent.getAction() : null;
-        if (HomeIntents.actionFor(action, connector.isLinkUp()) == HomeIntents.Action.OFFER_USB_CONNECT) {
+        if (HomeIntents.actionFor(action, seenBefore, connector.isLinkUp())
+                == HomeIntents.Action.OFFER_USB_CONNECT) {
             dialogBuilder().setTitle(R.string.home_usb_attached_title)
                     .setMessage(R.string.home_usb_attached_message)
                     .setPositiveButton(R.string.home_usb_attached_connect, (d, w) -> openPicker())

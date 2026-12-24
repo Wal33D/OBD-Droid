@@ -21,11 +21,34 @@ final class HomeIntents {
     }
 
     /**
+     * Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY: the system set it because the task was reopened
+     * from the recent apps list, which starts the screen with the task's first intent again.
+     */
+    static final int FLAG_LAUNCHED_FROM_HISTORY = 0x00100000;
+
+    /**
+     * Whether the intent a screen is created with has reached the screen before. The system hands
+     * the same intent to every new instance: after a configuration change (font size, rotation),
+     * after the process was killed in the background, and when the task is reopened from the
+     * recent apps list. Only the first delivery is a request; the others are replays.
+     * <p>
+     * An intent that arrives at the running screen (onNewIntent) is always a first delivery.
+     *
+     * @param screenRestored true when the screen is created from saved state
+     * @param intentFlags the intent's flags
+     */
+    static boolean isSeenBefore(boolean screenRestored, int intentFlags) {
+        return screenRestored || (intentFlags & FLAG_LAUNCHED_FROM_HISTORY) != 0;
+    }
+
+    /**
      * @param action the intent's action, or null
+     * @param seenBefore true for a replay of an intent that was handled already, see
+     *                   {@link #isSeenBefore}
      * @param linkUp true while a connection is open or opening, or the demo runs
      */
-    static Action actionFor(String action, boolean linkUp) {
-        if (ACTION_USB_ATTACHED.equals(action) && !linkUp) {
+    static Action actionFor(String action, boolean seenBefore, boolean linkUp) {
+        if (ACTION_USB_ATTACHED.equals(action) && !seenBefore && !linkUp) {
             return Action.OFFER_USB_CONNECT;
         }
         return Action.NOTHING;

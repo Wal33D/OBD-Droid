@@ -523,11 +523,12 @@ public class HomeConnectorTest {
         link.calls.clear();
 
         // The logging and scan notifications carry no action; the launcher carries MAIN.
-        assertEquals(HomeIntents.Action.NOTHING, HomeIntents.actionFor(null, connector.isLinkUp()));
         assertEquals(HomeIntents.Action.NOTHING,
-                HomeIntents.actionFor("android.intent.action.MAIN", connector.isLinkUp()));
+                HomeIntents.actionFor(null, false, connector.isLinkUp()));
         assertEquals(HomeIntents.Action.NOTHING,
-                HomeIntents.actionFor(HomeIntents.ACTION_USB_ATTACHED, connector.isLinkUp()));
+                HomeIntents.actionFor("android.intent.action.MAIN", false, connector.isLinkUp()));
+        assertEquals(HomeIntents.Action.NOTHING,
+                HomeIntents.actionFor(HomeIntents.ACTION_USB_ATTACHED, false, connector.isLinkUp()));
         assertTrue(link.calls.isEmpty());
         assertEquals(OperatingMode.ONLINE, session.mode());
     }
@@ -535,6 +536,37 @@ public class HomeConnectorTest {
     @Test
     public void usbAttachedWhileOfflineOffersToConnect() {
         assertEquals(HomeIntents.Action.OFFER_USB_CONNECT,
-                HomeIntents.actionFor(HomeIntents.ACTION_USB_ATTACHED, connector.isLinkUp()));
+                HomeIntents.actionFor(HomeIntents.ACTION_USB_ATTACHED, false, connector.isLinkUp()));
+    }
+
+    @Test
+    public void usbAttachedIsOfferedOnceNotAgainWhenTheScreenIsRecreated() {
+        // The screen is created for the attach intent: nothing was restored, the flags are plain.
+        boolean seenBefore = HomeIntents.isSeenBefore(false, 0);
+        assertFalse(seenBefore);
+        assertEquals(HomeIntents.Action.OFFER_USB_CONNECT,
+                HomeIntents.actionFor(HomeIntents.ACTION_USB_ATTACHED, seenBefore, connector.isLinkUp()));
+
+        // The user declines and changes the font size: the system creates the screen again from
+        // its saved state and hands it the same intent. Still offline, but no second prompt.
+        seenBefore = HomeIntents.isSeenBefore(true, 0);
+        assertTrue(seenBefore);
+        assertEquals(HomeIntents.Action.NOTHING,
+                HomeIntents.actionFor(HomeIntents.ACTION_USB_ATTACHED, seenBefore, connector.isLinkUp()));
+    }
+
+    @Test
+    public void usbAttachedIntentReplayedFromRecentsIsNotOfferedAgain() {
+        // Reopened from the recent apps list, the task starts with its first intent again; the
+        // system marks it with FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY and restores no state.
+        assertEquals(0x00100000, HomeIntents.FLAG_LAUNCHED_FROM_HISTORY);
+        boolean seenBefore = HomeIntents.isSeenBefore(false,
+                0x10000000 | HomeIntents.FLAG_LAUNCHED_FROM_HISTORY);
+        assertTrue(seenBefore);
+        assertEquals(HomeIntents.Action.NOTHING,
+                HomeIntents.actionFor(HomeIntents.ACTION_USB_ATTACHED, seenBefore, connector.isLinkUp()));
+
+        // Other launch flags (here NEW_TASK) say nothing about a replay.
+        assertFalse(HomeIntents.isSeenBefore(false, 0x10000000));
     }
 }

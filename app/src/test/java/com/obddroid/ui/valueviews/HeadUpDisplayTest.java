@@ -7,6 +7,10 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import android.content.Context;
+
+import androidx.appcompat.widget.AppCompatTextView;
+
 import com.obddroid.link.decode.Units;
 import com.obddroid.ui.model.DisplayPreferences;
 
@@ -41,6 +45,19 @@ public class HeadUpDisplayTest {
         assertEquals("rpm", rpm.unit(METRIC));
         assertEquals("Revs", rpm.label());
         assertEquals(0xFF00FF00, rpm.colour());
+    }
+
+    /**
+     * obd-4ji: before Android 8.1 a platform TextView does not size its text to fit, only the
+     * AppCompat one does, so the number has to be built as one. This pins the type; how the
+     * digits fit on a screen is not something a JVM test can see.
+     */
+    @Test
+    public void hud01_theNumberIsBuiltAsATextViewThatFitsItsTextOnAndroid7And8() throws Exception {
+        Class<?> built = HeadUpDisplayActivity.class
+                .getDeclaredMethod("numberView", Context.class, int.class).getReturnType();
+
+        assertTrue(built.getName(), AppCompatTextView.class.isAssignableFrom(built));
     }
 
     @Test

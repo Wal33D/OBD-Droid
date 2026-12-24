@@ -41,7 +41,11 @@ final class ScreenViews {
 
     /** A single-line text in the given size (sp) and colour. */
     static TextView label(Context c, float textSp, int argb, boolean bold) {
-        TextView t = new TextView(c);
+        return style(new TextView(c), textSp, argb, bold);
+    }
+
+    /** Gives a text view the look of {@link #label}: one line in the given size (sp) and colour. */
+    static <T extends TextView> T style(T t, float textSp, int argb, boolean bold) {
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp);
         t.setTextColor(argb);
         t.setMaxLines(1);

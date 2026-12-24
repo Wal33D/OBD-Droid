@@ -358,6 +358,10 @@ public class HomeActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        // Left running, the countdown would reconnect, or open the picker, from a destroyed screen.
+        if (countdown != null) {
+            countdown.stop();
+        }
         overlay.release();
         super.onDestroy();
     }
@@ -384,6 +388,9 @@ public class HomeActivity extends AppCompatActivity {
     // ---- connection --------------------------------------------------------------------------
 
     private void openPicker() {
+        // The picker takes over: a countdown still running must not connect behind it or open
+        // a second one.
+        countdown.stop();
         picker.launch(new Intent(this, UnifiedAdapterSelectionActivity.class));
     }
 
@@ -438,6 +445,8 @@ public class HomeActivity extends AppCompatActivity {
         if (state == ConnectionOverlayController.State.FAILED) {
             overlay.setState(ConnectionOverlayController.State.READY);
         } else if (state == ConnectionOverlayController.State.OFFLINE) {
+            // The user reconnects by hand, so the countdown has nothing left to do.
+            countdown.stop();
             applyReconnect(connector.reconnect(true, System.currentTimeMillis()));
         }
     }

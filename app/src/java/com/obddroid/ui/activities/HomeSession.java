@@ -25,6 +25,8 @@ final class HomeSession {
     private VehicleStatus vehicleStatus = VehicleStatus.NONE;
     private boolean linkLost;
     private boolean vehicleInfoRequested;
+    private boolean linkSeenUp;
+    private boolean adapterStartRequested;
 
     HomeSession(Runnable forgetVehicle) {
         this.forgetVehicle = forgetVehicle;
@@ -74,6 +76,28 @@ final class HomeSession {
         return true;
     }
 
+    /** True once the screen saw this connection's adapter link opening or open. */
+    boolean wasLinkSeenUp() {
+        return linkSeenUp;
+    }
+
+    void markLinkSeenUp() {
+        linkSeenUp = true;
+    }
+
+    /**
+     * Claims the start of the adapter session (ObdLink.initialize) of this connection.
+     *
+     * @return true the first time after {@link #startConnection}
+     */
+    boolean claimAdapterStart() {
+        if (adapterStartRequested) {
+            return false;
+        }
+        adapterStartRequested = true;
+        return true;
+    }
+
     /**
      * A new connection starts: forget the vehicle, its status, the ECU and the lost mark. After a
      * lost link the last vehicle stays known until here; the adapter may be in another car now, so
@@ -84,6 +108,8 @@ final class HomeSession {
         vehicleStatus = VehicleStatus.NONE;
         linkLost = false;
         vehicleInfoRequested = false;
+        linkSeenUp = false;
+        adapterStartRequested = false;
         connection.resetEcu();
         forgetVehicle.run();
     }
@@ -94,6 +120,8 @@ final class HomeSession {
         vehicleStatus = VehicleStatus.NONE;
         linkLost = lost;
         vehicleInfoRequested = false;
+        linkSeenUp = false;
+        adapterStartRequested = false;
         connection.resetEcu();
     }
 }

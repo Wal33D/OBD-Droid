@@ -319,7 +319,6 @@ public class HomeActivity extends AppCompatActivity {
                 this::onPicked);
 
         testScreen.showGrid();
-        adoptRunningLink();
         syncOverlay();
         handleIntent(getIntent());
     }
@@ -337,7 +336,7 @@ public class HomeActivity extends AppCompatActivity {
         super.onResume();
         links.addListener(linkListener);
         applyImmersive();
-        adoptRunningLink();
+        catchUp();
         refreshStatus();
 
         MainConnectionState.AutoReconnect decision =
@@ -458,7 +457,7 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     private void onAdapterState(ConnectionState state) {
-        if (state == ConnectionState.CONNECTED && session.mode() == OperatingMode.ONLINE) {
+        if (connector.claimAdapterStart(state)) {
             LinkService.get().link().initialize();
         }
         if (connector.onConnectionState(state)) {
@@ -499,14 +498,21 @@ public class HomeActivity extends AppCompatActivity {
         }
     }
 
-    /** A link already running when the screen starts (another screen, or this one before) counts. */
-    private void adoptRunningLink() {
-        if (session.mode() != OperatingMode.OFFLINE || !connector.isLinkUp()) {
-            return;
+    /**
+     * The link's events do not reach a paused screen and are not repeated: what happened meanwhile
+     * (connected, vehicle found, link lost) is handled here like the events themselves.
+     */
+    private void catchUp() {
+        HomeConnector.Missed missed = connector.catchUp(links.vehicleStatus());
+        if (missed.adopted) {
+            syncOverlay();
         }
-        ObdLink link = LinkService.get().current();
-        session.startConnection(link != null && link.isDemoRunning() ? OperatingMode.DEMO : OperatingMode.ONLINE);
-        session.setVehicleStatus(LinkService.get().vehicleStatus());
+        if (missed.state != null) {
+            onAdapterState(missed.state);
+        }
+        if (missed.status != null) {
+            onVehicleStatus(missed.status);
+        }
     }
 
     private void syncOverlay() {

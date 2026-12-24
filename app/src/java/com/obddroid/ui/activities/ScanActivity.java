@@ -75,6 +75,7 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
     private Map<Integer, View> stageViews = new HashMap<>();
     private ScanReport lastReport;
     private Menu optionsMenu;
+    private final ScanScreenTeardown teardown = new ScanScreenTeardown();
 
     private final ServiceConnection serviceConnection = new ServiceConnection() {
         @Override
@@ -117,7 +118,7 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
         // Bind to scan service
         Intent intent = new Intent(this, ScanOrchestrator.class);
         startService(intent); // Ensure service is created
-        bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE);
+        teardown.onBindRequested(bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE));
     }
 
     private void initializeViews() {
@@ -271,7 +272,7 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
 
     @Override
     public void onScanStarted(int totalStages) {
-        runOnUiThread(() -> {
+        runOnUiThread(teardown.whileOpen(() -> {
             this.totalStages = totalStages;
             this.completedStages = 0;
 
@@ -286,12 +287,12 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
             setMenuItemEnabled(R.id.action_analyze_ai, false);
             setMenuItemEnabled(R.id.action_share_report, false);
             setMenuItemEnabled(R.id.action_ask_copilot, false);
-        });
+        }));
     }
 
     @Override
     public void onStageStarted(int stageIndex, String stageName) {
-        runOnUiThread(() -> {
+        runOnUiThread(teardown.whileOpen(() -> {
             // Add stage to UI if not already present
             if (!stageViews.containsKey(stageIndex)) {
                 View stageView = createStageView(stageName, "in_progress");
@@ -303,12 +304,12 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
 
             currentStageText.setText(getString(R.string.scan_stage_format, stageIndex + 1, totalStages, stageName));
             progressText.setText(getString(R.string.scan_stage_running_format, stageName));
-        });
+        }));
     }
 
     @Override
     public void onStageCompleted(int stageIndex, StageResult result) {
-        runOnUiThread(() -> {
+        runOnUiThread(teardown.whileOpen(() -> {
             completedStages++;
 
             int progress = (int) ((completedStages / (float) totalStages) * 100);
@@ -323,12 +324,12 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
             if (completedStages == totalStages) {
                 currentStageText.setText(R.string.scan_all_stages_completed);
             }
-        });
+        }));
     }
 
     @Override
     public void onScanCompleted(ScanReport report) {
-        runOnUiThread(() -> {
+        runOnUiThread(teardown.whileOpen(() -> {
             this.lastReport = report;
 
             // Store scan results for CoPilot access
@@ -363,7 +364,7 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
 
             showSnackbar("Scan complete! " + report.getStageResults().size() + " stages finished",
                 SnackbarHelper.MessageType.SUCCESS);
-        });
+        }));
     }
 
     private ReportArtifacts ensureReportArtifacts(ScanReport report) {
@@ -483,7 +484,7 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
 
     @Override
     public void onScanCancelled() {
-        runOnUiThread(() -> {
+        runOnUiThread(teardown.whileOpen(() -> {
             progressText.setText(R.string.scan_scan_cancelled);
             currentStageText.setText(R.string.scan_was_cancelled_by_user);
             vehicleDetails.setText(R.string.scan_cancelled_partial_data_may_be);
@@ -496,12 +497,12 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
             setMenuItemEnabled(R.id.action_ask_copilot, false);
 
             showSnackbar("Scan cancelled", SnackbarHelper.MessageType.WARNING);
-        });
+        }));
     }
 
     @Override
     public void onScanFailed(Exception error) {
-        runOnUiThread(() -> {
+        runOnUiThread(teardown.whileOpen(() -> {
             progressText.setText(R.string.scan_scan_failed);
             currentStageText.setText(getString(R.string.scan_error_format, error.getMessage()));
             vehicleDetails.setText(R.string.scan_failed_please_try_again);
@@ -514,7 +515,7 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
             setMenuItemEnabled(R.id.action_ask_copilot, false);
 
             showSnackbar("Scan failed: " + error.getMessage(), SnackbarHelper.MessageType.ERROR);
-        });
+        }));
     }
 
     private View createStageView(String stageName, String status) {
@@ -635,10 +636,12 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
             // The scan runs on in the service: it must not keep calling this closed screen (obd-d5x).
             scanService.clearProgressListener(this);
         }
-        if (serviceBound) {
+        // The binding exists from the bind call on, connected or not; a callback already posted
+        // finds the screen closed and does nothing (obd-vyz).
+        if (teardown.close()) {
             unbindService(serviceConnection);
-            serviceBound = false;
         }
+        serviceBound = false;
     }
 
     private void showInfoDialog() {

@@ -1,6 +1,7 @@
 package com.obddroid.connection;
 
 import com.obddroid.connection.ObdLink.CustomValue;
+import com.obddroid.custompid.CustomPidRequest;
 import com.obddroid.custompid.PidFormulaParser;
 import com.obddroid.link.Clock;
 import com.obddroid.link.LinkCall;
@@ -18,7 +19,6 @@ import com.obddroid.link.value.ValueStore;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
@@ -52,9 +52,6 @@ final class CustomValuePoller {
 
     /** Time allowed for the adapter to answer one request. */
     private static final long TIMEOUT_MILLIS = 2_000L;
-
-    /** The longest request: what fits a single CAN frame [ISO 15765-2]. */
-    private static final int MAX_REQUEST_BYTES = 7;
 
     private enum Kind {
         /** The formula gave a number. */
@@ -186,27 +183,13 @@ final class CustomValuePoller {
     // ---- the request and the answer ------------------------------------------------------------
 
     /**
-     * The request to send for what the user typed: hex digits, upper case, no spaces.
+     * The request to send for what the user typed: hex digits, upper case, no spaces. The rule is
+     * {@link CustomPidRequest#wireRequest}, which the custom PID editor applies as well.
      *
      * @throws IllegalArgumentException with the reason, if the request must not be sent
      */
     static String wireRequest(String typed) {
-        String request = Hex.compact(typed == null ? "" : typed.trim());
-        int[] bytes = Hex.parseBytes(request);
-        if (bytes == null || bytes.length < 2 || bytes.length > MAX_REQUEST_BYTES) {
-            throw new IllegalArgumentException("request \"" + typed + "\" is not 2 to "
-                    + MAX_REQUEST_BYTES + " bytes in hex, service byte first");
-        }
-        int service = bytes[0];
-        if (service != 0x01 && service != 0x02 && service != 0x09 && service != 0x21 && service != 0x22) {
-            throw new IllegalArgumentException(String.format(Locale.ROOT,
-                    "service %02X is not a read request (01, 02, 09, 21, 22)", service));
-        }
-        if (bytes.length == 3 && ValueStore.isReserved(service, (bytes[1] << 8) | bytes[2])) {
-            throw new IllegalArgumentException(String.format(Locale.ROOT,
-                    "PID %02X%02X is reserved for custom and sensor values", bytes[1], bytes[2]));
-        }
-        return request;
+        return CustomPidRequest.wireRequest(typed);
     }
 
     /**

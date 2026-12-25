@@ -1,0 +1,187 @@
+package com.obddroid.custompid;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+
+import org.junit.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * What the custom PID manager saves (obd-4vw): only a request the link sends. The link's rule is
+ * {@link CustomPidRequest#wireRequest}; CustomValuePollerTest pins which requests it lets through.
+ */
+public class CustomPidManagerTest {
+
+    /** A manager that keeps what it saves in a list instead of the database. */
+    private static final class ListManager extends CustomPidManager {
+        final List<String> saved = new ArrayList<>();
+
+        @Override
+        long insert(CustomPid pid) {
+            saved.add("insert " + pid.getPidHex());
+            return saved.size();
+        }
+
+        @Override
+        int update(CustomPid pid) {
+            saved.add("update " + pid.getPidHex());
+            return 1;
+        }
+    }
+
+    private final ListManager manager = new ListManager();
+
+    private static CustomPid pid(String request) {
+        return new CustomPid("Boost", request, "(A*256+B)/10", "kPa");
+    }
+
+    // ---- requests the link sends ---------------------------------------------------------------
+
+    @Test
+    public void aService22RequestIsAdded() throws Exception {
+        assertEquals(1L, manager.addPid(pid("221634")));
+        assertEquals(List.of("insert 221634"), manager.saved);
+    }
+
+    @Test
+    public void aService22RequestIsUpdated() throws Exception {
+        assertTrue(manager.updatePid(pid("221634")));
+        assertEquals(List.of("update 221634"), manager.saved);
+    }
+
+    @Test
+    public void everyReadServiceIsSaved() throws Exception {
+        for (String request : new String[] {"015C", "020C00", "0902", "2101", "22F190"}) {
+            manager.addPid(pid(request));
+            manager.updatePid(pid(request));
+        }
+        assertEquals(10, manager.saved.size());
+    }
+
+    // ---- requests the link refuses -------------------------------------------------------------
+
+    @Test
+    public void anOddNumberOfHexDigitsIsRefused() {
+        assertRefused("221");
+        assertRefused("22163");
+    }
+
+    @Test
+    public void oneByteIsRefused() {
+        assertRefused("22");
+        assertRefused("01");
+    }
+
+    @Test
+    public void textThatIsNotHexIsRefused() {
+        assertRefused(null);
+        assertRefused("");
+        assertRefused("22GG");
+    }
+
+    @Test
+    public void aServiceThatIsNotAReadRequestIsRefused() {
+        assertRefused("1A90");
+        assertRefused("23001000");
+        assertRefused("0400");
+    }
+
+    @Test
+    public void service01WithAReservedPidNumberIsRefused() {
+        assertRefused("01F100");
+        assertRefused("01F180");
+        assertRefused("01F1FF");
+    }
+
+    /** The link would send these, but the app cannot read them yet (obd-c7s): still not saved. */
+    @Test
+    public void aRequestTheAppCannotReadIsRefused() {
+        assertRefused("22 16 34");
+        assertRefused("2216341635");
+    }
+
+    @Test
+    public void aSavedRequestTheLinkRefusesCanBeSwitchedOffButNotOn() {
+        CustomPid saved = pid("1A90");
+        saved.setEnabled(true);
+        assertTrue(manager.disablePid(saved));
+        assertFalse(saved.isEnabled());
+        assertEquals(List.of("update 1A90"), manager.saved);
+
+        saved.setEnabled(true);
+        try {
+            manager.updatePid(saved);
+            fail("switched on");
+        } catch (PidFormulaParser.FormulaException expected) {
+            assertTrue(expected.getMessage(), expected.getMessage().contains("service 1A"));
+        }
+        assertEquals(List.of("update 1A90"), manager.saved);
+    }
+
+    @Test
+    public void theReasonIsTheOneTheLinkGives() {
+        for (String request : new String[] {"221", "22", "1A90", "01F100"}) {
+            String reason = CustomPidRequest.refusal(request);
+            assertNotNull(request, reason);
+            assertEquals(reason, addFailure(request));
+            assertEquals(reason, updateFailure(request));
+        }
+        assertTrue(addFailure("1A90"), addFailure("1A90").contains("service 1A"));
+        assertTrue(addFailure("01F100"), addFailure("01F100").contains("F100"));
+        assertNull(CustomPidRequest.refusal("221634"));
+    }
+
+    @Test
+    public void aFormulaThatIsNotValidIsRefusedOnAddAndOnUpdate() {
+        CustomPid broken = new CustomPid("Boost", "221634", "(A*", "kPa");
+        try {
+            manager.addPid(broken);
+            fail("added");
+        } catch (PidFormulaParser.FormulaException expected) {
+            assertTrue(expected.getMessage(), expected.getMessage().startsWith("Invalid formula"));
+        }
+        try {
+            manager.updatePid(broken);
+            fail("updated");
+        } catch (PidFormulaParser.FormulaException expected) {
+            assertTrue(expected.getMessage(), expected.getMessage().startsWith("Invalid formula"));
+        }
+        assertTrue(manager.saved.isEmpty());
+    }
+
+    /** Neither addPid nor updatePid saves the request, and each gives a reason. */
+    private void assertRefused(String request) {
+        String onAdd = addFailure(request);
+        String onUpdate = updateFailure(request);
+        assertNotNull("\"" + request + "\" was added", onAdd);
+        assertNotNull("\"" + request + "\" was updated", onUpdate);
+        assertTrue(onAdd.length() > 0 && onUpdate.length() > 0);
+        assertTrue("saved " + manager.saved, manager.saved.isEmpty());
+    }
+
+    /** The reason addPid gives for refusing the request, or null if it saved it. */
+    private String addFailure(String request) {
+        try {
+            manager.addPid(pid(request));
+            return null;
+        } catch (PidFormulaParser.FormulaException e) {
+            return e.getMessage();
+        }
+    }
+
+    /** The reason updatePid gives for refusing the request, or null if it saved it. */
+    private String updateFailure(String request) {
+        try {
+            manager.updatePid(pid(request));
+            return null;
+        } catch (PidFormulaParser.FormulaException e) {
+            return e.getMessage();
+        }
+    }
+}

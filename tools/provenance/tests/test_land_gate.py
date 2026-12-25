@@ -20,7 +20,7 @@ sys.path.insert(0, HERE)
 
 import land_gate  # noqa: E402
 import provenance_common as pc  # noqa: E402
-from test_gates import CLEAN_SRC, GateTestCase, call, commit, move, run_git, write  # noqa: E402
+from test_gates import CLEAN_SRC, DERIVED_LIST, GateTestCase, call, commit, move, run_git, write  # noqa: E402
 
 PLANTED_SRC = CLEAN_SRC.replace(
     "    public void pushSample(int sample) {",
@@ -132,6 +132,31 @@ class LandGateTest(GateTestCase):
         self.assertEqual(code, pc.EXIT_PASS, out)
         self.assertIn("blame_check.py --base main --jobs 1\n", out)
         self.assertEqual(out.count("--jobs"), 1, out)
+
+    def test_no_cache_is_passed_to_the_blame_gate_only(self):
+        write(self.repo, "app/src/java/com/obddroid/link/Clean.java", CLEAN_SRC)
+        commit(self.repo, "clean")
+        code, out = self.land("--role", "clean")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertNotIn("--no-cache", out)
+        code, out = self.land("--role", "clean")
+        self.assertIn("blame: cache: reused the origins of 1 of 1 file(s), blamed 0\n", out)
+        self.assertIn("land: PASS (path, overlap, blame)", out)
+        code, out = self.land("--role", "clean", "--no-cache")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("blame_check.py --base main --jobs 2 --no-cache\n", out)
+        self.assertIn("blame: full run (--no-cache); all 1 file(s) blamed\n", out)
+
+    def test_changed_derived_list_misses_the_cache_and_is_a_review(self):
+        write(self.repo, "app/src/java/com/obddroid/link/Clean.java", CLEAN_SRC)
+        commit(self.repo, "clean")
+        self.land("--role", "clean")
+        write(self.repo, pc.DERIVED_PATHS_FILE, DERIVED_LIST + "app/src/java/own/\n")
+        commit(self.repo, "list another path")
+        code, out = self.land("--role", "none")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("full run (the lists, the scripts or git changed); all 1 file(s) blamed", out)
+        self.assertIn("REVIEW-FOR-MAYOR M docs/rewrite/derived-paths.txt", out)
 
     def test_planted_match_is_fix_first(self):
         write(self.repo, "app/src/java/com/obddroid/link/Planted.java", PLANTED_SRC)
@@ -265,7 +290,7 @@ class LandGateTest(GateTestCase):
             out,
         )
         self.assertIn("overlap_check.py --base main --no-upstream --changed-only\n", out)
-        self.assertIn("blame_check.py --base main --jobs 4\n", out)
+        self.assertIn("blame_check.py --base main --jobs 2\n", out)
         self.assertNotIn("--integrator", out)
         self.assertNotIn("overlap, blame: skipped", out)
         self.assertIn("land: PASS (path, overlap, blame)", out)

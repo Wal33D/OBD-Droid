@@ -23,7 +23,10 @@ with the target branch merged in or not). In order:
    new-package root (obd-r6r; it is gated as a clean bead is): keep the AndrOBD mirror
    outside any worktree, then run overlap_check.py --refresh --changed-only and
    blame_check.py (with --integrator for an integrator bead; --jobs is passed on to it,
-   and sets only how many git blames run at once, obd-51z). The overlap gate checks
+   and sets only how many git blames run at once, obd-51z; the first blame run of the day in a checkout and
+   every run with --no-cache blame all files, the others reuse what git said about files
+   that passed and did not change; one run at a time blames on this machine, and a second
+   one waits up to 30 minutes, then exits 2, obd-f8y; run every release with --no-cache). The overlap gate checks
    only the lines the branch added (obd-wja): a match already on the target branch is
    not this MR's to fix. --whole-tree checks every file in the new packages instead,
    for an audit (main itself may not pass it).
@@ -55,7 +58,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import provenance_common as pc  # noqa: E402
-from blame_check import add_jobs_argument  # noqa: E402
+from blame_check import add_cache_argument, add_jobs_argument  # noqa: E402
 from overlap_check import CACHE_ENV, DEFAULT_CACHE  # noqa: E402
 from path_check import NO_ROLE, ROLES, role_from_title, roots_for  # noqa: E402
 
@@ -172,9 +175,14 @@ def changed_paths(repo: str, base_sha: str) -> List[str]:
 def run_check(label: str, cmd: Sequence[str], repo: str, env: dict) -> Tuple[int, str]:
     """Run one check, echo its output, and return (exit code, output)."""
     print("== %s: %s" % (label, " ".join(cmd)), flush=True)
-    proc = subprocess.run(list(cmd), cwd=repo, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    out = proc.stdout.decode("utf-8", "replace")
-    sys.stdout.write(out)
+    lines = []
+    with subprocess.Popen(list(cmd), cwd=repo, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc:
+        assert proc.stdout is not None
+        for raw in proc.stdout:  # as it comes: a blame run that waits for another says so (obd-f8y)
+            lines.append(raw.decode("utf-8", "replace"))
+            sys.stdout.write(lines[-1])
+            sys.stdout.flush()
+    out = "".join(lines)
     if out and not out.endswith("\n"):
         sys.stdout.write("\n")
     sys.stdout.flush()
@@ -240,6 +248,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         help="overlap gate: check every new-package file, not only the lines the branch added (audit)",
     )
     add_jobs_argument(ap)
+    add_cache_argument(ap)
     ap.add_argument("--no-unshallow", action="store_true", help="do not fetch the full history first")
     args = ap.parse_args(argv)
 
@@ -351,6 +360,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         results.append(("overlap", code))
 
         blame = [py, os.path.join(HERE, "blame_check.py"), "--base", args.base, "--jobs", str(args.jobs)]
+        if args.no_cache:
+            blame.append("--no-cache")
         code, _ = run_check("blame", blame + integrator, repo, env)
         results.append(("blame", code))
     elif role_known:

@@ -468,7 +468,8 @@ public class ValueDisplayEditorTest {
     @Test
     public void currentObserver_tellsWhenTheLineMayHaveChanged() {
         int[] told = {0};
-        ValueStore.Observer observer = open(VOLTAGE, VOLTAGE_DEF).currentObserver(() -> told[0]++);
+        ValueDisplayEditor editor = open(VOLTAGE, VOLTAGE_DEF);
+        ValueStore.Observer observer = editor.currentObserver(() -> told[0]++);
         ValueStore.Subscription s = values.observe(0x01, 0x42, observer);
 
         values.put(reading(VOLTAGE, "V", 1, 13.8, null));
@@ -483,8 +484,14 @@ public class ValueDisplayEditorTest {
         values.clear(0x01);
         assertEquals("the store was cleared", 3, told[0]);
 
+        values.put(reading(VOLTAGE, "V", 1, 13.7, null));
+        assertEquals("a reading after the clear", 4, told[0]);
+        values.clearVehicleValues();
+        assertEquals("the connection to the vehicle ended", 5, told[0]);
+        assertNull("no reading is left to show", editor.currentText(values));
+
         s.cancel();
         values.put(reading(VOLTAGE, "V", 1, 13.9, null));
-        assertEquals("after the subscription ended", 3, told[0]);
+        assertEquals("after the subscription ended", 5, told[0]);
     }
 }

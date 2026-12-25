@@ -69,7 +69,6 @@ public class SettingsCatalogTest {
             new Row(Section.CSV_EXPORT, "csv_quote_text", Kind.SWITCH, false),
             new Row(Section.CSV_EXPORT, "csv_share_after_export", Kind.SWITCH, false),
             new Row(Section.COPILOT, "copilot_enabled", Kind.SWITCH, false),
-            new Row(Section.COPILOT, "copilot_wake_word", Kind.SWITCH, false),
             new Row(Section.COPILOT, "appset_copilot_history", Kind.OPEN, NONE),
             new Row(Section.COPILOT, "appset_copilot_delete_all", Kind.ACTION, NONE),
             new Row(Section.COPILOT, "copilot_tts_enabled", Kind.SWITCH, true),
@@ -110,6 +109,14 @@ public class SettingsCatalogTest {
         }
     }
 
+    /** Nothing listens for a wake word, so no build offers a switch for one (obd-09e). */
+    @Test
+    public void thereIsNoWakeWordEntry() {
+        for (SettingDefinition d : SettingsCatalog.all()) {
+            assertNotEquals("copilot_wake_word", d.key());
+        }
+    }
+
     // ---- UI-SET-08 -----------------------------------------------------------------------
 
     @Test
@@ -129,7 +136,7 @@ public class SettingsCatalogTest {
                 expected.add(row.key);
             }
         }
-        assertEquals("the spec table has 7 CoPilot and 4 AI entries", 11, leftOut);
+        assertEquals("the spec table has 6 CoPilot and 4 AI entries", 10, leftOut);
 
         List<SettingDefinition> shown = SettingsCatalog.forBuild(false);
         List<String> keys = new ArrayList<>();
@@ -141,7 +148,7 @@ public class SettingsCatalogTest {
             assertSame(d.key(), SettingsCatalog.find(d.key()), d);
         }
         assertEquals(expected, keys);
-        for (String hidden : new String[] {"copilot_enabled", "copilot_wake_word", "appset_copilot_history",
+        for (String hidden : new String[] {"copilot_enabled", "appset_copilot_history",
                 "appset_copilot_delete_all", "copilot_tts_enabled", "copilot_voice", "copilot_tts_auto_play",
                 "openai_api_key", "ai_attach_scan_reports", "appset_ai_api_key_help", "appset_ai_privacy"}) {
             assertFalse(hidden, keys.contains(hidden));

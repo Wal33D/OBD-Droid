@@ -91,8 +91,6 @@
     <!-- CoPilot -->
     <string name="appset_copilot_enabled">CoPilot</string>
     <string name="appset_copilot_enabled_descr">Voice and chat help with your car\'s data.</string>
-    <string name="appset_copilot_wake_word">Wake word</string>
-    <string name="appset_copilot_wake_word_descr">Listen for the wake word before starting voice mode.</string>
     <string name="appset_copilot_history">Conversations</string>
     <string name="appset_copilot_history_descr">See and continue earlier conversations.</string>
     <string name="appset_copilot_delete_all">Delete all conversations</string>

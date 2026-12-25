@@ -38,8 +38,9 @@ import java.util.regex.Pattern;
  * ends the wait for a reply as {@link ElmStatus#CANCELLED}, and while it stands
  * {@link #execute(String, long) execute} sends nothing. Only
  * {@link #executeUninterrupted(String, long) executeUninterrupted} still sends: it is for the
- * commands that put the adapter back as it was. The command whose wait was cut short still owes
- * its prompt, so the next command waits for that prompt first (spec 4.1).
+ * commands that put the adapter back as it was. Between {@link #holdInterrupts()} and
+ * {@link #releaseInterrupts()} every command is sent that way. The command whose wait was cut
+ * short still owes its prompt, so the next command waits for that prompt first (spec 4.1).
  */
 public final class ElmSession {
 
@@ -87,6 +88,8 @@ public final class ElmSession {
     private boolean bannerExpected;
     /** An interrupt taken off the thread by an uninterrupted command, to be put back. */
     private boolean heldInterrupt;
+    /** Every command is an uninterrupted one for now: {@link #holdInterrupts()}. */
+    private boolean holdingInterrupts;
 
     public ElmSession(Transport transport, Clock clock, LinkLogger log) {
         this.transport = transport;
@@ -161,6 +164,28 @@ public final class ElmSession {
     }
 
     /**
+     * Until {@link #releaseInterrupts()} an interrupt neither keeps a command from being sent nor
+     * ends a wait, as in {@link #executeUninterrupted}: for a sequence that must not stop halfway,
+     * such as the initialisation of an adapter that reset itself (spec 9).
+     */
+    public synchronized void holdInterrupts() {
+        holdingInterrupts = true;
+    }
+
+    /** Ends {@link #holdInterrupts()}: an interrupt that came meanwhile is on the thread again. */
+    public synchronized void releaseInterrupts() {
+        holdingInterrupts = false;
+        restoreInterrupt();
+    }
+
+    private void restoreInterrupt() {
+        if (heldInterrupt && !holdingInterrupts) {
+            heldInterrupt = false;
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /**
      * Reads and discards input until {@code silenceMillis} pass with no byte, or
      * {@code maxMillis} in all (spec 4.2 step 1).
      *
@@ -182,12 +207,16 @@ public final class ElmSession {
                 if (remaining <= 0) {
                     break;
                 }
+                cancelRequested(false); // takes an interrupt that is held off the thread
                 int n = transport.read(buffer, Math.min(silenceMillis, remaining));
                 if (n < 0) {
                     linkLost = true;
                     return -1;
                 }
                 if (n == 0) {
+                    if (holdingInterrupts && Thread.currentThread().isInterrupted()) {
+                        continue; // no silence: the interrupt ended the read
+                    }
                     break;
                 }
                 discarded += n;
@@ -231,10 +260,7 @@ public final class ElmSession {
         try {
             return run(command, timeoutMillis, false, true);
         } finally {
-            if (heldInterrupt) {
-                heldInterrupt = false;
-                Thread.currentThread().interrupt();
-            }
+            restoreInterrupt();
         }
     }
 
@@ -312,13 +338,13 @@ public final class ElmSession {
     /**
      * Whether an interrupt asks this command to stop. An uninterrupted command does not stop: it
      * takes the interrupt off the thread, so that the transport's reads wait again, and notes
-     * it for {@link #executeUninterrupted}.
+     * it for {@link #restoreInterrupt}.
      */
     private boolean cancelRequested(boolean uninterrupted) {
         if (!Thread.currentThread().isInterrupted()) {
             return false;
         }
-        if (!uninterrupted) {
+        if (!uninterrupted && !holdingInterrupts) {
             return true;
         }
         Thread.interrupted();

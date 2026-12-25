@@ -757,6 +757,12 @@ succeeds does not count, nor does one whose detection was cancelled or ended by 
 **bus error**, **timeout** or **negative response** results, the layer re-runs the init
 sequence (4.2). 0 = never.
 
+**A cancel during a new run of the sequence.** If the request that led to the run (after a restart
+or after errors in a row) is cancelled while it is under way, the run is finished first, steps
+11–13 included, because an adapter that was reset but not set up again answers later requests
+wrongly. Its result and state stand, and the cancelled request returns **cancelled**. The one
+exception is a run inside a connect call: cancelling that ends the connection (section 12).
+
 **A restart of the adapter.** An adapter that restarts is back on its defaults: timing mode,
 protocol and custom init commands are gone. The sign is its start banner, a line that starts
 with `ELM327` and a version, or the line `LV RESET`.
@@ -832,8 +838,10 @@ connection has succeeded, each of these runs steps 11–13 of 4.2 in full, not a
   shorten it, and the state stays NO_VEHICLE_DATA, without SEARCHING, until a vehicle is
   connected.
 
-A detection that is cancelled leaves the vehicle not reached: its partial results are dropped
-and the next attempt starts over.
+A detection that is cancelled leaves the vehicle not reached: the state is NO_VEHICLE_DATA, its
+partial results are dropped and the next attempt starts over. A Service 01 discovery of its own on
+a connected vehicle that is cancelled returns **cancelled**, and the supported PIDs known before
+it stay.
 
 ## 11. Settings the layer honours
 
@@ -894,9 +902,10 @@ does not read it.
 - **Threading.** One I/O thread per link and one request in flight; callers get futures
   or callbacks (C20).
 - **Cancelling.** Cancelling a call in flight ends the wait for the reply in progress, and
-  nothing more is sent for that call. The one exception is a command that puts the adapter
-  back as it was (`ATH0` after a request with headers on, 4.5): it is still sent and its
-  reply awaited. The request that was cut short still owes its prompt, so the next command,
+  nothing more is sent for that call. There are two exceptions. A command that puts the adapter
+  back as it was (`ATH0` after a request with headers on, 4.5) is still sent and its
+  reply awaited. A new run of the initialisation sequence is finished (section 9). Neither
+  holds for a connect call: cancelled, it closes the transport and sends nothing more. The request that was cut short still owes its prompt, so the next command,
   the restoring one included, first waits for that prompt (4.1), at most for as long as the
   cancelled request's own app-side wait had left. What arrives in that time is discarded
   like unsolicited bytes (Q-05).

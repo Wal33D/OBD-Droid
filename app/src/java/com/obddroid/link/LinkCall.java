@@ -14,9 +14,10 @@ import java.util.concurrent.TimeoutException;
  * <p>Cancelling a call that has not started removes it: it never reaches the adapter. Cancelling
  * a call in flight with {@code mayInterruptIfRunning} interrupts the link's I/O thread, so the
  * exchange in progress ends as {@link ObdError#CANCELLED} and the call's remaining exchanges are
- * not sent. The one exception is a command that puts the adapter back as it was ({@code ATH0}
+ * not sent. One exception is a command that puts the adapter back as it was ({@code ATH0}
  * after a request with headers on, spec 4.5): it is still sent and its reply awaited, once the
- * adapter has finished with the exchange that was cut short. Without
+ * adapter has finished with the exchange that was cut short. The other is an initialisation of an
+ * adapter that reset itself (spec 9): it is finished first. Without
  * {@code mayInterruptIfRunning} the call finishes and its result is dropped.
  *
  * <p>The call that {@link VehicleLink#connect} returns is the connection being made: cancelled

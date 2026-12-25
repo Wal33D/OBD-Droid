@@ -38,32 +38,71 @@ public class CustomPidManager {
     }
 
     /**
+     * For unit tests: a manager with no database behind it. The test overrides
+     * {@link #insert} and {@link #update}.
+     */
+    CustomPidManager() {
+        this.database = null;
+    }
+
+    /**
      * Add a new custom PID
+     *
+     * @throws PidFormulaParser.FormulaException with the reason, if the formula is not valid or
+     *     the link would refuse the request ({@link CustomPidRequest})
      */
     public long addPid(CustomPid pid) throws PidFormulaParser.FormulaException {
-        // Validate formula
-        if (!PidFormulaParser.isValidFormula(pid.getFormula())) {
-            throw new PidFormulaParser.FormulaException("Invalid formula: " + pid.getFormula());
-        }
-
-        // Validate PID hex
-        if (!isValidHex(pid.getPidHex())) {
-            throw new PidFormulaParser.FormulaException("Invalid PID hex: " + pid.getPidHex());
-        }
-
-        return database.insertPid(pid);
+        validate(pid);
+        return insert(pid);
     }
 
     /**
      * Update an existing PID
+     *
+     * @throws PidFormulaParser.FormulaException as {@link #addPid}
      */
     public boolean updatePid(CustomPid pid) throws PidFormulaParser.FormulaException {
+        validate(pid);
+        return update(pid) > 0;
+    }
+
+    /**
+     * Switch a saved PID off. Nothing is checked: a PID saved earlier with a request the link
+     * refuses can still be switched off.
+     */
+    public boolean disablePid(CustomPid pid) {
+        pid.setEnabled(false);
+        return update(pid) > 0;
+    }
+
+    /** Checks the formula and the request before a PID is saved. */
+    private static void validate(CustomPid pid) throws PidFormulaParser.FormulaException {
         // Validate formula
         if (!PidFormulaParser.isValidFormula(pid.getFormula())) {
             throw new PidFormulaParser.FormulaException("Invalid formula: " + pid.getFormula());
         }
 
-        return database.updatePid(pid) > 0;
+        // The request: the same rule the link applies before it sends one
+        String refusal = CustomPidRequest.refusal(pid.getPidHex());
+        if (refusal != null) {
+            throw new PidFormulaParser.FormulaException(refusal);
+        }
+
+        // The link would send it, but CustomPidAdapter cannot read it (obd-c7s)
+        if (!isValidHex(pid.getPidHex())) {
+            throw new PidFormulaParser.FormulaException("Invalid PID hex: " + pid.getPidHex()
+                    + " (at most 4 bytes, without spaces)");
+        }
+    }
+
+    /** Saves a new PID; returns its row id. */
+    long insert(CustomPid pid) {
+        return database.insertPid(pid);
+    }
+
+    /** Saves a changed PID; returns the number of rows changed. */
+    int update(CustomPid pid) {
+        return database.updatePid(pid);
     }
 
     /**
@@ -130,7 +169,7 @@ public class CustomPidManager {
     /**
      * Validate PID hex string
      */
-    private boolean isValidHex(String hex) {
+    private static boolean isValidHex(String hex) {
         if (hex == null || hex.isEmpty()) {
             return false;
         }

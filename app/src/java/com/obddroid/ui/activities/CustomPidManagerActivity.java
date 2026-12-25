@@ -8,6 +8,9 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuInflater;
@@ -24,11 +27,13 @@ import android.widget.Toast;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 import androidx.localbroadcastmanager.content.LocalBroadcastManager;
 
 import com.obddroid.R;
 import com.obddroid.custompid.CustomPid;
 import com.obddroid.custompid.CustomPidManager;
+import com.obddroid.custompid.CustomPidRequest;
 import com.obddroid.custompid.CustomPidIntegration;
 import com.obddroid.custompid.PidFormulaParser;
 import com.obddroid.utils.HelpDialogUtils;
@@ -55,6 +60,9 @@ import java.util.List;
  */
 public class CustomPidManagerActivity extends AppCompatActivity {
     private static final String TAG = "CustomPidManagerActivity";
+
+    /** Goes before the reason, where a saved PID is shown whose request the link refuses. */
+    private static final String NOT_READ = "Not read: ";
 
     private CustomPidManager pidManager;
     private ListView listView;
@@ -200,7 +208,9 @@ public class CustomPidManagerActivity extends AppCompatActivity {
                 refreshPidList();
                 notifyCustomPidsChanged();  // Notify live data to refresh
             } catch (PidFormulaParser.FormulaException | SQLException e) {
+                // the reason: a formula that is not valid, or a request the link would refuse
                 Toast.makeText(this, "Error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                refreshPidList();  // nothing was saved: show what is saved, not what was typed
             }
         });
 
@@ -213,6 +223,10 @@ public class CustomPidManagerActivity extends AppCompatActivity {
         builder.setTitle(pid.getName());
 
         String status = pid.isEnabled() ? "✓ ENABLED" : "✗ Disabled";
+        String refusal = CustomPidRequest.refusal(pid.getPidHex());
+        if (refusal != null) {
+            status += "\n" + NOT_READ + refusal;
+        }
         String message = String.format(
             "Status: %s\n\nPID: %s\nFormula: %s\nUnits: %s\n\n%s",
             status,
@@ -228,13 +242,18 @@ public class CustomPidManagerActivity extends AppCompatActivity {
         String toggleText = pid.isEnabled() ? "Disable" : "Enable";
         builder.setPositiveButton(toggleText, (dialog, which) -> {
             try {
-                pid.setEnabled(!pid.isEnabled());
-                pidManager.updatePid(pid);
+                if (pid.isEnabled()) {
+                    pidManager.disablePid(pid);
+                } else {
+                    pid.setEnabled(true);
+                    pidManager.updatePid(pid);
+                }
                 Toast.makeText(this, pid.isEnabled() ? "PID enabled" : "PID disabled", Toast.LENGTH_SHORT).show();
                 refreshPidList();
                 notifyCustomPidsChanged();  // Notify live data to refresh
             } catch (PidFormulaParser.FormulaException | SQLException e) {
                 Toast.makeText(this, "Error updating PID: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                refreshPidList();  // nothing was saved: show what is saved
             }
         });
 
@@ -492,7 +511,9 @@ public class CustomPidManagerActivity extends AppCompatActivity {
 
             pidName.setText(pid.getName());
             pidHex.setText(pid.getPidHex());
-            pidFormula.setText(pid.getFormula());
+            // a request the link refuses is never read: say so, with the reason
+            String refusal = CustomPidRequest.refusal(pid.getPidHex());
+            pidFormula.setText(refusal == null ? pid.getFormula() : formulaAndRefusal(pid.getFormula(), refusal));
             pidUnits.setText(pid.getUnits() != null ? pid.getUnits() : "");
 
             // Vehicle info
@@ -511,6 +532,17 @@ public class CustomPidManagerActivity extends AppCompatActivity {
             pidVehicle.setText(vehicleInfo);
 
             return convertView;
+        }
+
+        /** The formula line of a PID that is not read: the formula, then the reason in red. */
+        private CharSequence formulaAndRefusal(String formula, String refusal) {
+            SpannableStringBuilder text = new SpannableStringBuilder(formula == null ? "" : formula);
+            text.append('\n');
+            int from = text.length();
+            text.append(NOT_READ).append(refusal);
+            text.setSpan(new ForegroundColorSpan(ContextCompat.getColor(context, android.R.color.holo_red_dark)),
+                    from, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            return text;
         }
     }
 

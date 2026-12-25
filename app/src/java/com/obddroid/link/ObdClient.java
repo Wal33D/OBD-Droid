@@ -827,6 +827,30 @@ public final class ObdClient {
         }
     }
 
+    /** One more request in a row that could not reach the vehicle bus (spec 9). */
+    private void countNoBus() {
+        if (++consecutiveNoBus >= options.dataDisableMax()) {
+            vehicleSilent();
+        }
+    }
+
+    /**
+     * True if a detection that failed this way after CAN ERROR reached no ECU. Not so when an ECU
+     * did answer, or when the call was cancelled, the link lost or the adapter reset meanwhile.
+     */
+    private static boolean leavesBusUnreachable(ObdError detection) {
+        switch (detection) {
+            case BUS_ERROR:
+            case NO_VEHICLE_BUS:
+            case BUS_INIT_FAILED:
+            case NO_DATA:
+            case TIMEOUT:
+                return true;
+            default:
+                return false;
+        }
+    }
+
     /** An ECU answered: a vehicle that was connected before and fell silent is back. */
     private void vehicleAnswered() {
         consecutiveNoBus = 0;
@@ -1417,7 +1441,8 @@ public final class ObdClient {
      * ({@link #recoverFromReset}), also one that happened since the last request
      * ({@link #readyAfterRestart});
      * protocol detection once more after CAN ERROR. {@code data_disable_max} replies in a row that
-     * the vehicle bus cannot be reached mean {@link LinkState#NO_VEHICLE_DATA} (spec 10).
+     * the vehicle bus cannot be reached mean {@link LinkState#NO_VEHICLE_DATA} (spec 10); a CAN ERROR
+     * is one of them when the new detection fails too.
      */
     private ObdResponse exchange(String request, long timeoutMillis, boolean redetectOnCanError) {
         if (isLinkGone()) {
@@ -1461,18 +1486,21 @@ public final class ObdClient {
         }
         if (status == ElmStatus.CAN_ERROR && redetectOnCanError && !reinitializing) {
             log.debug("CAN ERROR on " + request + ": detecting the protocol again");
+            int noBus = consecutiveNoBus;
             Classified again = detect();
             if (again.error == null) {
                 return exchange(request, timeoutMillis, false);
+            }
+            if (leavesBusUnreachable(again.error)) {
+                consecutiveNoBus = noBus; // the detection may have counted itself: one request counts once
+                countNoBus();
             }
         }
         List<EcuMessage> messages = status == ElmStatus.OK
                 ? FrameAssembler.assemble(reply.lines(), session.headersOn(), protocol)
                 : Collections.<EcuMessage>emptyList();
         if (status == ElmStatus.UNABLE_TO_CONNECT || status == ElmStatus.BUS_INIT_ERROR) {
-            if (++consecutiveNoBus >= options.dataDisableMax()) {
-                vehicleSilent();
-            }
+            countNoBus();
         } else {
             for (EcuMessage m : messages) {
                 if (!m.isMalformed()) {

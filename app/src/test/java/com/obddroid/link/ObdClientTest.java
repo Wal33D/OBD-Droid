@@ -935,6 +935,67 @@ public class ObdClientTest {
         assertEquals(LinkState.NO_VEHICLE_DATA, client.state());
     }
 
+    /** Spec 9: CAN ERROR counts when the detection after it fails too, whatever that one gets. */
+    @Test
+    public void canErrorOnEveryRequestIsNoVehicleData() {
+        for (String second : new String[] {"CAN ERROR\r\r>", "UNABLE TO CONNECT\r\r>", "NO DATA\r\r>"}) {
+            ScriptedTransport script = TestSupport.transport();
+            ObdClient client = connectedCan(script);
+            for (int i = 0; i < 3; i++) {
+                assertEquals(second + i, LinkState.VEHICLE_CONNECTED, client.state());
+                script.expect("010C", "CAN ERROR\r\r>")
+                        .expect("0100", "CAN ERROR\r\r>").expect("0100", second);
+                assertEquals(second + i, ObdError.BUS_ERROR, client.readCurrent(0x0C).error());
+            }
+            assertEquals(second, LinkState.NO_VEHICLE_DATA, client.state());
+
+            script.expect("0100", "41 00 BE 3E B8 10\r\r>");
+            client.checkVehicle();
+            assertEquals(second, LinkState.VEHICLE_CONNECTED, client.state());
+            assertEquals(second, 0, script.remainingExpectations());
+        }
+    }
+
+    @Test
+    public void canErrorWithAWorkingDetectionDoesNotCount() {
+        ObdClient client = connectedCan(t);
+        for (int i = 0; i < 5; i++) {
+            t.expect("010C", "CAN ERROR\r\r>")
+                    .expect("0100", "41 00 BE 3E B8 10\r\r>").expect("ATDPN", "A6\r\r>")
+                    .expect("010C", "CAN ERROR\r\r>");
+            assertEquals(ObdError.BUS_ERROR, client.readCurrent(0x0C).error());
+            assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
+        }
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    @Test
+    public void canErrorWithADetectionThatAnEcuRefusesDoesNotCount() {
+        ObdClient client = connectedCan(t);
+        for (int i = 0; i < 5; i++) {
+            t.expect("010C", "CAN ERROR\r\r>").expect("0100", "7F 01 22\r\r>");
+            assertEquals(ObdError.BUS_ERROR, client.readCurrent(0x0C).error());
+            assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
+        }
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    @Test
+    public void anAnswerBetweenCanErrorsStartsTheCountAgain() {
+        ObdClient client = connectedCan(t);
+        for (int round = 0; round < 2; round++) {
+            for (int i = 0; i < 2; i++) {
+                t.expect("010C", "CAN ERROR\r\r>")
+                        .expect("0100", "CAN ERROR\r\r>").expect("0100", "CAN ERROR\r\r>");
+                client.readCurrent(0x0C);
+            }
+            t.expect("010C", "41 0C 1A F8\r\r>");
+            assertTrue(client.readCurrent(0x0C).isOk());
+            assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
+        }
+        assertEquals(0, t.remainingExpectations());
+    }
+
     @Test
     public void selectingAnEcuDoesNotMakeASilentVehicleConnected() {
         ObdClient client = connectedCan(t);

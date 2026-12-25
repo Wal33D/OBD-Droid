@@ -744,6 +744,12 @@ VIN validation [CFR565]:
 | `7F sid nrc` | ECU negative response [14229] | 11 service not supported; 12 sub-function not supported; 22 conditions not correct; 31 out of range (PID unsupported); 78 pending (4.4). Return **negative response(nrc)** |
 | PCI / length inconsistent, missing ISO-TP frame, bad K-line checksum | malformed | **malformed response** for that ECU; never throws out of the layer |
 
+**When the detection after `CAN ERROR` fails too.** The request returns **bus error** and counts,
+once, as a request that could not reach the vehicle bus, like one answered by `UNABLE TO CONNECT`
+or `BUS INIT: ...ERROR`. After `data_disable_max` of these in a row the state is NO_VEHICLE_DATA
+(section 10). Any answer from an ECU starts the count again. A `CAN ERROR` whose new detection
+succeeds does not count, nor does one whose detection was cancelled or ended by an adapter reset.
+
 "Reset adapter on errors" (`elm_reset_on_nrc`) is a count. After that many consecutive
 **bus error**, **timeout** or **negative response** results, the layer re-runs the init
 sequence (4.2). 0 = never.

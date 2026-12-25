@@ -24,11 +24,13 @@ public class CustomPidAdapter {
      * @param customPid   The custom PID to convert
      * @param reservedPid Its key in the value store, 0xF100-0xF1FF
      * @return the definition and request
-     * @throws IllegalArgumentException if the PID hex or the reserved PID is invalid
+     * @throws IllegalArgumentException if the link does not send the request
+     *     ({@link CustomPidRequest}) or the reserved PID is invalid
      */
     public static CustomValue toCustomValue(CustomPid customPid, int reservedPid) {
-        if (customPid.getPidInt() == -1) {
-            throw new IllegalArgumentException("Invalid PID hex: " + customPid.getPidHex());
+        String refusal = CustomPidRequest.refusal(customPid.getPidHex());
+        if (refusal != null) {
+            throw new IllegalArgumentException(refusal);
         }
         if (!ValueStore.isReserved(ValueStore.RESERVED_SERVICE, reservedPid)) {
             throw new IllegalArgumentException("not a reserved PID: " + Integer.toHexString(reservedPid));
@@ -143,12 +145,11 @@ public class CustomPidAdapter {
      */
     public static boolean isValid(CustomPid pid) {
         if (pid == null) return false;
-        if (pid.getPidHex() == null || pid.getPidHex().isEmpty()) return false;
         if (pid.getFormula() == null || pid.getFormula().isEmpty()) return false;
         if (pid.getName() == null || pid.getName().isEmpty()) return false;
 
-        // Check if PID hex is valid
-        if (pid.getPidInt() == -1) return false;
+        // Check if the link sends the request
+        if (CustomPidRequest.refusal(pid.getPidHex()) != null) return false;
 
         // Check if formula is valid
         return PidFormulaParser.isValidFormula(pid.getFormula());

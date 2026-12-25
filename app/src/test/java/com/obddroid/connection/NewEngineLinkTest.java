@@ -44,6 +44,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
@@ -914,6 +915,142 @@ public class NewEngineLinkTest {
         } finally {
             held.release();
         }
+    }
+
+    /** obd-tc3: the start's own 0100 is answered with the start banner. */
+    @Test
+    public void liveDataStartsWhenTheAdapterRestartsDuringItsDiscovery() throws Exception {
+        aResetDuringDiscoveryStillStartsLiveData("ELM327 v1.5", false);
+    }
+
+    /** obd-tc3: the start's own 0100 is answered with LV RESET. */
+    @Test
+    public void liveDataStartsWhenTheSupplyDipsDuringItsDiscovery() throws Exception {
+        aResetDuringDiscoveryStillStartsLiveData("LV RESET", false);
+    }
+
+    /** obd-tc3: the same after live data was stopped once, when the engine reports STOPPED. */
+    @Test
+    public void liveDataOpenedAgainStartsWhenTheAdapterResetsDuringItsDiscovery() throws Exception {
+        aResetDuringDiscoveryStillStartsLiveData("LV RESET", true);
+    }
+
+    private void aResetDuringDiscoveryStillStartsLiveData(String resetSign, boolean stoppedBefore) throws Exception {
+        List<String> received = new CopyOnWriteArrayList<>();
+        AtomicInteger resets = new AtomicInteger();
+        try (ServerSocket server = loopbackServer()) {
+            connectResettingVehicle(server, received, resetSign, resets, new HeldReply("ATZ"));
+            if (stoppedBefore) {
+                link.stopActivity();
+                awaitQueue();
+                assertEquals("STOPPED", lastStatus());
+                received.clear();
+            }
+            resets.set(1);
+            link.startLiveData();
+            await("engine speed", received, () -> link.values().latest(0x01, 0x0C, "value") != null);
+            assertEquals(Collections.singleton(0x0C), plannedPids());
+            assertTrue(link.isActive());
+            assertTrue("the adapter was initialised again: " + received, received.contains("ATZ"));
+            assertEquals("the discovery, the initialisation, the discovery again: " + received,
+                    3, Collections.frequency(received, "0100"));
+            link.disconnect();
+        }
+    }
+
+    /** obd-tc3: the screen is left while the adapter is initialised again. */
+    @Test
+    public void liveDataStoppedWhileTheAdapterResetsStaysStopped() throws Exception {
+        for (String resetSign : Arrays.asList("ELM327 v1.5", "LV RESET")) {
+            List<String> received = new CopyOnWriteArrayList<>();
+            AtomicInteger resets = new AtomicInteger();
+            HeldReply held = new HeldReply("ATZ");
+            statuses.clear();
+            try (ServerSocket server = loopbackServer()) {
+                connectResettingVehicle(server, received, resetSign, resets, held);
+                held.hold();
+                resets.set(1);
+                link.startLiveData();
+                await("the new initialisation", received, () -> received.contains("ATZ"));
+                assertTrue(link.isActive());
+                link.stopActivity();
+                assertFalse(link.isActive());
+                held.release();
+                awaitQueue();
+                assertNull(link.vehicleLink().pollPlan());
+                assertEquals("STOPPED", lastStatus());
+                assertEquals("the discovery and the initialisation: " + received,
+                        2, Collections.frequency(received, "0100"));
+                assertFalse("sent: " + received, received.contains("010C"));
+                link.disconnect();
+            } finally {
+                held.release();
+            }
+        }
+    }
+
+    /**
+     * obd-tc3: the adapter resets during the second discovery too, after it completed another
+     * request (so the engine keeps the link). There is no third.
+     */
+    @Test
+    public void anAdapterThatResetsDuringBothDiscoveriesIsNotAskedAThirdTime() throws Exception {
+        List<String> received = new CopyOnWriteArrayList<>();
+        AtomicInteger resets = new AtomicInteger();
+        HeldReply held = new HeldReply("ATRV");
+        try (ServerSocket server = loopbackServer()) {
+            connectResettingVehicle(server, received, "LV RESET", resets, held);
+            held.hold();
+            link.sendRaw("ATRV");
+            await("ATRV", received, () -> received.contains("ATRV"));
+            resets.set(2);
+            link.startLiveData();
+            link.sendRaw("ATI"); // runs between the two discoveries
+            held.release();
+            for (int i = 0; i < 3; i++) {
+                awaitQueue();
+            }
+            assertEquals("both resets happened", 0, resets.get());
+            assertEquals("two discoveries, each with an initialisation: " + received,
+                    4, Collections.frequency(received, "0100"));
+            assertNull(link.vehicleLink().pollPlan());
+            assertFalse(link.isActive());
+            assertEquals("VEHICLE_CONNECTED", lastStatus());
+            link.disconnect();
+        } finally {
+            held.release();
+        }
+    }
+
+    /**
+     * Connects to a vehicle that supports PID 0C, waits until the engine is idle and clears
+     * {@code received}. While {@code resets} is above 0 the adapter answers 0100 with
+     * {@code resetSign} and counts down, but never the 0100 of the initialisation that follows.
+     */
+    private void connectResettingVehicle(ServerSocket server, List<String> received, String resetSign,
+            AtomicInteger resets, HeldReply held) throws Exception {
+        AtomicBoolean initialising = new AtomicBoolean();
+        Thread adapter = new Thread(() -> fakeElm(server, received, command -> {
+            held.pass(command);
+            if (command.equals("ATDPN")) {
+                return "A6";
+            }
+            if (command.startsWith("0100")) {
+                if (!initialising.getAndSet(false) && resets.get() > 0) {
+                    resets.decrementAndGet();
+                    initialising.set(true);
+                    return resetSign;
+                }
+                return "41 00 00 10 00 00";
+            }
+            return command.startsWith("010C") ? "41 0C 1A F8" : null;
+        }), "fake-elm");
+        adapter.setDaemon(true);
+        adapter.start();
+        link.connectNetwork("127.0.0.1", server.getLocalPort());
+        awaitStatus("VEHICLE_CONNECTED");
+        awaitQueue();
+        received.clear();
     }
 
     @Test

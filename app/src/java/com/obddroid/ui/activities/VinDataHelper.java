@@ -16,6 +16,8 @@ import com.obddroid.utils.VinMask;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -101,8 +103,8 @@ final class VinDataHelper
     }
 
     /**
-     * Whether to send the VIN request once more: the adapter reset itself instead of answering, so
-     * nothing is known about the vehicle yet. The engine has initialised the adapter again by the
+     * Whether to send a Service 09 request once more: the adapter reset itself instead of answering,
+     * so nothing is known about the vehicle yet. The engine has initialised the adapter again by the
      * time it reports this. Only once, so an adapter that keeps resetting is not asked over and over.
      */
     static boolean shouldAskAgain(ObdError error, boolean askedAgain)
@@ -243,7 +245,7 @@ final class VinDataHelper
             log.log(Level.WARNING, "Error handling the VIN answer", e);
         }
 
-        readOtherInfo(request, link);
+        readOtherInfo(() -> isWanted(request), link);
     }
 
     /** The first 17-character VIN among the answers, trimmed, or null. */
@@ -264,15 +266,36 @@ final class VinDataHelper
         return null;
     }
 
-    /** Reads the other supported INFOTYPEs one after the other. */
-    private static void readOtherInfo(Request request, ObdLink link)
+    /**
+     * Sends a request, and once more if the adapter resets during it ({@link #shouldAskAgain}).
+     * The callback gets the last answer, on the main thread like every answer of the link, or
+     * nothing once the request is no longer wanted.
+     */
+    private static <T> void askAcrossReset(BooleanSupplier wanted, Consumer<ObdLink.Callback<ObdResult<T>>> ask,
+                                           boolean askedAgain, ObdLink.Callback<ObdResult<T>> callback)
     {
-        link.discoverSupported(SERVICE_VEHICLE_INFO, result ->
+        ask.accept(result ->
         {
-            if (!isWanted(request))
+            if (!wanted.getAsBoolean())
             {
                 return;
             }
+            if (shouldAskAgain(result.error(), askedAgain))
+            {
+                log.info("The adapter reset itself during a Mode 9 request, asking once more");
+                askAcrossReset(wanted, ask, true, callback);
+                return;
+            }
+            callback.onResult(result);
+        });
+    }
+
+    /** Reads the other supported INFOTYPEs one after the other, while the VIN request is wanted. */
+    static void readOtherInfo(BooleanSupplier wanted, ObdLink link)
+    {
+        VinDataHelper.<SupportedPids>askAcrossReset(wanted,
+                callback -> link.discoverSupported(SERVICE_VEHICLE_INFO, callback), false, result ->
+        {
             if (!result.isOk())
             {
                 log.info("Mode 9 support list unavailable: " + result.error());
@@ -287,23 +310,20 @@ final class VinDataHelper
                     types.add(type);
                 }
             }
-            readInfoTypes(request, link, types, 0);
+            readInfoTypes(wanted, link, types, 0);
         });
     }
 
-    private static void readInfoTypes(Request request, ObdLink link, List<Integer> types, int index)
+    private static void readInfoTypes(BooleanSupplier wanted, ObdLink link, List<Integer> types, int index)
     {
         if (index >= types.size())
         {
             return;
         }
         int type = types.get(index);
-        link.vehicleInfo(type, result ->
+        VinDataHelper.<List<VehicleInfo>>askAcrossReset(wanted,
+                callback -> link.vehicleInfo(type, callback), false, result ->
         {
-            if (!isWanted(request))
-            {
-                return;
-            }
             if (result.isOk())
             {
                 VehicleManager.getInstance().addVehicleInfo(result.value());
@@ -312,7 +332,7 @@ final class VinDataHelper
             {
                 log.info(String.format("Mode 9 INFOTYPE %02X failed: %s", type, result.error()));
             }
-            readInfoTypes(request, link, types, index + 1);
+            readInfoTypes(wanted, link, types, index + 1);
         });
     }
 }

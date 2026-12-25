@@ -468,6 +468,8 @@ by label. The stored entries are `ValueKey` strings. Today the stored entries us
 old engine's item names, and the GPS and motion telemetry managers add their own
 entries to `data_items` when the user has a saved selection; obd-7ba.9 moves those
 managers onto the new format.
+The custom PIDs are registered at app start and again after each change in the custom PID
+manager, so the lists hold them whether or not Live Data was opened (obd-6mg).
 Each manager adds its values once: the first time its sensor is switched on
 while a selection is saved, and it remembers that in a setting of its own
 (`gps_telemetry_values_offered`, `sensor_telemetry_values_offered`). A later switch-on

@@ -173,7 +173,8 @@ public final class LinkService {
 
     /**
      * Replaces the user's custom values: their definitions go into the value store, and the
-     * active link (and any link created later) is asked to read them.
+     * active link (and any link created later) is asked to read them. Creates no link: the custom
+     * values are set at app start, before one is needed.
      */
     public void setCustomValues(List<ObdLink.CustomValue> newValues) {
         List<ObdLink.CustomValue> copy = Collections.unmodifiableList(new ArrayList<>(newValues));
@@ -187,7 +188,7 @@ public final class LinkService {
                 store.register(v.definition());
             }
             customValues = copy;
-            link = appContext != null ? (AbstractObdLink) link() : active;
+            link = active;
         }
         if (link != null) {
             link.setCustomValues(copy);

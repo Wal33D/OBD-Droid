@@ -35,6 +35,7 @@ import com.obddroid.custompid.CustomPid;
 import com.obddroid.custompid.CustomPidManager;
 import com.obddroid.custompid.CustomPidRequest;
 import com.obddroid.custompid.CustomPidIntegration;
+import com.obddroid.custompid.CustomPidLoader;
 import com.obddroid.custompid.PidFormulaParser;
 import com.obddroid.utils.HelpDialogUtils;
 
@@ -78,10 +79,11 @@ public class CustomPidManagerActivity extends AppCompatActivity {
     private ActivityResultLauncher<String> exportJSONLauncher;
 
     /**
-     * Notify other components that custom PIDs have changed
-     * This allows LiveDataActivity to refresh without app restart
+     * Load the custom PIDs again after a change, and notify other components
+     * This allows LiveDataActivity and the lists in Settings to refresh without app restart
      */
     private void notifyCustomPidsChanged() {
+        CustomPidLoader.getInstance(this).reload();
         Intent intent = new Intent(CustomPidIntegration.ACTION_CUSTOM_PIDS_CHANGED);
         LocalBroadcastManager.getInstance(this).sendBroadcast(intent);
     }

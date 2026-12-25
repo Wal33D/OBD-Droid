@@ -49,6 +49,7 @@ import com.obddroid.utils.SnackbarHelper;
 import com.obddroid.utils.PermissionManager;
 import com.obddroid.utils.HelpDialogUtils;
 import com.obddroid.custompid.CustomPidIntegration;
+import com.obddroid.custompid.CustomPidLoader;
 import com.obddroid.utils.SystemBarColors;
 
 import androidx.localbroadcastmanager.content.LocalBroadcastManager;
@@ -84,9 +85,6 @@ public class LiveDataActivity extends AppCompatActivity {
     // Telemetry managers
     private GpsTelemetryManager gpsTelemetryManager;
     private SensorTelemetryManager sensorTelemetryManager;
-
-    // Custom PID integration
-    private CustomPidIntegration customPidIntegration;
 
     // The app's value store and the keys the list shows
     private final ValueStore store = LinkService.get().values();
@@ -131,7 +129,7 @@ public class LiveDataActivity extends AppCompatActivity {
         @Override
         public void onReceive(Context context, Intent intent) {
             log.info("Received custom PID change broadcast - refreshing custom PIDs");
-            loadCustomPids();
+            CustomPidLoader.getInstance(LiveDataActivity.this).ensureLoaded();
             refreshList();
         }
     };
@@ -192,24 +190,6 @@ public class LiveDataActivity extends AppCompatActivity {
         // Telemetry managers are created on-demand
     }
 
-    private void loadCustomPids() {
-        try {
-            if (customPidIntegration == null) {
-                customPidIntegration = new CustomPidIntegration(this);
-            }
-
-            // Load all enabled custom PIDs into live data
-            customPidIntegration.loadIntoLiveData();
-
-            int loadedCount = customPidIntegration.getLoadedCount();
-            if (loadedCount > 0) {
-                log.info("Loaded " + loadedCount + " custom PIDs into live data");
-            }
-        } catch (Exception e) {
-            log.warning("Failed to load custom PIDs: " + e.getMessage());
-        }
-    }
-
     @Override
     protected void onResume() {
         super.onResume();
@@ -228,8 +208,9 @@ public class LiveDataActivity extends AppCompatActivity {
             new IntentFilter(CustomPidIntegration.ACTION_CUSTOM_PIDS_CHANGED)
         );
 
-        // Load custom PIDs into live data
-        loadCustomPids();
+        // The custom PIDs are loaded at app start and after each edit; this waits for a load that
+        // has not finished, and tries one that failed again
+        CustomPidLoader.getInstance(this).ensureLoaded();
 
         // Start polling the vehicle's live data
         LinkService.get().link().startLiveData();

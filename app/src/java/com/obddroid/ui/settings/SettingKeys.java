@@ -53,7 +53,6 @@ public final class SettingKeys {
 
     // CoPilot
     public static final String COPILOT_ENABLED = "copilot_enabled";
-    public static final String COPILOT_WAKE_WORD = "copilot_wake_word";
     /** Opens the conversation list; stores nothing. */
     public static final String COPILOT_HISTORY = "appset_copilot_history";
     /** Deletes all conversations after asking; stores nothing. */

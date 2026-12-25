@@ -187,9 +187,6 @@ public final class SettingsCatalog {
         l.add(SettingDefinition.builder(Section.COPILOT, SettingKeys.COPILOT_ENABLED, Kind.SWITCH,
                         R.string.appset_copilot_enabled)
                 .description(R.string.appset_copilot_enabled_descr).defaultValue(false).build());
-        l.add(SettingDefinition.builder(Section.COPILOT, SettingKeys.COPILOT_WAKE_WORD, Kind.SWITCH,
-                        R.string.appset_copilot_wake_word)
-                .description(R.string.appset_copilot_wake_word_descr).defaultValue(false).build());
         l.add(SettingDefinition.builder(Section.COPILOT, SettingKeys.COPILOT_HISTORY, Kind.OPEN,
                         R.string.appset_copilot_history)
                 .description(R.string.appset_copilot_history_descr).build());

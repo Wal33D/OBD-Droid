@@ -434,7 +434,6 @@ question 3). Defaults are the values observed on a fresh install.
 | CSV export | quote text fields | switch | off | new | export (3.9) |
 | CSV export | offer to share after export | switch | off | new | export (3.9) |
 | CoPilot | enable CoPilot | switch | off | `copilot_enabled` | CoPilot |
-| CoPilot | wake word before voice mode | switch | off | `copilot_wake_word` | CoPilot |
 | CoPilot | conversation history | opens the CoPilot thread list | — | — | CoPilot |
 | CoPilot | delete all conversations | action, with a confirmation dialog | — | — | CoPilot |
 | CoPilot | spoken replies | switch | on | `copilot_tts_enabled` | `CoPilotActivity` |
@@ -458,6 +457,10 @@ Keys marked "as read by …" are read by OBD-Droid's own code; find them with th
 exclusion search from `derived-paths.txt`. Settings that live in the adapter picker's
 own dialogs (`bt_secure_connection`, `protocol`, `comm_baudrate`, the device address
 and port) are not on this screen and stay with the picker.
+
+There is no wake word entry: nothing in the app listens for one, so the switch was removed.
+A value an earlier version stored under `copilot_wake_word` is left alone and not read
+(obd-09e).
 
 **The value lists** (the two "values to …" entries) list every `ValueDefinition`
 registered in the `ValueStore`, including custom PIDs and the GPS and motion values,

@@ -47,6 +47,9 @@ never fetches it) or --base is not in the history, API vocabulary lines count;
 ``--no-upstream`` applies the rule without AndrOBD. Each file with such lines is
 printed as ``NOT-COUNTED`` with its count. ``--count-vocabulary`` counts them.
 
+If the derived list is missing or empty at the merge base, the vocabulary would take
+every derived file for OBD-Droid's own, so the gate exits 2 instead (obd-96q).
+
 Blame needs history. In a shallow clone every line older than the shallow boundary is
 blamed on the boundary commit, so the gate cannot tell where it came from: such lines
 are reported as unverifiable and the gate exits 2. Run ``git fetch --unshallow`` first.
@@ -138,12 +141,14 @@ def load_vocabulary(
     only AndrOBD declares passes as XML vocabulary, and the second value is None: the
     Java and Kotlin rule cannot tell which lines AndrOBD holds, so it is not applied.
     With --no-upstream the second value is an empty set and the rule is applied.
+    Raises GateError when the derived list is missing or empty at the merge base.
     """
     if pc.resolve_commit(repo, args.base) is None:
         return None, None, (
             "base %s not found, so XML layout idioms and API vocabulary lines count" % args.base
         )
     base_sha = pc.merge_base(repo, rev_sha, args.base)
+    overlap_check.require_derived_list(repo, base_sha)
     declared: Set[str] = set()
     upstream: Optional[Dict[str, Tuple[str, str]]] = None
     note = "vocabulary at merge base %s" % base_sha[:10]

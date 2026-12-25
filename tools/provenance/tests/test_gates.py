@@ -546,6 +546,21 @@ class OverlapGateTest(GateTestCase):
         )
         self.assertEqual(code, pc.EXIT_ERROR, out)
 
+    def test_base_without_a_derived_list_is_an_error(self):
+        # obd-96q: a base older than derived-paths.txt left nothing derived to compare
+        # with, and the copied text passed.
+        run_git(self.repo, "rm", "-q", pc.DERIVED_PATHS_FILE)
+        old = commit(self.repo, "before the list")
+        write(self.repo, pc.DERIVED_PATHS_FILE, DERIVED_LIST)
+        write(self.repo, "app/src/java/com/obddroid/link/Copied.java", DERIVED_SRC)
+        commit(self.repo, "list and copy")
+        code, out = self.overlap()
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        code, out = self.overlap("--base", old)
+        self.assertEqual(code, pc.EXIT_ERROR, out)
+        self.assertIn("%s is missing or empty at merge base %s" % (pc.DERIVED_PATHS_FILE, old[:10]), out)
+        self.assertNotIn("PASS", out)
+
 
 # ------------------------------------------- vocabulary and XML idioms (obd-1oo)
 
@@ -1040,6 +1055,33 @@ class BlameVocabularyTest(VocabularyFixture):
         code, out = call(blame_check.main, "--repo", self.repo, "--base", "main", "--cache", mirror)
         self.assertEqual(code, pc.EXIT_FAIL, out)
         self.assertIn("FAIL %s: 2 line(s) trace to derived code" % self.HOME, out)
+
+    def test_base_without_a_derived_list_is_an_error(self):
+        # obd-96q: with no list at the base every derived file declared API vocabulary,
+        # so a line naming a derived-only class was not counted.
+        listed = pc.show_file(self.repo, "main", pc.DERIVED_PATHS_FILE)
+        run_git(self.repo, "rm", "-q", pc.DERIVED_PATHS_FILE)
+        planted = "        SpindleView.shared().rewindTheSpindle(SpindleView.LIMIT);\n"
+        write(
+            self.repo, "app/src/java/oldui/SpindleView.java",
+            "public class SpindleView {\n    static int LIMIT;\n    static SpindleView shared() { return null; }\n"
+            "    void rewindTheSpindle(int limit) { }\n}\n",
+        )
+        write(
+            self.repo, "app/src/java/oldui/Winder.java",
+            "public class Winder {\n    void wind() {\n" + planted + "    }\n}\n",
+        )
+        old = commit(self.repo, "before the list")
+        write(self.repo, pc.DERIVED_PATHS_FILE, listed)
+        listing = commit(self.repo, "the list")
+        write(self.repo, self.HOME, self.glue(planted))
+        commit(self.repo, "home glue")
+        code, out = self.blame("--base", listing)
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        code, out = self.blame("--base", old)
+        self.assertEqual(code, pc.EXIT_ERROR, out)
+        self.assertIn("%s is missing or empty at merge base %s" % (pc.DERIVED_PATHS_FILE, old[:10]), out)
+        self.assertNotIn("PASS", out)
 
     def test_without_the_mirror_vocabulary_lines_count(self):
         write(self.repo, self.HOME, self.glue(self.CALLS))

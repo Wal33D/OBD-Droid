@@ -6,12 +6,13 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import com.obddroid.connection.ObdLink.CustomValue;
+import com.obddroid.link.value.ValueDefinition;
 
 import org.junit.Test;
 
 /**
  * Which custom PIDs become custom values (obd-c7s): those whose request the link sends, by the
- * link's own rule, {@link CustomPidRequest}.
+ * link's own rule, {@link CustomPidRequest}. And which range they carry (obd-tt4).
  */
 public class CustomPidAdapterTest {
 
@@ -54,6 +55,35 @@ public class CustomPidAdapterTest {
                 assertEquals(CustomPidRequest.refusal(request), expected.getMessage());
             }
         }
+    }
+
+    @Test
+    public void aRangeWithAZeroOrNegativeLimitIsKept() {
+        assertRange(0, 200, 0, 200);
+        assertRange(-40, 215, -40, 215);
+        assertRange(-100, 0, -100, 0);
+        assertRange(10, 90, 10, 90);
+    }
+
+    @Test
+    public void bothLimitsZeroMeansNoRange() {
+        assertRange(Double.NaN, Double.NaN, 0, 0);
+    }
+
+    @Test
+    public void aMinimumAtOrAboveTheMaximumMeansNoRange() {
+        assertRange(Double.NaN, Double.NaN, 200, 100);
+        assertRange(Double.NaN, Double.NaN, 50, 0);
+        assertRange(Double.NaN, Double.NaN, 5, 5);
+    }
+
+    private static void assertRange(double expectedMin, double expectedMax, int min, int max) {
+        CustomPid pid = pid("221634");
+        pid.setMinValue(min);
+        pid.setMaxValue(max);
+        ValueDefinition definition = CustomPidAdapter.toCustomValue(pid, RESERVED_PID).definition();
+        assertEquals("minimum of " + min + " to " + max, expectedMin, definition.min(), 0);
+        assertEquals("maximum of " + min + " to " + max, expectedMax, definition.max(), 0);
     }
 
     private static void assertConverts(String request, CustomPid pid) {

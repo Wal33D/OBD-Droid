@@ -44,10 +44,11 @@ public class CustomPidAdapter {
                 .decimals(getDecimals(customPid))
                 .pollPeriodMillis(Math.max(0, customPid.getUpdatePeriod()))
                 .formula(customPid.getFormula());
-        // 0 means "not set" for both limits
-        double min = customPid.getMinValue() > 0 ? customPid.getMinValue() : Double.NaN;
-        double max = customPid.getMaxValue() > 0 ? customPid.getMaxValue() : Double.NaN;
-        b.range(min, max);
+        // Both limits 0 means "not set"; a minimum at or above the maximum is no range either.
+        // Otherwise the limits go through as they are, 0 and negative ones too (ui-spec.md 2.4).
+        if (customPid.getMinValue() < customPid.getMaxValue()) {
+            b.range(customPid.getMinValue(), customPid.getMaxValue());
+        }
         return new CustomValue(b.build(), customPid.getPidHex());
     }
 

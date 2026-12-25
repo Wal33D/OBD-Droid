@@ -45,6 +45,10 @@ import java.util.logging.Logger;
  *   <li><b>All left alone:</b> if no standard PID is polled either, nothing would notice that the
  *       ignition is off, so the vehicle itself is asked, once. If it is silent the engine looks
  *       for it from then on, and reading starts again when it is back.</li>
+ *   <li><b>Bus not reached:</b> UNABLE TO CONNECT, BUS INIT ERROR and CAN ERROR say nothing about
+ *       the value, so it is not left alone for them. After {@code data_disable_max} of them in a
+ *       row, over all values, the vehicle is asked in the same way, and again after each further
+ *       one: the engine takes a single CAN ERROR for no proof of a silent vehicle.</li>
  *   <li><b>No vehicle:</b> nothing is sent unless the vehicle is connected; reading picks up
  *       again when the engine reports it connected.</li>
  * </ul>
@@ -61,6 +65,8 @@ final class CustomValuePoller {
         VALUE,
         /** The vehicle answered nothing usable: counts towards leaving the value alone. */
         FAILED,
+        /** The adapter could not reach the vehicle bus: is the vehicle still there? */
+        NO_BUS,
         /** The adapter or the bus was in trouble: try again at the next period. */
         RETRY,
         /** No vehicle to ask: wait for the engine to report one. */
@@ -69,6 +75,7 @@ final class CustomValuePoller {
 
     private static final class Outcome {
         static final Outcome FAILED = new Outcome(Kind.FAILED, Double.NaN);
+        static final Outcome NO_BUS = new Outcome(Kind.NO_BUS, Double.NaN);
         static final Outcome RETRY = new Outcome(Kind.RETRY, Double.NaN);
         static final Outcome NOT_CONNECTED = new Outcome(Kind.NOT_CONNECTED, Double.NaN);
 
@@ -115,6 +122,8 @@ final class CustomValuePoller {
     private boolean closed;
     /** The next request starts no earlier, so that the standard PIDs get their turns. */
     private long notBefore;
+    /** Requests in a row, of any value, that could not reach the vehicle bus. */
+    private int noBusInARow;
     private ScheduledExecutorService timer;
 
     /**
@@ -233,6 +242,10 @@ final class CustomValuePoller {
                 case NO_DATA:
                 case UNKNOWN_COMMAND:
                     return Outcome.FAILED;
+                case UNABLE_TO_CONNECT:
+                case BUS_INIT_ERROR:
+                case CAN_ERROR:
+                    return Outcome.NO_BUS;
                 default:
                     return Outcome.RETRY;
             }
@@ -250,10 +263,11 @@ final class CustomValuePoller {
     }
 
     /**
-     * Every value was just left alone: does the vehicle still answer? With standard PIDs on the
-     * wire the engine finds that out itself. A silent vehicle moves the engine to
-     * {@link LinkState#NO_VEHICLE_DATA}, where it asks again until the vehicle is back and
-     * {@link #vehicleConnected} gives the values a new chance. One that answers changes nothing.
+     * Every value was just left alone, or the vehicle bus is not reached any more: does the vehicle
+     * still answer? With standard PIDs on the wire the engine finds that out itself. A silent
+     * vehicle moves the engine to {@link LinkState#NO_VEHICLE_DATA}, where it asks again until the
+     * vehicle is back and {@link #vehicleConnected} gives the values a new chance. One that answers
+     * changes nothing.
      */
     private void askVehicle() {
         try {
@@ -299,6 +313,7 @@ final class CustomValuePoller {
     private void clearUnavailable(List<Entry> list) {
         List<Entry> marked = new ArrayList<>();
         synchronized (lock) {
+            noBusInARow = 0;
             for (Entry e : list) {
                 e.failures = 0;
                 if (e.suspended) {
@@ -402,7 +417,7 @@ final class CustomValuePoller {
     private void finished(Entry entry, long started, Outcome outcome) {
         boolean publish = false;
         boolean unavailable = false;
-        boolean noneLeft = false;
+        boolean ask = false;
         synchronized (lock) {
             if (outcome.kind == Kind.NOT_CONNECTED) {
                 busy = false; // vehicleConnected() starts it again
@@ -412,13 +427,18 @@ final class CustomValuePoller {
             notBefore = now + (now - started);
             entry.dueAt = now + entry.periodMillis;
             boolean current = entries.contains(entry); // else replaced while the request was under way
+            if (outcome.kind == Kind.NO_BUS) {
+                ask = ++noBusInARow >= failuresAllowed.getAsInt() && current && wanted && !closed;
+            } else if (outcome.kind != Kind.RETRY) {
+                noBusInARow = 0;
+            }
             if (outcome.kind == Kind.VALUE) {
                 entry.failures = 0;
                 publish = current;
             } else if (outcome.kind == Kind.FAILED && ++entry.failures >= failuresAllowed.getAsInt()) {
                 entry.suspended = true;
                 unavailable = current;
-                noneLeft = current && wanted && !closed && allSuspended();
+                ask = current && wanted && !closed && allSuspended();
             }
         }
         ValueDefinition d = entry.definition;
@@ -436,7 +456,7 @@ final class CustomValuePoller {
             log.info("custom value " + d.mnemonic() + " gets no usable answer: not read any more");
             store.markUnavailable(d.service(), d.pid());
         }
-        if (noneLeft) {
+        if (ask) {
             askVehicle();
         }
         tick();

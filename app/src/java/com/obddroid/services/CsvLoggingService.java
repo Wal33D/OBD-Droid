@@ -51,6 +51,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
 
 /**
  * Foreground service that records live PID updates into CSV files.
@@ -85,12 +86,31 @@ public class CsvLoggingService extends Service {
     /** Live data (service 01, including custom and sensor values) in the value store. */
     static final int SERVICE_LIVE_DATA = 0x01;
 
-    private final ValueStore.Observer valueObserver = new ValueStore.Observer() {
+    /** Package-private for tests. */
+    final ValueStore.Observer valueObserver = new ValueStore.Observer() {
         @Override
         public void onValue(ValueKey key, DecodedValue value, long atMillis) {
             if (CsvLoggingState.isRecording()) {
-                handleDataSample(value, atMillis);
+                handleDataSample(key, value, atMillis);
             }
+        }
+
+        @Override
+        public void onUnavailable(int service, int pid) {
+            forgetValues(key -> key.service() == service && key.pid() == pid);
+        }
+
+        @Override
+        public void onDropped(ValueKey dropped) {
+            forgetValues(key -> key.service() == dropped.service() && key.pid() == dropped.pid()
+                    && key.field().equals(dropped.field()));
+        }
+
+        /** The store has let go of the vehicle's values; the phone sensors' are still in it. */
+        @Override
+        public void onVehicleValuesCleared() {
+            ValueStore store = values();
+            forgetValues(key -> store.get(key) == null);
         }
 
         @Override
@@ -105,7 +125,8 @@ public class CsvLoggingService extends Service {
     private final Set<String> knownColumns = new LinkedHashSet<>();
     private Handler handler;
     private CsvWriterThread writer;
-    private CsvData segment;
+    /** Package-private for tests. */
+    CsvData segment;
     private long lastSaved;
     private long lastWritten;
 
@@ -271,7 +292,25 @@ public class CsvLoggingService extends Service {
         return LinkService.get().values();
     }
 
-    private void handleDataSample(DecodedValue value, long timestamp) {
+    /**
+     * Leaves the cells of values that went away empty from the next row on. Their columns stay, so
+     * the file stays one table. A reading no row has yet is saved first.
+     */
+    private void forgetValues(Predicate<ValueKey> gone) {
+        synchronized (lock) {
+            if (!CsvLoggingState.isRecording() || segment == null) {
+                return;
+            }
+            if (segment.hasPendingData()) {
+                segment.saveRow();
+                CsvLoggingState.incrementDataRow();
+                lastSaved = System.currentTimeMillis();
+            }
+            segment.removeData(gone);
+        }
+    }
+
+    private void handleDataSample(ValueKey key, DecodedValue value, long timestamp) {
         String mnemonic = columnName(values(), value);
         String formattedValue = formatValue(value);
         synchronized (lock) {
@@ -281,7 +320,7 @@ public class CsvLoggingService extends Service {
             if (!knownColumns.contains(mnemonic)) {
                 refreshColumnsLocked();
             }
-            segment.setData(mnemonic, formattedValue);
+            segment.setData(mnemonic, key, formattedValue);
             CsvLoggingState.incrementDataPoint();
             long now = timestamp != 0 ? timestamp : System.currentTimeMillis();
             if (now - lastSaved >= MIN_ROW_TIMEOUT_MS) {
@@ -314,7 +353,8 @@ public class CsvLoggingService extends Service {
         if (current.isEmpty()) {
             return;
         }
-        Set<String> ordered = new LinkedHashSet<>();
+        // Columns written so far keep their place, also when the store no longer has their value.
+        Set<String> ordered = new LinkedHashSet<>(segment.columns);
         for (DecodedValue value : current) {
             ordered.add(columnName(store, value));
         }
@@ -481,6 +521,8 @@ public class CsvLoggingService extends Service {
         private List<String> columns;
         private Map<String, String> columnInstances;
         private Map<String, String> latestValues;
+        /** The value each entry of {@link #latestValues} is a reading of. */
+        private Map<String, ValueKey> latestKeys;
         private Map<Long, Map<String, String>> rows;
         private boolean hasNewColumns;
         private boolean hasPendingData;
@@ -489,6 +531,7 @@ public class CsvLoggingService extends Service {
             this.columns = new ArrayList<>();
             this.columnInstances = new HashMap<>();
             this.latestValues = new HashMap<>();
+            this.latestKeys = new HashMap<>();
             this.rows = new HashMap<>();
             this.hasNewColumns = false;
             this.hasPendingData = false;
@@ -503,6 +546,7 @@ public class CsvLoggingService extends Service {
             this.columns = new ArrayList<>(previous.columns);
             this.columnInstances = new HashMap<>(previous.columnInstances);
             this.latestValues = new HashMap<>(previous.latestValues);
+            this.latestKeys = new HashMap<>(previous.latestKeys);
             this.rows = new HashMap<>();
             this.hasNewColumns = false;
             this.hasPendingData = false;
@@ -517,7 +561,7 @@ public class CsvLoggingService extends Service {
             this.hasNewColumns = false;
         }
 
-        void setData(String key, String value) {
+        void setData(String key, ValueKey source, String value) {
             if (key == null) {
                 return;
             }
@@ -529,7 +573,14 @@ public class CsvLoggingService extends Service {
                 hasNewColumns = true;
             }
             latestValues.put(resolvedKey, value);
+            latestKeys.put(resolvedKey, source);
             hasPendingData = true;
+        }
+
+        /** Forgets the latest readings of these values; their columns and saved rows stay. */
+        void removeData(Predicate<ValueKey> gone) {
+            latestKeys.values().removeIf(gone);
+            latestValues.keySet().retainAll(latestKeys.keySet());
         }
 
         void saveRow() {

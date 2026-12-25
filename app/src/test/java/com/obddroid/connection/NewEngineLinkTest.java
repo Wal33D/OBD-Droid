@@ -680,6 +680,43 @@ public class NewEngineLinkTest {
         }
     }
 
+    /**
+     * obd-gym: the adapter is connected and live data started with the ignition off, so the vehicle
+     * was never reached. Values arrive once the ignition is on, without a second start.
+     */
+    @Test
+    public void liveDataStartedBeforeTheFirstIgnitionOnStartsWithIt() throws Exception {
+        List<String> received = new CopyOnWriteArrayList<>();
+        AtomicBoolean ignition = new AtomicBoolean(false);
+        try (ServerSocket server = loopbackServer()) {
+            Thread adapter = new Thread(() -> fakeElm(server, received, command -> {
+                if (command.equals("ATDPN")) {
+                    return ignition.get() ? "A6" : "A0";
+                }
+                if (command.startsWith("0100")) {
+                    return ignition.get() ? "41 00 00 10 00 00" : "SEARCHING...\rUNABLE TO CONNECT";
+                }
+                return ignition.get() && command.startsWith("010C") ? "41 0C 1A F8" : null;
+            }), "fake-elm");
+            adapter.setDaemon(true);
+            adapter.start();
+            link.connectNetwork("127.0.0.1", server.getLocalPort());
+            awaitStatus("NO_VEHICLE_DATA");
+
+            link.startLiveData();
+            awaitQueue();
+            assertNull("nothing to poll yet", link.vehicleLink().pollPlan());
+            assertTrue("the start waits for the vehicle", link.isActive());
+            assertFalse("seen: " + statuses, statuses.contains("VEHICLE_CONNECTED"));
+
+            ignition.set(true);
+            await("engine speed", received, () -> link.values().latest(0x01, 0x0C, "value") != null);
+            assertEquals(Collections.singleton(0x0C), plannedPids());
+            assertEquals("VEHICLE_CONNECTED", lastStatus());
+            link.disconnect();
+        }
+    }
+
     /** obd-mzy: the screen is left while the vehicle is still silent. */
     @Test
     public void liveDataStoppedWhileTheVehicleIsSilentStaysStopped() throws Exception {

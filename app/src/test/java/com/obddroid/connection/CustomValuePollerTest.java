@@ -354,6 +354,63 @@ public class CustomValuePollerTest {
         }
     }
 
+    /**
+     * obd-pog2: the same with the replies of an adapter that cannot reach the bus. They say nothing
+     * about the value, so it is not marked unavailable, but the vehicle is asked.
+     */
+    @Test
+    public void aCustomValueReadAloneNoticesThatTheBusIsNotReached() throws Exception {
+        for (String reply : new String[] {"UNABLE TO CONNECT", "BUS INIT: ...ERROR", "CAN ERROR"}) {
+            tearDown();
+            setUp();
+            received.clear();
+            statuses.clear();
+            AtomicBoolean ignition = new AtomicBoolean(true);
+            try (ServerSocket server = loopbackServer()) {
+                startVehicle(server, command -> !ignition.get() && !command.startsWith("AT") ? reply
+                        : command.equals("2101") ? "61 01 5A" : null);
+                readOnly(custom(OIL, "A-48", "2101"));
+                link.connectNetwork("127.0.0.1", server.getLocalPort());
+                awaitStatus("VEHICLE_CONNECTED");
+                link.startLiveData();
+                await("the custom value", () -> link.values().get(ValueKey.of(0x01, OIL, "value")) != null);
+
+                statuses.clear();
+                ignition.set(false);
+                awaitStatus("NO_VEHICLE_DATA");
+                assertFalse(reply, link.values().isUnavailable(0x01, OIL));
+
+                int sent = count("2101");
+                ignition.set(true);
+                awaitStatus("VEHICLE_CONNECTED");
+                await("the custom value read on after " + reply, () -> count("2101") >= sent + 4);
+                assertFalse(reply, link.values().isUnavailable(0x01, OIL));
+                link.disconnect();
+            }
+        }
+    }
+
+    /** obd-pog2: a reply now and then that the bus is not reached is no reason to ask the vehicle. */
+    @Test
+    public void aBusThatIsReachedAgainStartsTheCountAgain() throws Exception {
+        try (ServerSocket server = loopbackServer()) {
+            // two in a row, then an answer, over and over
+            startVehicle(server, command -> !command.equals("2101") ? null
+                    : count("2101") % 3 == 0 ? "61 01 5A" : "UNABLE TO CONNECT");
+            readOnly(custom(OIL, "A-48", "2101"));
+            link.connectNetwork("127.0.0.1", server.getLocalPort());
+            awaitStatus("VEHICLE_CONNECTED");
+            link.startLiveData();
+            await("several rounds", () -> count("2101") >= 12);
+
+            assertEquals("the vehicle was asked", 0, vehicleChecksSince("2101"));
+            assertFalse(link.values().isUnavailable(0x01, OIL));
+            assertEquals(42.0, link.values().get(ValueKey.of(0x01, OIL, "value")).value(), 1e-9);
+            assertEquals("VEHICLE_CONNECTED", statuses.get(statuses.size() - 1));
+            link.disconnect();
+        }
+    }
+
     /** obd-ev9: the vehicle is there and just does not know the value. It is asked once, not in a loop. */
     @Test
     public void anUnsupportedCustomValueReadAloneStaysLeftAlone() throws Exception {

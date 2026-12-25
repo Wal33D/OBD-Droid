@@ -29,7 +29,7 @@ import java.util.logging.Logger;
  * This will:
  * 1. Stop the current service
  * 2. Clear all OBD data collections (PidPvs, VidPvs, TidPvs, etc.)
- * 3. Clear the ECU addresses the engine learned
+ * 3. Address all ECUs again (after Test Control); the old engine also forgets their addresses
  * 4. Reset ELM327 adapter state if needed (old engine only, see {@link #resetsAdapter})
  * 5. Clear application-level caches
  * 6. Validate that cleanup succeeded
@@ -115,6 +115,11 @@ public class StateManager {
      * @return true if cleanup succeeded, false if errors occurred
      */
     public static boolean cleanupState(int fromService) {
+        return cleanupState(fromService, LinkService.get().current());
+    }
+
+    /** As {@link #cleanupState(int)}, for {@code link}; null when the app holds no link. */
+    public static boolean cleanupState(int fromService, ObdLink link) {
         CleanupLevel level = determineCleanupLevel(fromService);
 
         log.info("════════════════════════════════════════════════════");
@@ -127,27 +132,27 @@ public class StateManager {
         boolean success = true;
 
         // Step 1: Stop current service immediately
-        success &= stopCurrentService();
+        success &= stopCurrentService(link);
 
         // Step 2: Clear data collections based on cleanup level
         success &= clearDataCollections(level);
 
-        // Step 3: Clear ECU addresses (ONLY for FULL cleanup - Test Control)
+        // Step 3: Address all ECUs again (ONLY for FULL cleanup - Test Control)
         // Preserving ECU addresses for normal navigation allows ECU Modules to work correctly
         if (level == CleanupLevel.FULL) {
-            success &= clearEcuAddresses();
+            success &= clearEcuAddresses(link);
         }
 
         // Step 4: Reset ELM adapter state if needed
         if (level == CleanupLevel.HARD || level == CleanupLevel.FULL) {
-            success &= resetAdapterState(level);
+            success &= resetAdapterState(link, level);
         }
 
         // Step 5: Clear application-level state
         success &= clearApplicationState();
 
         // Step 6: Validate cleanup succeeded
-        success &= validateCleanState();
+        success &= validateCleanState(link);
 
         log.info("════════════════════════════════════════════════════");
         log.info("STATE CLEANUP COMPLETE: " + (success ? "SUCCESS" : "ERRORS OCCURRED"));
@@ -159,11 +164,10 @@ public class StateManager {
     /**
      * Step 1: Stop the current OBD service
      */
-    private static boolean stopCurrentService() {
+    private static boolean stopCurrentService(ObdLink link) {
         try {
             log.info("[1/6] Stopping current service...");
 
-            ObdLink link = LinkService.get().current();
             if (link != null && link.isActive()) {
                 log.info("  → Stopping the engine's current service");
                 link.stopActivity();
@@ -224,28 +228,25 @@ public class StateManager {
     }
 
     /**
-     * Step 3: Clear the ECU addresses the engine learned (CRITICAL!)
+     * Step 3: Address all ECUs again. The old engine also forgets the addresses it learned; the
+     * new one keeps them ({@link ObdLink#clearEcuSelection}).
      */
-    private static boolean clearEcuAddresses() {
+    private static boolean clearEcuAddresses(ObdLink link) {
         try {
-            log.info("[3/6] Clearing ECU addresses...");
+            log.info("[3/6] Clearing ECU selection...");
 
-            ObdLink link = LinkService.get().current();
             if (link != null) {
-                int count = link.ecuAddresses().size();
-                if (count > 0) {
-                    log.info("  → Clearing " + count + " ECU addresses");
-                }
                 link.clearEcuSelection();
+                log.info("  → ECU addresses still known: " + link.ecuAddresses().size());
             }
 
             // Also clear EcuManager
             EcuManager.getInstance().clear();
 
-            log.info("  ✓ ECU addresses cleared");
+            log.info("  ✓ ECU selection cleared");
             return true;
         } catch (RuntimeException e) {
-            log.severe("  ✗ Failed to clear ECU addresses: " + e.getMessage());
+            log.severe("  ✗ Failed to clear ECU selection: " + e.getMessage());
             return false;
         }
     }
@@ -273,11 +274,10 @@ public class StateManager {
     /**
      * Step 4: Reset ELM327 adapter state
      */
-    private static boolean resetAdapterState(CleanupLevel level) {
+    private static boolean resetAdapterState(ObdLink link, CleanupLevel level) {
         try {
             log.info("[4/6] Resetting adapter state (level: " + level + ")...");
 
-            ObdLink link = LinkService.get().current();
             if (link == null) {
                 log.warning("  ! No adapter link, skipping adapter reset");
                 return true;
@@ -351,14 +351,13 @@ public class StateManager {
     /**
      * Step 6: Validate that state is actually clean
      */
-    private static boolean validateCleanState() {
+    private static boolean validateCleanState(ObdLink link) {
         try {
             log.info("[6/6] Validating clean state...");
 
             boolean isClean = true;
 
             // Check service is NONE
-            ObdLink link = LinkService.get().current();
             if (link != null && link.isActive()) {
                 log.warning("  ! The engine is still running a service");
                 isClean = false;
@@ -370,8 +369,8 @@ public class StateManager {
                 isClean = false;
             }
 
-            // Check ecuAddresses is empty
-            if (link != null && !link.ecuAddresses().isEmpty()) {
+            // Check ecuAddresses is empty: old engine only, the new one keeps them by design
+            if (link != null && link.engine() != ProtocolEngine.NEW && !link.ecuAddresses().isEmpty()) {
                 log.warning("  ! ecuAddresses not empty: " + link.ecuAddresses().size() + " addresses remain");
                 isClean = false;
             }

@@ -14,6 +14,7 @@ import com.obddroid.link.decode.SupportedPids;
 import com.obddroid.link.elm.EcuMessage;
 import com.obddroid.link.elm.ElmProtocol;
 import com.obddroid.link.poll.PollPlan;
+import com.obddroid.obd.ObdProt;
 import com.obddroid.services.StateManager;
 
 import org.junit.After;
@@ -282,6 +283,39 @@ public class NewEngineLinkTest {
             assertTrue("after the cleanup: " + settings + ", sent: " + received, settings.containsAll(wanted));
             assertFalse("sent: " + received, received.contains("ATZ"));
             assertFalse("sent: " + received, received.contains("ATD"));
+            link.disconnect();
+        }
+    }
+
+    /** obd-0vh: the addresses are facts of the connection, so the cleanup keeps them and succeeds. */
+    @Test
+    public void cleanupSucceedsAndKeepsTheEcuAddresses() throws Exception {
+        List<String> received = new CopyOnWriteArrayList<>();
+        AtomicBoolean headers = new AtomicBoolean();
+        try (ServerSocket server = loopbackServer()) {
+            Thread adapter = new Thread(() -> fakeElm(server, received, command -> {
+                if (command.equals("ATH1") || command.equals("ATH0")) {
+                    headers.set(command.equals("ATH1"));
+                }
+                if (command.equals("ATDPN")) {
+                    return "A6";
+                }
+                if (command.startsWith("0100")) {
+                    return headers.get() ? "7E8 06 41 00 00 10 00 00" : "41 00 00 10 00 00";
+                }
+                return command.startsWith("010C") ? "41 0C 1A F8" : null;
+            }), "fake-elm");
+            adapter.setDaemon(true);
+            adapter.start();
+            link.connectNetwork("127.0.0.1", server.getLocalPort());
+            awaitStatus("VEHICLE_CONNECTED");
+            awaitQueue();
+            Set<Integer> engineEcu = Collections.singleton(0x7E8);
+            assertEquals(engineEcu, link.ecuAddresses());
+
+            assertTrue(StateManager.cleanupState(ObdProt.OBD_SVC_CTRL_MODE, link));
+            awaitQueue();
+            assertEquals(engineEcu, link.ecuAddresses());
             link.disconnect();
         }
     }

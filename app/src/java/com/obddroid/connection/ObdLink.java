@@ -152,7 +152,10 @@ public interface ObdLink {
     /** True while the engine polls or reads something. */
     boolean isActive();
 
-    /** Forgets the ECU addresses learned on this connection and addresses all ECUs again. */
+    /**
+     * Addresses all ECUs again. The new engine keeps the addresses it learned, which hold for the
+     * whole connection, so {@link #ecuAddresses()} still lists them; the old engine forgets them.
+     */
     void clearEcuSelection();
 
     /** The ECU addresses learned on this connection; empty if none. */

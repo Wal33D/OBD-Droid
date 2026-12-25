@@ -659,6 +659,112 @@ public class NewEngineLinkTest {
         }
     }
 
+    /**
+     * obd-mzy: live data is opened while the vehicle is silent. It starts when the link's own
+     * recheck finds the vehicle again, with the PIDs the screen needs.
+     */
+    @Test
+    public void liveDataStartedWhileTheVehicleIsSilentStartsWhenItIsBack() throws Exception {
+        List<String> received = new CopyOnWriteArrayList<>();
+        AtomicBoolean ignition = new AtomicBoolean(true);
+        link.setLiveSelection(() -> LiveSelection.of(Collections.singleton("01/0C/value"), link.values()));
+        try (ServerSocket server = loopbackServer()) {
+            startVehicleWithSpeed(server, received, ignition);
+            openLiveDataOnASilentVehicle(server, received, ignition);
+
+            ignition.set(true);
+            await("the needed vehicle speed", received, () -> link.values().latest(0x01, 0x0D, "value") != null);
+            assertEquals(new HashSet<>(Arrays.asList(0x0C, 0x0D)), plannedPids());
+            assertEquals("VEHICLE_CONNECTED", lastStatus());
+            link.disconnect();
+        }
+    }
+
+    /** obd-mzy: the screen is left while the vehicle is still silent. */
+    @Test
+    public void liveDataStoppedWhileTheVehicleIsSilentStaysStopped() throws Exception {
+        List<String> received = new CopyOnWriteArrayList<>();
+        AtomicBoolean ignition = new AtomicBoolean(true);
+        try (ServerSocket server = loopbackServer()) {
+            startVehicleWithSpeed(server, received, ignition);
+            openLiveDataOnASilentVehicle(server, received, ignition);
+            assertTrue("a start that waits for the vehicle counts as active", link.isActive());
+            link.stopActivity();
+            assertFalse(link.isActive());
+            awaitQueue();
+
+            ignition.set(true);
+            awaitStatus("VEHICLE_CONNECTED");
+            awaitQueue();
+            assertNull(link.vehicleLink().pollPlan());
+            assertEquals("only the recheck: " + received, 1, Collections.frequency(received, "0100"));
+            for (String command : received) {
+                assertFalse("sent: " + received, command.startsWith("010C") || command.startsWith("010D"));
+            }
+            link.disconnect();
+        }
+    }
+
+    /** obd-mzy: the vehicle is back but names no PID to poll. It is asked once, not in a loop. */
+    @Test
+    public void aVehicleThatComesBackWithoutPidsIsAskedForThemOnce() throws Exception {
+        List<String> received = new CopyOnWriteArrayList<>();
+        AtomicBoolean ignition = new AtomicBoolean(true);
+        AtomicBoolean namesPids = new AtomicBoolean(true);
+        try (ServerSocket server = loopbackServer()) {
+            Thread adapter = new Thread(() -> fakeElm(server, received, command -> {
+                if (command.equals("ATDPN")) {
+                    return "A6";
+                }
+                if (!ignition.get()) {
+                    return null;
+                }
+                if (command.startsWith("0100")) {
+                    return namesPids.get() ? "41 00 00 10 00 00" : "41 00 00 00 00 01";
+                }
+                if (command.startsWith("0120")) {
+                    return "41 20 00 00 00 00";
+                }
+                return command.startsWith("010C") ? "41 0C 1A F8" : null;
+            }), "fake-elm");
+            adapter.setDaemon(true);
+            adapter.start();
+            openLiveDataOnASilentVehicle(server, received, ignition);
+
+            namesPids.set(false);
+            ignition.set(true);
+            awaitStatus("VEHICLE_CONNECTED");
+            for (int i = 0; i < 3; i++) {
+                awaitQueue();
+            }
+            assertNull(link.vehicleLink().pollPlan());
+            assertEquals("the recheck and one discovery: " + received, 2, Collections.frequency(received, "0100"));
+            assertEquals("VEHICLE_CONNECTED", lastStatus());
+            link.disconnect();
+        }
+    }
+
+    /**
+     * Polls the vehicle, switches the ignition off, leaves live data and opens it again (needing
+     * PID 0D) while nothing answers. {@code received} and the statuses are empty afterwards.
+     */
+    private void openLiveDataOnASilentVehicle(ServerSocket server, List<String> received, AtomicBoolean ignition)
+            throws Exception {
+        link.connectNetwork("127.0.0.1", server.getLocalPort());
+        awaitStatus("VEHICLE_CONNECTED");
+        link.startLiveData();
+        await("engine speed", received, () -> link.values().latest(0x01, 0x0C, "value") != null);
+        ignition.set(false);
+        awaitStatus("NO_VEHICLE_DATA");
+        link.stopActivity();
+
+        link.startLiveData(Collections.singleton(0x0D));
+        awaitQueue();
+        assertNull("nothing to poll yet", link.vehicleLink().pollPlan());
+        statuses.clear();
+        received.clear();
+    }
+
     /** Live Data opened and left at once: the stop comes while discovery waits for its reply. */
     @Test
     public void stoppingDuringDiscoveryCancelsTheStart() throws Exception {
@@ -922,9 +1028,17 @@ public class NewEngineLinkTest {
      * answers a request for one of them or for both.
      */
     private void startVehicleWithSpeed(ServerSocket server, List<String> received) {
+        startVehicleWithSpeed(server, received, new AtomicBoolean(true));
+    }
+
+    /** As above; the ECU answers only while {@code ignition} is on. */
+    private void startVehicleWithSpeed(ServerSocket server, List<String> received, AtomicBoolean ignition) {
         Thread adapter = new Thread(() -> fakeElm(server, received, command -> {
             if (command.equals("ATDPN")) {
                 return "A6";
+            }
+            if (!ignition.get()) {
+                return null;
             }
             if (command.startsWith("0100")) {
                 return "41 00 00 18 00 00";

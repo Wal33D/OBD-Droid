@@ -1334,6 +1334,57 @@ public class ObdClientTest {
         assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
     }
 
+    /** The first discovery on a link that never reached a vehicle takes the PIDs from the detection. */
+    @Test
+    public void aLaterRangeThatFailsInTheDetectionIsReportedByTheDiscovery() {
+        expectAdapterInit(t).expect("0100", "UNABLE TO CONNECT\r\r>");
+        ObdClient client = client(t, noVin());
+        assertEquals(LinkState.NO_VEHICLE_DATA, client.initialize().state());
+
+        expectWalkingVehicle(t).expect("0120", "BUS ERROR\r\r>");
+        assertOnlyRange20Failed(client.discoverSupported(0x01));
+        assertEquals(0, t.remainingExpectations());
+
+        // The failure belongs to that detection: the next discovery reads all ranges.
+        expectWalk(t.expect("0100", "41 00 BE 3E B8 11\r\r>"));
+        ObdResult<com.obddroid.link.decode.SupportedPids> again = client.discoverSupported(0x01);
+        assertTrue(again.value().isSupported(0x42));
+        assertTrue(again.toString(), again.ecuFailures().isEmpty());
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    /** The same detection, with a reset on its 0100: the new initialisation walks the ranges. */
+    @Test
+    public void aLaterRangeThatFailsAfterAResetInTheDetectionIsReportedByTheDiscovery() {
+        expectAdapterInit(t).expect("0100", "UNABLE TO CONNECT\r\r>");
+        ObdClient client = client(t, noVin());
+        assertEquals(LinkState.NO_VEHICLE_DATA, client.initialize().state());
+
+        t.expect("0100", "LV RESET\r\r>");
+        expectAdapterInit(t, "ATAT1", "AT@1", null);
+        expectWalkingVehicle(t).expect("0120", "BUS ERROR\r\r>");
+        assertOnlyRange20Failed(client.discoverSupported(0x01));
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    /** A reset on a later range: only what failed in the walk of the new initialisation counts. */
+    @Test
+    public void aLaterRangeThatFailsInTheNewInitIsReportedByTheDiscovery() {
+        ObdClient client = connectedCan(t);
+        t.expect("0100", "41 00 BE 3E B8 11\r\r>").expect("0120", "LV RESET\r\r>");
+        expectAdapterInit(t, "ATAT1", "AT@1", null);
+        expectWalkingVehicle(t).expect("0120", "BUS ERROR\r\r>");
+        assertOnlyRange20Failed(client.discoverSupported(0x01));
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    private static void assertOnlyRange20Failed(ObdResult<com.obddroid.link.decode.SupportedPids> r) {
+        assertTrue(r.toString(), r.isOk());
+        assertTrue(r.value().isSupported(0x0C));
+        assertEquals(r.toString(), 1, r.ecuFailures().size());
+        assertRequestFailure(ObdError.BUS_ERROR, 0x01, "01 20: BUS_ERROR", r.ecuFailures().get(0));
+    }
+
     /** Spec 9: a reset after 0100 was answered, and the new initialisation finds no vehicle. */
     @Test
     public void resetLaterInTheConnectWithoutAVehicleIsNoVehicleData() {

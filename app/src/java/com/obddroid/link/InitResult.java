@@ -14,14 +14,22 @@ public final class InitResult {
     private final AdapterInfo adapter;
     private final SupportedPids supportedPids;
     private final List<VehicleInfo> vin;
+    private final List<EcuFailure> walkFailures;
 
     InitResult(LinkState state, ObdError error, AdapterInfo adapter, SupportedPids supportedPids,
             List<VehicleInfo> vin) {
+        this(state, error, adapter, supportedPids, vin, Collections.<EcuFailure>emptyList());
+    }
+
+    /** @param walkFailures what failed in the walk that read {@code supportedPids} */
+    InitResult(LinkState state, ObdError error, AdapterInfo adapter, SupportedPids supportedPids,
+            List<VehicleInfo> vin, List<EcuFailure> walkFailures) {
         this.state = state;
         this.error = error;
         this.adapter = adapter;
         this.supportedPids = supportedPids;
         this.vin = vin == null ? Collections.<VehicleInfo>emptyList() : vin;
+        this.walkFailures = Collections.unmodifiableList(walkFailures);
     }
 
     /** {@code VEHICLE_CONNECTED}, {@code NO_VEHICLE_DATA}, {@code DISCONNECTED} or {@code LINK_LOST}. */
@@ -51,6 +59,14 @@ public final class InitResult {
     /** Service 01 supported PIDs per ECU, or null if no vehicle answered. */
     public SupportedPids supportedPids() {
         return supportedPids;
+    }
+
+    /**
+     * The failures of the walk that read {@link #supportedPids()}, such as a later range that got
+     * no answer ("01 20: BUS_ERROR"); empty if there were none.
+     */
+    List<EcuFailure> walkFailures() {
+        return walkFailures;
     }
 
     /** The VIN answers read at step 13, per ECU; empty if none (partial results allowed). */

@@ -364,6 +364,8 @@ public final class ObdClient {
         if (isLinkGone()) {
             return linkLostResult();
         }
+        // A banner up to here belongs to the resets above or to the connect (Q-16).
+        session.forgetRestart();
         adapterReady = true;
         setState(LinkState.ADAPTER_READY);
         return connectVehicle(!reinitializing, false);
@@ -1135,6 +1137,9 @@ public final class ObdClient {
      * @param ecu the ECU address as reported: {@code 0x7E8}–{@code 0x7EF}, or the 29-bit source byte
      */
     public synchronized ObdResult<Integer> selectEcu(int ecu) {
+        if (!readyAfterRestart()) {
+            return ObdResult.failure(ObdError.ADAPTER_RESET);
+        }
         if (protocol == null || !protocol.isCan()) {
             return ObdResult.failure(ObdError.NOT_SUPPORTED);
         }
@@ -1179,6 +1184,9 @@ public final class ObdClient {
      * {@code DB 33 F1}). If either step fails, the ECU that was selected still is.
      */
     public synchronized ObdResult<Integer> selectAllEcus() {
+        if (!readyAfterRestart()) {
+            return ObdResult.failure(ObdError.ADAPTER_RESET);
+        }
         if (protocol == null || !protocol.isCan()) {
             return ObdResult.failure(ObdError.NOT_SUPPORTED);
         }
@@ -1234,6 +1242,9 @@ public final class ObdClient {
      * before decoding (spec C14). The layer's own state (headers, unsupported commands) follows.
      */
     public synchronized ElmReply raw(String command, long timeoutMillis) {
+        if (!readyAfterRestart()) {
+            return ElmReply.synthetic(command, ElmStatus.ADAPTER_RESET);
+        }
         return send(command, timeoutMillis);
     }
 
@@ -1336,7 +1347,8 @@ public final class ObdClient {
 
     /**
      * Sends an OBD request with the error handling of spec 9: one resend after STOPPED or a
-     * timeout; link lost after three timeouts in a row; re-init after an adapter reset;
+     * timeout; link lost after three timeouts in a row; re-init after an adapter reset, also one
+     * that happened since the last request ({@link #readyAfterRestart});
      * protocol detection once more after CAN ERROR. {@code data_disable_max} replies in a row that
      * the vehicle bus cannot be reached mean {@link LinkState#NO_VEHICLE_DATA} (spec 10).
      */
@@ -1348,6 +1360,9 @@ public final class ObdClient {
             // The call was cancelled (spec C20): nothing more goes out for it, and a pending
             // ATST value stays pending for the next request.
             return new ObdResponse(ObdError.CANCELLED, ElmStatus.CANCELLED, Collections.<EcuMessage>emptyList(), null);
+        }
+        if (!readyAfterRestart()) {
+            return restartedResponse(request);
         }
         applyTiming();
         ElmReply reply = send(request, timeoutMillis);
@@ -1447,6 +1462,9 @@ public final class ObdClient {
         if (session.headersOn()) {
             return exchange(request, normalTimeout(), redetectOnCanError);
         }
+        if (!readyAfterRestart()) {
+            return restartedResponse(request);
+        }
         ElmReply on = send("ATH1", AT_TIMEOUT_MILLIS);
         if (!on.isOk()) {
             // Without a clear answer the adapter may have switched headers on all the same. A
@@ -1504,6 +1522,29 @@ public final class ObdClient {
         } else if (error == null) {
             consecutiveErrors = 0;
         }
+    }
+
+    /**
+     * To be called before a request goes out: if the adapter restarted by itself since the last one,
+     * it is back on its defaults, and the initialisation runs again first (spec 9).
+     *
+     * @return false when the request must not be sent after that, because it was meant for what the
+     *     restart ended (one selected ECU, headers on), or because no vehicle is connected now
+     */
+    private boolean readyAfterRestart() {
+        if (reinitializing || isLinkGone() || Thread.currentThread().isInterrupted() || !session.restartSeen()) {
+            return true;
+        }
+        log.debug("the adapter restarted by itself: initialising it again");
+        boolean settingsNeeded = selectedEcu != EcuMessage.UNKNOWN_ECU || session.headersOn();
+        reinitialize();
+        return !settingsNeeded && state == LinkState.VEHICLE_CONNECTED;
+    }
+
+    /** The answer to a request that was not sent because of {@link #readyAfterRestart}. */
+    private static ObdResponse restartedResponse(String request) {
+        return new ObdResponse(ObdError.ADAPTER_RESET, ElmStatus.ADAPTER_RESET, Collections.<EcuMessage>emptyList(),
+                ElmReply.synthetic(request, ElmStatus.ADAPTER_RESET));
     }
 
     private void reinitialize() {

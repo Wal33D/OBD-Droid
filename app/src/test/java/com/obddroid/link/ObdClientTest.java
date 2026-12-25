@@ -886,6 +886,132 @@ public class ObdClientTest {
         assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
     }
 
+    /** Spec 9: the start banner between two requests; the settings are back before the next one. */
+    @Test
+    public void adapterRestartWhileIdleRunsInitBeforeTheNextRequest() {
+        LinkOptions.Builder options = LinkOptions.builder().readVinAtInit(false)
+                .preferredProtocol(ElmProtocol.ISO_15765_4_CAN_11_500)
+                .customInitCommand("ATSTFF");
+        expectInitWithSettings("AT@1", "?\r\r>");
+        expectCanVehicle(t);
+        ObdClient client = client(t, options.build());
+        assertTrue(client.initialize().vehicleConnected());
+        Recorder recorder = new Recorder();
+        client.addListener(recorder);
+
+        t.unsolicited("\r\rELM327 v1.5\r\r>");
+        expectInitWithSettings("AT@1", null);
+        expectCanVehicleAgain(t);
+        t.expect("010C", "41 0C 1A F8\r\r>").expect("010C", "41 0C 1A F8\r\r>");
+        assertNumber("1726.00", client.readCurrent(0x0C).value().get(0));
+        assertEquals(Arrays.asList("VEHICLE_CONNECTED>ADAPTER_INIT", "ADAPTER_INIT>ADAPTER_READY",
+                "ADAPTER_READY>SEARCHING", "SEARCHING>VEHICLE_CONNECTED"), recorder.states);
+        assertTrue("once per restart", client.readCurrent(0x0C).isOk());
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    /** Steps 2-10 with a preferred protocol and one custom init command. */
+    private void expectInitWithSettings(String optional, String reply) {
+        t.expect("ATZ", "ATZ\r\r\rELM327 v1.5\r\r>").expect("ATE0", "ATE0\rOK\r\r>");
+        for (String command : new String[] {"ATL0", "ATS1", "ATH0", "ATAT1", "ATSP6", "ATSTFF"}) {
+            t.expect(command, "OK\r\r>");
+        }
+        t.expect("ATI", "ELM327 v1.5\r\r>");
+        if (reply != null) {
+            t.expect(optional, reply);
+        }
+        t.expect("ATRV", "12.6V\r\r>");
+    }
+
+    @Test
+    public void otherUnsolicitedBytesDoNotRunInitAgain() {
+        ObdClient client = connectedCan(t);
+        t.unsolicited("41 0C 00 00\r").unsolicited("OK\r\r>");
+        t.expect("0105", "41 05 7B\r\r>");
+        assertNumber("83", client.readCurrent(0x05).value().get(0));
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    /** Q-16: the banner sent on connect, before the first command or late among the init steps. */
+    @Test
+    public void q16_bannerOnConnectIsNoRestart() {
+        t.unsolicited("ELM327 v1.5\r\r>");
+        expectAdapterInit(t, "ATAT1", "ATL0", "OK\r\r>ELM327 v1.5\r\r>");
+        expectCanVehicle(t);
+        ObdClient client = client(t, noVin());
+        assertTrue(client.initialize().vehicleConnected());
+        t.expect("0105", "41 05 7B\r\r>");
+        assertTrue(client.readCurrent(0x05).isOk());
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    /** As after LV RESET: the selection ends, and a request meant for the one ECU is not sent to all. */
+    @Test
+    public void adapterRestartWhileIdleForgetsTheSelectedEcu() {
+        ObdClient client = connectedCan(t);
+        t.expect("ATSH7E0", "OK\r\r>").expect("ATCRA7E8", "OK\r\r>");
+        assertTrue(client.selectEcu(0x7E8).isOk());
+        t.unsolicited("ELM327 v1.5\r\r>");
+        expectAdapterInit(t, "ATAT1", "AT@1", null);
+        expectCanVehicleAgain(t);
+        ClearResult r = client.clearDtcs(ClearConfirmation.userConfirmed());
+        assertEquals(ClearResult.Outcome.FAILED, r.outcome());
+        assertEquals(ObdError.ADAPTER_RESET, r.error());
+        assertFalse(t.sent().contains("04"));
+        assertEquals(0, t.remainingExpectations());
+        assertEquals(EcuMessage.UNKNOWN_ECU, client.selectedEcu());
+        assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
+    }
+
+    /** Requests that start with an AT command: init runs before that command too. */
+    @Test
+    public void adapterRestartWhileIdleIsSeenBeforeAtCommands() {
+        ObdClient client = connectedCan(t);
+        restartWhileIdle();
+        t.expect("ATH1", "OK\r\r>").expect("03", "7E8 02 43 00\r\r>").expect("ATH0", "OK\r\r>");
+        assertTrue(client.readDtcs(Dtc.Kind.STORED, true).isOk());
+        restartWhileIdle();
+        t.expect("ATRV", "12.6V\r\r>");
+        assertEquals("12.6V", client.raw("ATRV", 1_000).firstLine());
+        restartWhileIdle();
+        t.expect("ATSH7E0", "OK\r\r>").expect("ATCRA7E8", "OK\r\r>");
+        assertTrue(client.selectEcu(0x7E8).isOk());
+        restartWhileIdle();
+        assertEquals(ObdError.ADAPTER_RESET, client.selectAllEcus().error());
+        assertEquals(EcuMessage.UNKNOWN_ECU, client.selectedEcu());
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    private void restartWhileIdle() {
+        t.unsolicited("\r\rELM327 v1.5\r\r>");
+        expectAdapterInit(t, "ATAT1", "AT@1", null);
+        expectCanVehicleAgain(t);
+    }
+
+    /** The banner comes after ATH1: the request would be answered without headers, so it is not sent. */
+    @Test
+    public void adapterRestartAfterHeadersOnFailsTheRequest() {
+        ObdClient client = connectedCan(t);
+        t.expect("ATH1", "OK\r\r>\r\rELM327 v1.5\r\r>");
+        expectAdapterInit(t, "ATAT1", "AT@1", null);
+        expectCanVehicleAgain(t);
+        t.expect("ATH0", "OK\r\r>");
+        assertEquals(ObdError.ADAPTER_RESET, client.readDtcs(Dtc.Kind.STORED, true).error());
+        assertEquals(0, t.remainingExpectations());
+        assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
+    }
+
+    @Test
+    public void adapterRestartWhileIdleWithASilentVehicle() {
+        ObdClient client = connectedCan(t);
+        t.unsolicited("ELM327 v1.5\r\r>");
+        expectAdapterInit(t, "ATAT1", "AT@1", null);
+        t.expect("0100", "UNABLE TO CONNECT\r\r>");
+        assertEquals(ObdError.ADAPTER_RESET, client.readCurrent(0x0C).error());
+        assertEquals(LinkState.NO_VEHICLE_DATA, client.state());
+        assertEquals("no second search for the same request", 0, t.remainingExpectations());
+    }
+
     @Test
     public void selectOneEcuAndBack() {
         ObdClient client = connectedCan(t);

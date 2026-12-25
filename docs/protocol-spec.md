@@ -768,6 +768,15 @@ If that request is the `0100` of the protocol detection (step 11 of 4.2), the ne
 vehicle itself, and its result is the result of the detection. A connect whose new run ends in
 VEHICLE_CONNECTED has succeeded.
 
+If it is a later range of the supported-PID walk (5.1), in a connect or in a Service 01 discovery
+of its own, and the new run finds the vehicle, the set of the new run is the result. The ranges
+read before the reset do not replace it.
+
+The same holds for every later request of steps 11–13, the VIN read among them, and for a new run
+that finds no vehicle: its result and state stand. The connect then ends in NO_VEHICLE_DATA with
+the vehicle not reached (section 10), although `0100` was answered before the reset. A Service 01
+discovery returns the error of the new run, and the supported PIDs known before it stay.
+
 *Between two requests* the banner or `LV RESET` arrives as unsolicited bytes (Q-05). All other
 unsolicited bytes, `ACT ALERT` and `LP ALERT` among them, are discarded as before.
 

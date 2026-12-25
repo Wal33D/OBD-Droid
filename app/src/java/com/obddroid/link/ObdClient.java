@@ -95,6 +95,8 @@ public final class ObdClient {
     private int consecutiveErrors;
     private int consecutiveNoBus;
     private boolean reinitializing;
+    /** What the last re-initialisation ended in, another object after each one; null before the first. */
+    private InitResult reinitResult;
     private boolean pollingSlowed;
     private final Map<Integer, Integer> pidFailures = new HashMap<>();
     private final Set<Integer> suspendedPids = new HashSet<>();
@@ -413,6 +415,7 @@ public final class ObdClient {
             setState(LinkState.NO_VEHICLE_DATA);
             return new InitResult(LinkState.NO_VEHICLE_DATA, first.error, adapterInfo(), null, null);
         }
+        InitResult reinitBefore = reinitResult;
         SupportedPids sp = new SupportedPids();
         addBitmaps(sp, first.positives, 0x01, 0x00);
         List<VehicleInfo> vinInfo = null;
@@ -423,6 +426,10 @@ public final class ObdClient {
             // The VIN names the vehicle, so with a cache it is read before the walk (step 13).
             if (options.readVinAtInit()) {
                 ObdResult<List<VehicleInfo>> v = readVehicleInfo(VehicleInfo.VIN);
+                InitResult reinit = resultOfReinit(reinitBefore, connecting);
+                if (reinit != null) {
+                    return reinit;
+                }
                 vinInfo = v.isOk() ? v.value() : null;
                 vinRead = true;
             }
@@ -436,6 +443,10 @@ public final class ObdClient {
         } else {
             List<EcuFailure> failures = new ArrayList<>();
             complete = walk(0x01, -1, sp, 0x00, failures);
+            InitResult reinit = resultOfReinit(reinitBefore, connecting);
+            if (reinit != null) {
+                return reinit; // the new run read all ranges, these are only some
+            }
             if (pidCache != null && complete && failures.isEmpty() && !isLinkGone()) {
                 pidCache.store(cacheKey, protocol, sp);
             }
@@ -446,10 +457,17 @@ public final class ObdClient {
         setSupported01(sp);
         if (complete) {
             learnEcuAddresses(connecting);
-            sp = supported01; // another one if the adapter reset itself meanwhile (spec 9)
+            InitResult reinit = resultOfReinit(reinitBefore, connecting);
+            if (reinit != null) {
+                return reinit;
+            }
         }
         if (!vinRead && options.readVinAtInit()) {
             ObdResult<List<VehicleInfo>> v = readVehicleInfo(VehicleInfo.VIN);
+            InitResult reinit = resultOfReinit(reinitBefore, connecting);
+            if (reinit != null) {
+                return reinit;
+            }
             vinInfo = v.isOk() ? v.value() : null;
         }
         if (connecting && connectCancelled()) {
@@ -466,6 +484,27 @@ public final class ObdClient {
         vehicleReached = true;
         setState(LinkState.VEHICLE_CONNECTED);
         return new InitResult(LinkState.VEHICLE_CONNECTED, null, adapterInfo(), sp, vinInfo);
+    }
+
+    /**
+     * The result of steps 11-13 if the adapter was initialised again during them: that run did the
+     * same steps, so its result and state stand, with a vehicle or without one (spec 9).
+     *
+     * @param before {@link #reinitResult} when the steps began
+     * @return null if these steps go on
+     */
+    private InitResult resultOfReinit(InitResult before, boolean connecting) {
+        if (reinitResult == before) {
+            return null;
+        }
+        if (connecting && connectCancelled()) {
+            return cancelledResult();
+        }
+        if (isLinkGone()) {
+            return linkLostResult();
+        }
+        setState(reinitResult.state());
+        return reinitResult;
     }
 
     /** A detection on an open link was cancelled, and no vehicle was reached before it. */
@@ -751,12 +790,22 @@ public final class ObdClient {
             return ObdResult.failure(c.error, c.nrc, failures);
         }
         addBitmaps(sp, c.positives, service, 0x00);
+        InitResult reinitBefore = reinitResult;
         walk(service, frame, sp, 0x00, failures);
         if (sp.isEmpty()) {
             return ObdResult.failure(ObdError.MALFORMED_RESPONSE, -1, failures);
         }
         if (service == 0x01) {
-            setSupported01(sp);
+            if (reinitResult != reinitBefore) {
+                // The adapter was initialised again on the way: the result of that run stands (spec 9).
+                if (!reinitResult.vehicleConnected()) {
+                    return ObdResult.failure(reinitResult.error());
+                }
+                sp = reinitResult.supportedPids();
+                failures.clear();
+            } else {
+                setSupported01(sp);
+            }
         }
         countOutcome(null);
         return ObdResult.ok(sp, failures);
@@ -1608,7 +1657,7 @@ public final class ObdClient {
         }
         reinitializing = true;
         try {
-            initialize();
+            reinitResult = initialize();
         } finally {
             reinitializing = false;
         }

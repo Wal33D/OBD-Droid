@@ -434,7 +434,7 @@ public final class ObdClient {
                 && state == LinkState.VEHICLE_CONNECTED) {
             // The initialisation that the reset started (spec 9) ran these steps and found the vehicle.
             return new InitResult(LinkState.VEHICLE_CONNECTED, null, adapterInfo(), supported01,
-                    options.readVinAtInit() ? vin : null);
+                    options.readVinAtInit() ? vin : null, reinitResult.walkFailures());
         }
         if (first.error != null) {
             setState(LinkState.NO_VEHICLE_DATA);
@@ -464,11 +464,11 @@ public final class ObdClient {
             cached = pidCache.lookup(cacheKey, protocol, sp);
         }
         boolean complete = true;
+        List<EcuFailure> failures = new ArrayList<>();
         if (cached != null) {
             log.debug("supported PIDs from the cache: discovery walk skipped");
             sp = cached;
         } else {
-            List<EcuFailure> failures = new ArrayList<>();
             complete = walk(0x01, -1, sp, 0x00, failures);
             InitResult reinit = resultOfReinit(reinitBefore, connecting);
             if (reinit != null) {
@@ -511,7 +511,7 @@ public final class ObdClient {
         }
         vehicleReached = true;
         setState(LinkState.VEHICLE_CONNECTED);
-        return new InitResult(LinkState.VEHICLE_CONNECTED, null, adapterInfo(), sp, vinInfo);
+        return new InitResult(LinkState.VEHICLE_CONNECTED, null, adapterInfo(), sp, vinInfo, failures);
     }
 
     /**
@@ -781,7 +781,8 @@ public final class ObdClient {
      * ranges 00, 20, ... E0 while the last bit of a range is set (spec 5.1). A later range that
      * fails is reported in {@link ObdResult#ecuFailures()} and the ranges before it are kept. While
      * no vehicle was reached on this connection the vehicle is detected first, as by
-     * {@link #connectVehicle}.
+     * {@link #connectVehicle}. PIDs that come from that detection, or from a re-initialisation on
+     * the way (spec 9), are returned with the failures of the walk that read them.
      */
     public synchronized ObdResult<SupportedPids> discoverSupported(int service) {
         if (service == 0x02) {
@@ -805,7 +806,7 @@ public final class ObdClient {
                 return ObdResult.failure(ObdError.CANCELLED);
             }
             if (service == 0x01) {
-                return ObdResult.ok(found.supportedPids()); // the detection just asked for them
+                return ObdResult.ok(found.supportedPids(), found.walkFailures()); // the detection just asked for them
             }
         }
         SupportedPids sp = new SupportedPids();
@@ -835,6 +836,7 @@ public final class ObdClient {
                 }
                 sp = reinitResult.supportedPids();
                 failures.clear();
+                failures.addAll(reinitResult.walkFailures());
             } else {
                 setSupported01(sp);
             }

@@ -81,30 +81,44 @@ public class CustomPidIntegration {
         return convert(enabledPids);
     }
 
-    /**
-     * Convert custom PIDs to custom values, numbering their reserved PIDs from 0xF180 in list
-     * order. Invalid PIDs, and any past the reserved range, are skipped.
-     */
     private List<CustomValue> convert(List<CustomPid> customPids) {
         customValues.clear();
+        customValues.addAll(toCustomValues(customPids));
+        return new ArrayList<>(customValues);
+    }
+
+    /**
+     * Convert custom PIDs to custom values, each under its own reserved PID. Invalid PIDs, and
+     * any without a reserved PID, are skipped.
+     */
+    static List<CustomValue> toCustomValues(List<CustomPid> customPids) {
+        List<CustomValue> values = new ArrayList<>();
         for (CustomPid customPid : customPids) {
-            if (!CustomPidAdapter.isValid(customPid)) {
-                Log.w(TAG, "Invalid custom PID: " + customPid.getName());
+            if (customPid.getReservedPid() == CustomPid.NO_RESERVED_PID) {
+                Log.w(TAG, "No reserved PID for custom PID: " + customPid.getName());
                 continue;
             }
-            if (customValues.size() >= MAX_CUSTOM_VALUES) {
-                Log.w(TAG, "No reserved PID left for custom PID: " + customPid.getName());
-                continue;
-            }
-            try {
-                int reservedPid = FIRST_CUSTOM_PID + customValues.size();
-                customValues.add(CustomPidAdapter.toCustomValue(customPid, reservedPid));
+            CustomValue value = toCustomValue(customPid, customPid.getReservedPid());
+            if (value != null) {
+                values.add(value);
                 DebugLog.d(TAG, "Loaded custom PID: " + customPid.getName());
-            } catch (RuntimeException e) {
-                Log.e(TAG, "Failed to load custom PID: " + customPid.getName(), e);
             }
         }
-        return new ArrayList<>(customValues);
+        return values;
+    }
+
+    /** The custom value under a reserved PID, or null if the custom PID is not valid. */
+    static CustomValue toCustomValue(CustomPid customPid, int reservedPid) {
+        if (!CustomPidAdapter.isValid(customPid)) {
+            Log.w(TAG, "Invalid custom PID: " + customPid.getName());
+            return null;
+        }
+        try {
+            return CustomPidAdapter.toCustomValue(customPid, reservedPid);
+        } catch (RuntimeException e) {
+            Log.e(TAG, "Failed to load custom PID: " + customPid.getName(), e);
+            return null;
+        }
     }
 
     /**

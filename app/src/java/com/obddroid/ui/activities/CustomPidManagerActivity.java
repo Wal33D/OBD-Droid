@@ -431,14 +431,21 @@ public class CustomPidManagerActivity extends AppCompatActivity {
                 reader.close();
                 inputStream.close();
 
-                int imported = pidManager.importFromCSV(csv.toString());
-                Toast.makeText(this, "Imported " + imported + " PIDs from CSV", Toast.LENGTH_SHORT).show();
+                showImported(pidManager.importFromCSV(csv.toString()), " PIDs from CSV");
                 refreshPidList();
                 notifyCustomPidsChanged();
             }
         } catch (IOException | SecurityException e) {
             Toast.makeText(this, "Import failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
+    }
+
+    private void showImported(CustomPidManager.ImportResult result, String what) {
+        String message = "Imported " + result.imported + what;
+        if (result.stopReason != null) {
+            message += ". The rest was not imported: " + result.stopReason;
+        }
+        Toast.makeText(this, message, result.stopReason == null ? Toast.LENGTH_SHORT : Toast.LENGTH_LONG).show();
     }
 
     private void importFromJSONFile(Uri uri) {
@@ -456,8 +463,7 @@ public class CustomPidManagerActivity extends AppCompatActivity {
 
                 // For now, treat as CSV
                 // TODO: Implement proper JSON import in CustomPidManager
-                int imported = pidManager.importFromCSV(content.toString());
-                Toast.makeText(this, "Imported " + imported + " PIDs", Toast.LENGTH_SHORT).show();
+                showImported(pidManager.importFromCSV(content.toString()), " PIDs");
                 refreshPidList();
                 notifyCustomPidsChanged();
             }

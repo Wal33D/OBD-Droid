@@ -643,6 +643,9 @@ exactly these rows (`EnumTableSpecTest` checks it). A value with no row is shown
   accelerometer) use the same value store and definitions as standard PIDs.
 - **No wire requests.** They carry a reserved service/PID range (OBD-Droid's own
   `custom/` CSVs use `0x01 / 0xF1xx`), and the layer must never send these on the wire.
+- **Fixed numbers.** A custom PID gets one of `0xF180`–`0xF1FF` when it is created and keeps
+  it until it is deleted, because saved choices name the value by it. A deleted custom PID's
+  number is given out again last, and the choices saved under it are removed with it.
 - **Formula evaluation.** The custom-PID formula evaluator belongs to OBD-Droid
   (`custompid/PidFormulaParser`, original code) and is reused as is.
 

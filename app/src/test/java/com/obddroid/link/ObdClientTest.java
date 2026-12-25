@@ -11,6 +11,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -1162,6 +1163,94 @@ public class ObdClientTest {
         assertTrue(r.value().isSupported(0x42));
         assertTrue(client.supportedPids().isSupported(0x42));
         assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
+    }
+
+    /** Spec 9: a reset after 0100 was answered, and the new initialisation finds no vehicle. */
+    @Test
+    public void resetLaterInTheConnectWithoutAVehicleIsNoVehicleData() {
+        for (String at : new String[] {"0120", "ATH1", "0902"}) {
+            ScriptedTransport s = TestSupport.transport();
+            expectAdapterInit(s);
+            if (at.equals("0120")) {
+                expectWalkingVehicle(s).expect("0120", "LV RESET\r\r>");
+            } else if (at.equals("ATH1")) { // the request that learns the ECU addresses
+                expectCanVehicleAgain(s).expect("ATH1", "OK\r\r>").expect("0100", "LV RESET\r\r>");
+            } else {
+                expectCanVehicle(s).expect("0902", "\r\rELM327 v1.5\r\r>");
+            }
+            expectAdapterInit(s, "ATAT1", "AT@1", null).expect("0100", "SEARCHING...\rUNABLE TO CONNECT\r\r>");
+            if (at.equals("ATH1")) {
+                s.expect("ATH0", "OK\r\r>");
+            }
+            ObdClient client = client(s, LinkOptions.defaults());
+            Recorder recorder = new Recorder();
+            client.addListener(recorder);
+
+            InitResult r = client.initialize();
+
+            assertEquals(at, 0, s.remainingExpectations());
+            assertEquals(at, LinkState.NO_VEHICLE_DATA, r.state());
+            assertEquals(at, ObdError.NO_VEHICLE_BUS, r.error());
+            assertTrue(at, r.adapterReady());
+            assertEquals(at, LinkState.NO_VEHICLE_DATA, client.state());
+            assertEquals(at, "SEARCHING>NO_VEHICLE_DATA", recorder.states.get(recorder.states.size() - 1));
+            assertFalse(at, client.isVehicleReached());
+
+            // The timed recheck of a silent vehicle detects it in full (spec 10).
+            expectCanVehicleAgain(s);
+            if (at.equals("0120")) {
+                TestSupport.expectEcuAddresses(s, "7E8 06 41 00 BE 3E B8 10\r\r>");
+            }
+            s.expect("0902", VIN_HEADERS_OFF);
+            client.checkVehicle();
+            assertEquals(at, 0, s.remainingExpectations());
+            assertEquals(at, LinkState.VEHICLE_CONNECTED, client.state());
+        }
+    }
+
+    private static SupportedPidCache.Storage emptyStorage() {
+        return new SupportedPidCache.Storage() {
+            @Override
+            public String load(String key) {
+                return null;
+            }
+
+            @Override
+            public void save(String key, String value) {
+                fail("nothing to store for " + key);
+            }
+
+            @Override
+            public void remove(String key) {
+                fail("nothing to remove for " + key);
+            }
+        };
+    }
+
+    /** With a cache the VIN is read before the walk: no walk after a reset that lost the vehicle. */
+    @Test
+    public void resetInTheVinReadBeforeTheWalkWithoutAVehicleIsNoVehicleData() {
+        expectWalkingVehicle(expectAdapterInit(t)).expect("0902", "LV RESET\r\r>");
+        expectAdapterInit(t, "ATAT1", "AT@1", null).expect("0100", "UNABLE TO CONNECT\r\r>");
+        ObdClient client = client(t, LinkOptions.defaults());
+        client.useSupportedPidCache(new SupportedPidCache(emptyStorage(), t.clock()), "adapter");
+        assertEquals(LinkState.NO_VEHICLE_DATA, client.initialize().state());
+        assertEquals(0, t.remainingExpectations());
+        assertEquals(LinkState.NO_VEHICLE_DATA, client.state());
+        assertFalse(client.isVehicleReached());
+    }
+
+    /** A discovery that lost the vehicle on the way fails; the set known before it stays. */
+    @Test
+    public void resetDuringALaterDiscoveryWithoutAVehicleFails() {
+        ObdClient client = connectedCan(t);
+        com.obddroid.link.decode.SupportedPids known = client.supportedPids();
+        t.expect("0100", "41 00 BE 3E B8 11\r\r>").expect("0120", "LV RESET\r\r>");
+        expectAdapterInit(t, "ATAT1", "AT@1", null).expect("0100", "UNABLE TO CONNECT\r\r>");
+        assertEquals(ObdError.NO_VEHICLE_BUS, client.discoverSupported(0x01).error());
+        assertEquals(0, t.remainingExpectations());
+        assertEquals(LinkState.NO_VEHICLE_DATA, client.state());
+        assertSame(known, client.supportedPids());
     }
 
     /** No loop: the second reset with no good reply in between ends the link. */

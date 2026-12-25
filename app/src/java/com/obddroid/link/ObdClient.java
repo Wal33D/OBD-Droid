@@ -426,6 +426,10 @@ public final class ObdClient {
             // The VIN names the vehicle, so with a cache it is read before the walk (step 13).
             if (options.readVinAtInit()) {
                 ObdResult<List<VehicleInfo>> v = readVehicleInfo(VehicleInfo.VIN);
+                InitResult reinit = resultOfReinit(reinitBefore, connecting);
+                if (reinit != null) {
+                    return reinit;
+                }
                 vinInfo = v.isOk() ? v.value() : null;
                 vinRead = true;
             }
@@ -453,10 +457,17 @@ public final class ObdClient {
         setSupported01(sp);
         if (complete) {
             learnEcuAddresses(connecting);
-            sp = supported01; // another one if the adapter reset itself meanwhile (spec 9)
+            InitResult reinit = resultOfReinit(reinitBefore, connecting);
+            if (reinit != null) {
+                return reinit;
+            }
         }
         if (!vinRead && options.readVinAtInit()) {
             ObdResult<List<VehicleInfo>> v = readVehicleInfo(VehicleInfo.VIN);
+            InitResult reinit = resultOfReinit(reinitBefore, connecting);
+            if (reinit != null) {
+                return reinit;
+            }
             vinInfo = v.isOk() ? v.value() : null;
         }
         if (connecting && connectCancelled()) {
@@ -476,14 +487,14 @@ public final class ObdClient {
     }
 
     /**
-     * The result of steps 11-13 if the adapter reset itself during them and the initialisation that
-     * this started found the vehicle: it ran the same steps, so its result and state stand (spec 9).
+     * The result of steps 11-13 if the adapter was initialised again during them: that run did the
+     * same steps, so its result and state stand, with a vehicle or without one (spec 9).
      *
      * @param before {@link #reinitResult} when the steps began
      * @return null if these steps go on
      */
     private InitResult resultOfReinit(InitResult before, boolean connecting) {
-        if (reinitResult == before || !reinitResult.vehicleConnected()) {
+        if (reinitResult == before) {
             return null;
         }
         if (connecting && connectCancelled()) {
@@ -785,8 +796,11 @@ public final class ObdClient {
             return ObdResult.failure(ObdError.MALFORMED_RESPONSE, -1, failures);
         }
         if (service == 0x01) {
-            if (reinitResult != reinitBefore && reinitResult.vehicleConnected()) {
-                // The adapter reset itself on the way: the new run read all ranges (spec 9).
+            if (reinitResult != reinitBefore) {
+                // The adapter was initialised again on the way: the result of that run stands (spec 9).
+                if (!reinitResult.vehicleConnected()) {
+                    return ObdResult.failure(reinitResult.error());
+                }
                 sp = reinitResult.supportedPids();
                 failures.clear();
             } else {

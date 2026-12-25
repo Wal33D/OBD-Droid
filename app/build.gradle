@@ -154,6 +154,9 @@ android {
         // Regenerate after fixing baseline entries: delete the file and run ./gradlew :app:lintDebug.
         baseline = file('lint-baseline.xml')
         abortOnError true
+        // Off: it reports the Gradle wrapper file, which is outside this module, so the baseline would
+        // record it by an absolute path that matches in one checkout only (obd-woq).
+        disable 'AndroidGradlePluginVersion'
     }
     testOptions {
         // The protocol code logs through android.util.Log; in JVM unit tests the stub android.jar

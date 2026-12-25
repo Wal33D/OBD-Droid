@@ -372,6 +372,24 @@ public class MonitorTestVectorTest {
     }
 
     @Test
+    public void readAllMonitorTestsReportsALaterRangeThatFails() {
+        ScriptedTransport t = TestSupport.transport();
+        ObdClient c = connectedCanClient(t);
+        t.expect("0600", "46 00 80 00 00 01\r\r>")
+                .expect("0620", "BUS ERROR\r\r>")
+                .expect("0601", "46 01 05 10 00 64 00 00 00 96\r\r>");
+        ObdResult<List<MonitorTest>> r = c.readAllMonitorTests(false);
+        assertTrue(r.toString(), r.isOk());
+        assertEquals(1, r.value().size());
+        assertEquals(0x01, r.value().get(0).mid());
+        assertEquals(1, r.ecuFailures().size());
+        assertEquals(ObdError.BUS_ERROR, r.ecuFailures().get(0).error());
+        assertEquals(0x06, r.ecuFailures().get(0).service());
+        assertEquals("06 20: BUS_ERROR", r.ecuFailures().get(0).detail());
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    @Test
     public void readAllMonitorTestsFailsWhenDiscoveryFails() {
         ScriptedTransport t = TestSupport.transport();
         ObdClient c = connectedCanClient(t);

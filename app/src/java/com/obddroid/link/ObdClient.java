@@ -778,8 +778,10 @@ public final class ObdClient {
 
     /**
      * Supported PIDs (Service 01), MIDs (06), TIDs (08) or INFOTYPEs (09), per ECU, walking the
-     * ranges 00, 20, ... E0 while the last bit of a range is set (spec 5.1). While no vehicle was
-     * reached on this connection the vehicle is detected first, as by {@link #connectVehicle}.
+     * ranges 00, 20, ... E0 while the last bit of a range is set (spec 5.1). A later range that
+     * fails is reported in {@link ObdResult#ecuFailures()} and the ranges before it are kept. While
+     * no vehicle was reached on this connection the vehicle is detected first, as by
+     * {@link #connectVehicle}.
      */
     public synchronized ObdResult<SupportedPids> discoverSupported(int service) {
         if (service == 0x02) {
@@ -889,7 +891,11 @@ public final class ObdClient {
         }
     }
 
-    /** Walks the ranges after {@code fromBase}; true if every announced range was read. */
+    /**
+     * Walks the ranges after {@code fromBase}; true if every announced range was read. The walk
+     * ends at a range that fails, NO DATA included, since the range before announced it. That
+     * range is added to {@code failures} ("02 20: BUS_ERROR"), unless an ECU's own failure is.
+     */
     private boolean walk(int service, int frame, SupportedPids sp, int fromBase, List<EcuFailure> failures) {
         int base = fromBase;
         while (base < 0xE0 && sp.isSupported(base + 0x20)) {
@@ -897,7 +903,14 @@ public final class ObdClient {
             ObdResponse r = exchange(rangeRequest(service, base, frame), normalTimeout(), true);
             Classified c = classify(r, service);
             failures.addAll(c.failures);
-            if (c.error != null || !addBitmaps(sp, c.positives, service, base)) {
+            if (c.error != null) {
+                if (c.failures.isEmpty()) {
+                    failures.add(requestFailure(service, base, c.error, c.nrc));
+                }
+                return false;
+            }
+            if (!addBitmaps(sp, c.positives, service, base)) {
+                failures.add(requestFailure(service, base, ObdError.MALFORMED_RESPONSE, -1));
                 return false;
             }
         }
@@ -1182,8 +1195,12 @@ public final class ObdClient {
 
     /** One request of several that failed as a whole; the detail names it ("06 05: BUS_ERROR"). */
     private static EcuFailure requestFailure(int service, int number, ObdResult<?> r) {
-        return new EcuFailure(EcuMessage.UNKNOWN_ECU, r.error(), service, r.nrc(),
-                Hex.byteHex(service) + " " + Hex.byteHex(number) + ": " + r.error());
+        return requestFailure(service, number, r.error(), r.nrc());
+    }
+
+    private static EcuFailure requestFailure(int service, int number, ObdError error, int nrc) {
+        return new EcuFailure(EcuMessage.UNKNOWN_ECU, error, service, nrc,
+                Hex.byteHex(service) + " " + Hex.byteHex(number) + ": " + error);
     }
 
     // ---- Service 08 (listing only) -----------------------------------------------------------

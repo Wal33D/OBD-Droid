@@ -273,7 +273,6 @@ public class CustomPidManagerActivity extends AppCompatActivity {
                 .show();
         });
 
-        builder.setNeutralButton("Close", null);
         builder.show();
     }
 

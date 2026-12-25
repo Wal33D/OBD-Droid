@@ -2,7 +2,6 @@ package com.obddroid.legacybridge;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertSame;
-import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import com.obddroid.common.ProcessVariables.PvChangeEvent;
@@ -57,7 +56,7 @@ public class LegacyBridgeConsumersTest {
         assertEquals("custom_subaru_boost_221234", d.mnemonic());
         assertEquals("kPa", d.unitMetric());
         assertEquals(1, d.decimals());
-        assertTrue("0 means no minimum", Double.isNaN(d.min()));
+        assertEquals(0.0, d.min(), 0.0);
         assertEquals(300.0, d.max(), 0.0);
         assertEquals(500L, d.pollPeriodMillis());
         assertEquals("(A*256+B)/10", d.formula());

@@ -893,10 +893,66 @@ public class ObdClientTest {
         assertEquals(0x12, r.ecuFailures().get(0).nrc());
     }
 
+    @Test
+    public void aLaterRangeOfTheFreezeFramePidsThatFailsIsReportedAndTheValuesKept() {
+        ObdClient client = connectedCan(t);
+        t.expect("020200", "42 02 00 01 00\r\r>")
+                .expect("020000", "42 00 00 00 10 00 01\r\r>") // PID 0C, and the range 20
+                .expect("022000", "BUS ERROR\r\r>")
+                .expect("020C00", "42 0C 00 1A F8\r\r>");
+        ObdResult<FreezeFrame> r = client.snapshotFreezeFrame(0);
+        assertTrue(r.toString(), r.isOk());
+        assertEquals(2, r.value().values().size());
+        assertNumber("1726.00", r.value().values().get(1));
+        assertEquals(1, r.ecuFailures().size());
+        assertRequestFailure(ObdError.BUS_ERROR, "02 20: BUS_ERROR", r.ecuFailures().get(0));
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    /** Services 01, 06, 08 and 09 share the walk; NO DATA for an announced range is a failure too. */
+    @Test
+    public void aLaterRangeThatFailsIsReportedForEveryService() {
+        for (int service : new int[] {0x01, 0x06, 0x08, 0x09}) {
+            String request = String.format("%02X", service);
+            String answer = String.format("%02X", service + 0x40);
+            String[][] replies = {{"NO DATA", "NO_DATA"}, {"BUFFER FULL", "BUFFER_FULL"},
+                    {answer + " 20 80", "MALFORMED_RESPONSE"}}; // the last is too short for a bitmap
+            for (String[] reply : replies) {
+                ScriptedTransport s = TestSupport.transport();
+                ObdClient client = connectedCan(s);
+                s.expect(request + "00", answer + " 00 40 00 00 01\r\r>") // 02, and the range 20
+                        .expect(request + "20", reply[0] + "\r\r>");
+                ObdResult<com.obddroid.link.decode.SupportedPids> r = client.discoverSupported(service);
+                String at = request + " " + reply[1] + ": " + r;
+                assertTrue(at, r.isOk());
+                assertTrue(at, r.value().isSupported(0x02));
+                assertEquals(at, 1, r.ecuFailures().size());
+                assertRequestFailure(ObdError.valueOf(reply[1]), service, request + " 20: " + reply[1],
+                        r.ecuFailures().get(0));
+                assertEquals(at, 0, s.remainingExpectations());
+            }
+        }
+    }
+
+    @Test
+    public void aLaterRangeThatAnEcuRefusesIsReportedOnce() {
+        ObdClient client = connectedCan(t);
+        t.expect("0900", "49 00 40 00 00 01\r\r>").expect("0920", "7F 09 12\r\r>");
+        ObdResult<com.obddroid.link.decode.SupportedPids> r = client.discoverSupported(0x09);
+        assertTrue(r.toString(), r.isOk());
+        assertEquals(1, r.ecuFailures().size());
+        assertEquals(ObdError.NEGATIVE_RESPONSE, r.ecuFailures().get(0).error());
+        assertEquals(0x12, r.ecuFailures().get(0).nrc());
+    }
+
     private static void assertRequestFailure(ObdError error, String detail, EcuFailure f) {
+        assertRequestFailure(error, 0x02, detail, f);
+    }
+
+    private static void assertRequestFailure(ObdError error, int service, String detail, EcuFailure f) {
         assertEquals(EcuMessage.UNKNOWN_ECU, f.ecu());
         assertEquals(error, f.error());
-        assertEquals(0x02, f.service());
+        assertEquals(service, f.service());
         assertEquals(detail, f.detail());
     }
 

@@ -92,6 +92,8 @@ public final class ObdClient {
     private int consecutiveTimeouts;
     /** Times the adapter reset itself since it last completed a request of the app. */
     private int consecutiveResets;
+    /** Times the adapter was initialised again because it had reset itself. */
+    private int adapterRestarts;
     private int consecutiveErrors;
     private int consecutiveNoBus;
     private boolean reinitializing;
@@ -202,10 +204,18 @@ public final class ObdClient {
         return suspendedPids.contains(pid);
     }
 
-    /** A user action re-enables a suspended PID. */
+    /** A suspended PID may be polled again: the user asked for it, or the vehicle or the adapter came back. */
     public synchronized void resume(int pid) {
         suspendedPids.remove(pid);
         pidFailures.remove(pid);
+    }
+
+    /**
+     * How often the adapter was initialised again on this connection because it had reset itself
+     * (spec 9). Runs that the setting {@code elm_reset_on_nrc} asks for do not count.
+     */
+    synchronized int adapterRestarts() {
+        return adapterRestarts;
     }
 
     /**
@@ -1658,6 +1668,7 @@ public final class ObdClient {
             return;
         }
         log.debug("the adapter reset itself: initialising it again");
+        adapterRestarts++;
         reinitialize();
     }
 

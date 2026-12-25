@@ -426,7 +426,10 @@ Request = service byte + parameters. Positive response = service + 0x40 [J1979].
 - **Focus mode.** One PID is polled exclusively, e.g. while a chart is full screen.
 - **Error tolerance (setting `data_disable_max`).** After N consecutive `NO DATA`
   replies or negative responses for one PID, stop polling that PID for the session and
-  mark it **unavailable**. Default N = 3. A user action can re-enable it.
+  mark it **unavailable**. Default N = 3. A user action can re-enable it. So does a reset of
+  the adapter by itself (section 9), once per reset, when the new initialisation ends in
+  VEHICLE_CONNECTED: every suspended PID of the plan is polled again, with a new count. A new
+  initialisation that `elm_reset_on_nrc` asks for does not, because refused PIDs can cause it.
 - **Priority.** One-shot requests (C7–C12) pre-empt polling between two requests.
   They never interrupt a request in flight.
 

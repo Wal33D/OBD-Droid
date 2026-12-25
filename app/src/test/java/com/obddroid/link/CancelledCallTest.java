@@ -11,6 +11,7 @@ import static org.junit.Assert.fail;
 import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.decode.Dtc;
 import com.obddroid.link.decode.MonitorTest;
+import com.obddroid.link.decode.SupportedPids;
 import com.obddroid.link.elm.ElmReply;
 import com.obddroid.link.elm.ElmSession;
 import com.obddroid.link.elm.ElmStatus;
@@ -72,7 +73,13 @@ public class CancelledCallTest {
     }
 
     /** As above, from the {@code nth} time that {@code command} is sent. */
-    private static Transport cancelledDuring(final ScriptedTransport adapter, final String command, final int nth) {
+    private static Transport cancelledDuring(ScriptedTransport adapter, String command, int nth) {
+        return cancelledDuring(adapter, command, nth, Integer.MAX_VALUE);
+    }
+
+    /** As above, up to and including the {@code last} time. */
+    private static Transport cancelledDuring(final ScriptedTransport adapter, final String command, final int nth,
+            final int last) {
         return new Transport() {
             private boolean armed;
             private int seen;
@@ -80,7 +87,8 @@ public class CancelledCallTest {
             @Override
             public void write(byte[] data) throws IOException {
                 if (new String(data, StandardCharsets.US_ASCII).trim().equals(command)) {
-                    armed = ++seen >= nth;
+                    seen++;
+                    armed = seen >= nth && seen <= last;
                 }
                 adapter.write(data);
             }
@@ -585,6 +593,39 @@ public class CancelledCallTest {
             fail("cancelled call returned a value");
         } catch (CancellationException expected) {
             // as it should
+        }
+    }
+
+    /** A detection after the connection (poll, discovery) cancelled at each command: start over next time. */
+    @Test
+    public void aCancelledFirstDetectionLeavesTheVehicleNotReached() {
+        String[][] cuts = {{"0100", "2"}, {"ATDPN", "1"}, {"0120", "1"}, {"ATH1", "1"}, {"0100", "3"}, {"0902", "1"}};
+        for (String[] cut : cuts) {
+            String at = cut[0] + " #" + cut[1];
+            int nth = Integer.parseInt(cut[1]);
+            ScriptedTransport adapter = TestSupport.transport();
+            expectAdapterInit(adapter).expect("0100", "UNABLE TO CONNECT\r\r>");
+            ObdClient client = new ObdClient(cancelledDuring(adapter, cut[0], nth, nth),
+                    adapter.clock(), LinkOptions.defaults(), TestSupport.table(), LinkLogger.NONE);
+            assertEquals(at, LinkState.NO_VEHICLE_DATA, client.initialize().state());
+            adapter.on("0100", "41 00 BE 3E B8 11\r\r>").on("ATDPN", "A6\r\r>")
+                    .on("0120", "41 20 80 01 A0 00\r\r>")
+                    .on("ATH1", "OK\r\r>").on("ATH0", "OK\r\r>").on("0902", "NO DATA\r\r>");
+
+            assertEquals(at, ObdError.CANCELLED, client.discoverSupported(0x01).error());
+            assertTrue(at, Thread.interrupted());
+            assertEquals(at, LinkState.NO_VEHICLE_DATA, client.state());
+            assertFalse(at, client.isVehicleReached());
+            assertFalse(at + ": the link stays open", adapter.isClosed());
+
+            int before = adapter.sent().size();
+            ObdResult<SupportedPids> again = client.discoverSupported(0x01);
+            assertTrue(at + ": " + again.error(), again.isOk());
+            assertTrue(at, again.value().isSupported(0x21));
+            assertEquals(at, LinkState.VEHICLE_CONNECTED, client.state());
+            assertTrue(at, client.isVehicleReached());
+            assertEquals(at, Arrays.asList("0100", "ATDPN", "0120", "ATH1", "0100", "ATH0", "0902"),
+                    adapter.sent().subList(before, adapter.sent().size()));
         }
     }
 

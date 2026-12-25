@@ -28,6 +28,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -800,20 +801,164 @@ public class VehicleLinkTest {
         assertEquals(Arrays.asList(5_000L, 10_000L, 20_000L, 40_000L, 60_000L, 60_000L, 60_000L), waits);
     }
 
+    /** Connects with the ignition off: the adapter answers, no vehicle does. */
+    private VehicleLink connectedWithTheIgnitionOff() throws Exception {
+        expectAdapterInit(t);
+        answer("SEARCHING...\rUNABLE TO CONNECT", "0100");
+        VehicleLink l = link == null ? link(null) : link;
+        InitResult r = l.connect(t, noVin(), null).get(WAIT, TimeUnit.SECONDS);
+        assertEquals(LinkState.NO_VEHICLE_DATA, r.state());
+        assertNull(l.protocol());
+        assertNull(l.supportedPids());
+        return l;
+    }
+
+    /** As above, and asleep before the first recheck, so that only the test's own calls send anything. */
+    private VehicleLink asleepWithTheIgnitionOff() throws Exception {
+        VehicleLink l = link(null);
+        l.addListener(new LinkListener() {
+            private boolean slept;
+
+            @Override
+            public void onStateChanged(LinkState previous, LinkState current) {
+                if (current == LinkState.NO_VEHICLE_DATA && !slept) {
+                    slept = true;
+                    l.sleep(); // queued, so it runs before the I/O thread looks for a recheck
+                }
+            }
+
+            @Override
+            public void onInitStep(int step, String command, String outcome) {
+            }
+        });
+        connectedWithTheIgnitionOff();
+        l.submit("sync", c -> null).get(WAIT, TimeUnit.SECONDS);
+        return l;
+    }
+
+    /** The ignition goes on for a vehicle never reached: a full detection, then PIDs 0C and 0D. */
+    private void firstIgnitionOn(VehicleLink l) throws Exception {
+        l.submit("ignition on", c -> {
+            expectCanVehicle(t);
+            answer("41 0C 1A F8", "010C");
+            answer("41 0D 3C", "010D");
+            answer("41 0C 1A F8 0D 3C", "010C0D");
+            return null;
+        }).get(WAIT, TimeUnit.SECONDS);
+    }
+
+    private void assertFullyDetected(VehicleLink l) {
+        assertEquals(LinkState.VEHICLE_CONNECTED, l.state());
+        assertEquals("the whole detection ran", 0, t.remainingExpectations());
+        assertEquals('6', l.protocol().code());
+        assertTrue(l.supportedPids().isSupported(0x0C));
+        assertTrue("ECUs: " + l.supportedPids().ecus(), l.supportedPids().ecus().contains(0x7E8));
+    }
+
     @Test
     public void pollingDetectsAVehicleThatWasNeverReached() throws Exception {
-        expectAdapterInit(t);
-        t.expect("0100", "SEARCHING...\rUNABLE TO CONNECT\r\r>");
-        VehicleLink l = link(null);
-        assertFalse(l.connect(t, noVin(), null).get(WAIT, TimeUnit.SECONDS).vehicleConnected());
-        assertEquals(LinkState.NO_VEHICLE_DATA, l.state());
-
-        expectCanVehicle(t);
-        answer("41 0C 1A F8", "010C");
+        VehicleLink l = asleepWithTheIgnitionOff();
+        firstIgnitionOn(l);
         CountDownLatch rpm = valuesOf(0x0C, 1);
         l.poll(PollPlan.builder().add(0x0C).build()).get(WAIT, TimeUnit.SECONDS);
-        assertEquals(LinkState.VEHICLE_CONNECTED, l.state());
+        assertFullyDetected(l);
         assertTrue(rpm.await(WAIT, TimeUnit.SECONDS));
+    }
+
+    /** obd-77w: live data starts with a discovery, which used to stand in for the detection. */
+    @Test
+    public void aDiscoveryDetectsAVehicleThatWasNeverReached() throws Exception {
+        VehicleLink l = asleepWithTheIgnitionOff();
+        firstIgnitionOn(l);
+        assertTrue(l.discoverSupported(0x01).get(WAIT, TimeUnit.SECONDS).value().isSupported(0x0C));
+        assertFullyDetected(l);
+
+        CountDownLatch speed = valuesOf(0x0D, 1);
+        l.poll(PollPlan.builder().add(0x0C).add(0x0D).build());
+        assertTrue(speed.await(WAIT, TimeUnit.SECONDS));
+        l.stopPolling().get(WAIT, TimeUnit.SECONDS);
+        assertTrue("PIDs share requests on CAN: " + t.sent(), t.sent().contains("010C0D"));
+        t.on("ATSH7E0", "OK\r\r>").on("ATCRA7E8", "OK\r\r>");
+        assertTrue(l.selectEcu(0x7E8).get(WAIT, TimeUnit.SECONDS).isOk());
+    }
+
+    @Test
+    public void aDiscoveryOfAnotherServiceDetectsTheVehicleFirst() throws Exception {
+        VehicleLink l = asleepWithTheIgnitionOff();
+        firstIgnitionOn(l);
+        l.submit("script", c -> t.expect("0900", "49 00 54 00 00 00\r\r>")).get(WAIT, TimeUnit.SECONDS);
+        assertTrue(l.discoverSupported(0x09).get(WAIT, TimeUnit.SECONDS).value().isSupported(0x02));
+        assertFullyDetected(l);
+    }
+
+    @Test
+    public void aDiscoveryWithTheIgnitionStillOffSaysWhy() throws Exception {
+        VehicleLink l = asleepWithTheIgnitionOff();
+        assertEquals(ObdError.NO_VEHICLE_BUS, l.discoverSupported(0x01).get(WAIT, TimeUnit.SECONDS).error());
+        assertEquals(LinkState.NO_VEHICLE_DATA, l.state());
+        assertNull(l.supportedPids());
+    }
+
+    /** obd-77w: nothing was sent again until the user did something. */
+    @Test
+    public void aVehicleThatWasNeverReachedIsDetectedWhenTheIgnitionGoesOn() throws Exception {
+        VehicleLink l = connectedWithTheIgnitionOff();
+        CountDownLatch back = reaches(LinkState.VEHICLE_CONNECTED);
+        firstIgnitionOn(l);
+        assertTrue(back.await(WAIT, TimeUnit.SECONDS));
+        l.submit("sync", c -> null).get(WAIT, TimeUnit.SECONDS);
+        assertFullyDetected(l);
+        assertEquals("the rechecks do not show as searches", Arrays.asList("CONNECTING", "ADAPTER_INIT",
+                "ADAPTER_READY", "SEARCHING", "NO_VEHICLE_DATA", "VEHICLE_CONNECTED"), states);
+    }
+
+    @Test
+    public void aPlanSetWithTheIgnitionOffIsPolledOnceItGoesOn() throws Exception {
+        VehicleLink l = connectedWithTheIgnitionOff();
+        l.discoverSupported(0x01).get(WAIT, TimeUnit.SECONDS);
+        l.poll(PollPlan.builder().add(0x0C).add(0x0D).build()).get(WAIT, TimeUnit.SECONDS);
+        assertEquals(LinkState.NO_VEHICLE_DATA, l.state());
+        CountDownLatch rpm = valuesOf(0x0C, 1);
+        CountDownLatch speed = valuesOf(0x0D, 1);
+        firstIgnitionOn(l);
+        assertTrue(rpm.await(WAIT, TimeUnit.SECONDS));
+        assertTrue(speed.await(WAIT, TimeUnit.SECONDS));
+        assertFullyDetected(l);
+    }
+
+    @Test
+    public void aSleepingLinkDoesNotLookForAVehicleItNeverReached() throws Exception {
+        VehicleLink l = asleepWithTheIgnitionOff();
+        int sent = t.sent().size();
+        clock.advance(10 * VehicleLink.RECHECK_MAX_MILLIS);
+        l.submit("sync", c -> null).get(WAIT, TimeUnit.SECONDS);
+        l.submit("sync", c -> null).get(WAIT, TimeUnit.SECONDS);
+        assertEquals(sent, t.sent().size());
+    }
+
+    /** One {@code 0100} per recheck, at the interval of a vehicle that fell silent, each search 6 s long. */
+    @Test
+    public void aVehicleThatWasNeverReachedIsAskedLessAndLessOften() throws Exception {
+        final List<Long> waits = new CopyOnWriteArrayList<>();
+        final CountDownLatch enough = new CountDownLatch(7);
+        final List<Integer> asked = new CopyOnWriteArrayList<>();
+        link = new VehicleLink(store, null, clock, TestSupport.table(), null, (lock, ms) -> {
+            if (enough.getCount() > 0) {
+                waits.add(ms);
+                asked.add(Collections.frequency(t.sent(), "0100"));
+                enough.countDown();
+            }
+            clock.advance(ms);
+        });
+        expectAdapterInit(t);
+        for (int i = 0; i < 7; i++) {
+            t.expect("0100", Reply.text("SEARCHING...\r").then(6_000, "UNABLE TO CONNECT\r\r>"));
+        }
+        answer("UNABLE TO CONNECT", "0100");
+        link.connect(t, noVin(), null).get(WAIT, TimeUnit.SECONDS);
+        assertTrue(enough.await(WAIT, TimeUnit.SECONDS));
+        assertEquals(Arrays.asList(5_000L, 10_000L, 20_000L, 40_000L, 60_000L, 60_000L, 60_000L), waits);
+        assertEquals(Arrays.asList(1, 2, 3, 4, 5, 6, 7), asked);
     }
 
     @Test

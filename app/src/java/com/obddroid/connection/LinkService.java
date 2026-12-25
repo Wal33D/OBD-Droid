@@ -181,10 +181,11 @@ public final class LinkService {
      * active link (and any link created later) is asked to read them. Creates no link: the custom
      * values are set at app start, before one is needed.
      *
-     * <p>Live Data sets its values at every resume, so only what changed is touched: a value that
-     * is still there and read the same way keeps its reading. One that is gone, or has another
-     * request, formula or unit, loses it ({@link ValueStore#register}). Setting the same values
-     * again does nothing; after a change, values left alone as unavailable are tried again.
+     * <p>The whole list is set at app start and again after each change in the custom PID manager,
+     * so only what changed is touched: a value that is still there and read the same way keeps its
+     * reading. One that is gone, or has another request, formula or unit, loses it
+     * ({@link ValueStore#register}). Setting the same values again does nothing; after a change,
+     * values left alone as unavailable are tried again.
      *
      * <p>Any thread may call this, but one call at a time: of two that overlap, the store could keep
      * one list and the link the other.

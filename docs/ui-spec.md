@@ -475,6 +475,11 @@ while a selection is saved, and it remembers that in a setting of its own
 (`gps_telemetry_values_offered`, `sensor_telemetry_values_offered`). A later switch-on
 adds nothing, so a value the user unticked stays unticked. With no saved selection
 nothing is written and nothing is remembered (obd-0d4).
+A custom PID does the same: its value is added the first time the custom PID is switched on
+while a selection is saved, and `custom_pid_value_offered_F180` (one setting for each reserved
+number) remembers it. Loading the custom PIDs at app start and editing one that is on already
+add nothing. Deleting the custom PID removes the setting with its other saved choices
+(obd-md5).
 
 In both lists, ticking every value and ticking none mean the same: every value. Neither
 is stored (the key is removed), so for "values to publish" no tick publishes everything.

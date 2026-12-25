@@ -19,7 +19,10 @@ import org.junit.Test;
 
 import java.util.Set;
 
-/** What goes with a deleted custom PID (obd-zwm): the choices saved under its number, no others. */
+/**
+ * What goes with a deleted custom PID (obd-zwm): the choices saved under its number, no others.
+ * And what comes with one that is switched on (obd-md5): its value, once, in a saved selection.
+ */
 public class CustomPidSavedKeysTest {
 
     private static final int DELETED = 0xF181;
@@ -80,5 +83,50 @@ public class CustomPidSavedKeysTest {
         remove();
         assertEquals(0, settings.writes);
         assertFalse(settings.contains(LiveSelection.PREF_KEY));
+    }
+
+    // ---- switched on (obd-md5) -----------------------------------------------------------------
+
+    private Set<String> toRead() {
+        return settings.getStringSet(LiveSelection.PREF_KEY, null);
+    }
+
+    @Test
+    public void aSavedSelectionGainsTheKeyOnceAndUntickedStaysUnticked() {
+        settings.with(LiveSelection.PREF_KEY, Set.of(OTHER_KEY));
+        assertTrue(CustomPidSavedKeys.offer(settings, DELETED));
+        assertEquals(Set.of(OTHER_KEY, DELETED_KEY), toRead());
+
+        settings.with(LiveSelection.PREF_KEY, Set.of(OTHER_KEY));
+        assertFalse(CustomPidSavedKeys.offer(settings, DELETED));
+        assertEquals(Set.of(OTHER_KEY), toRead());
+    }
+
+    @Test
+    public void eachCustomPidIsRememberedOnItsOwn() {
+        settings.with(LiveSelection.PREF_KEY, Set.of("01/0C/rpm"));
+        assertTrue(CustomPidSavedKeys.offer(settings, 0xF180));
+        assertTrue(CustomPidSavedKeys.offer(settings, DELETED));
+        assertEquals(Set.of("01/0C/rpm", OTHER_KEY, DELETED_KEY), toRead());
+    }
+
+    @Test
+    public void withoutASavedSelectionNothingIsWritten() {
+        assertFalse(CustomPidSavedKeys.offer(settings, DELETED));
+        assertEquals(0, settings.writes);
+        assertFalse(settings.contains(LiveSelection.PREF_KEY));
+    }
+
+    @Test
+    public void aCustomPidGivenTheNumberOfADeletedOneIsAddedToo() {
+        settings.with(LiveSelection.PREF_KEY, Set.of(OTHER_KEY));
+        CustomPidSavedKeys.offer(settings, DELETED);
+        // The user unticked it before the deletion: the mark goes all the same
+        settings.with(LiveSelection.PREF_KEY, Set.of(OTHER_KEY));
+        remove();
+        assertFalse(settings.contains(CustomPidSavedKeys.offeredMark(DELETED)));
+
+        assertTrue(CustomPidSavedKeys.offer(settings, DELETED));
+        assertEquals(Set.of(OTHER_KEY, DELETED_KEY), toRead());
     }
 }

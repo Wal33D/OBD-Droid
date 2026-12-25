@@ -57,7 +57,7 @@ public class CoPilotTtsManager {
 
                 // Get audio from OpenAI TTS
                 DebugLog.d(TAG, "Generating speech for: " + text.substring(0, Math.min(50, text.length())) + "...");
-                byte[] audioData = openAiService.textToSpeech(text);
+                byte[] audioData = openAiService.textToSpeech(text, CoPilotSettings.voice(context));
 
                 // Save to temporary file
                 File tempFile = File.createTempFile("copilot_tts_", ".mp3", context.getCacheDir());

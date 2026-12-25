@@ -10,6 +10,8 @@ import com.obddroid.link.ObdResult;
 import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.decode.Dtc;
 import com.obddroid.link.decode.PidTable;
+import com.obddroid.link.decode.SupportedPids;
+import com.obddroid.link.elm.EcuMessage;
 import com.obddroid.link.elm.ElmProtocol;
 import com.obddroid.link.poll.PollPlan;
 import com.obddroid.services.StateManager;
@@ -64,6 +66,7 @@ public class NewEngineLinkTest {
     private final List<ConnectionState> states = new CopyOnWriteArrayList<>();
     private final List<String> statuses = new CopyOnWriteArrayList<>();
     private final List<String> messages = new CopyOnWriteArrayList<>();
+    private final List<Set<Integer>> ecuReports = new CopyOnWriteArrayList<>();
     private NewEngineLink link;
 
     @Before
@@ -99,6 +102,11 @@ public class NewEngineLinkTest {
             public void onMessage(String text) {
                 record(messages, text);
             }
+
+            @Override
+            public void onEcuAddresses(Set<Integer> addresses) {
+                record(ecuReports, addresses);
+            }
         });
     }
 
@@ -132,6 +140,58 @@ public class NewEngineLinkTest {
         link.stopDemo();
         assertFalse(link.isDemoRunning());
         assertTrue("no message for a demo stop: " + messages, messages.isEmpty());
+    }
+
+    /**
+     * obd-w78: a vehicle whose PIDs were read with headers off has no known ECU address. Holds
+     * whether or not the engine asks for the addresses as well.
+     */
+    @Test
+    public void aConnectedVehicleNeverListsTheUnknownAddress() throws Exception {
+        List<String> received = new CopyOnWriteArrayList<>();
+        try (ServerSocket server = loopbackServer()) {
+            connectVehicle(server, received, new HeldReply("0100"));
+            assertTrue("the PIDs were read", link.vehicleLink().supportedPids().isSupported(0x0C));
+            assertFalse("addresses: " + link.ecuAddresses(), link.ecuAddresses().contains(EcuMessage.UNKNOWN_ECU));
+            for (Set<Integer> report : ecuReports) {
+                assertFalse("an empty report", report.isEmpty());
+                assertFalse("reported: " + report, report.contains(EcuMessage.UNKNOWN_ECU));
+            }
+            link.disconnect();
+        }
+    }
+
+    /** obd-w78: the link as it is without addresses. The PIDs are a stand-in for the engine's. */
+    @Test
+    public void withoutAKnownAddressNothingIsListedOrReported() {
+        assertEquals(Collections.emptySet(), NewEngineLink.knownEcus(null));
+        assertEquals(Collections.emptySet(), NewEngineLink.knownEcus(new SupportedPids()));
+        assertEquals(Collections.emptySet(), NewEngineLink.knownEcus(pidsOf(EcuMessage.UNKNOWN_ECU)));
+
+        link.reportEcus(null);
+        link.reportEcus(new SupportedPids());
+        link.reportEcus(pidsOf(EcuMessage.UNKNOWN_ECU));
+        assertTrue("reported: " + ecuReports, ecuReports.isEmpty());
+    }
+
+    /** obd-w78: the link once it has learned the addresses, with the same stand-in. */
+    @Test
+    public void knownAddressesAreListedAndReportedWithoutTheUnknownOne() {
+        Set<Integer> both = new HashSet<>(Arrays.asList(0x7E8, 0x7E9));
+        assertEquals(both, NewEngineLink.knownEcus(pidsOf(0x7E9, 0x7E8)));
+        assertEquals(both, NewEngineLink.knownEcus(pidsOf(EcuMessage.UNKNOWN_ECU, 0x7E9, 0x7E8)));
+
+        link.reportEcus(pidsOf(EcuMessage.UNKNOWN_ECU, 0x7E9, 0x7E8));
+        assertEquals(Collections.singletonList(both), ecuReports);
+    }
+
+    /** What the engine holds after these ECUs answered 0100. */
+    private static SupportedPids pidsOf(int... ecus) {
+        SupportedPids pids = new SupportedPids();
+        for (int ecu : ecus) {
+            pids.add(ecu, 0x00, new int[] {0x00, 0x10, 0x00, 0x00});
+        }
+        return pids;
     }
 
     @Test

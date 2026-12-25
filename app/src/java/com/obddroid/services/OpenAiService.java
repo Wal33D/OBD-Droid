@@ -114,13 +114,6 @@ public class OpenAiService
     }
 
     /**
-     * Converts text to speech using the default voice.
-     */
-    public byte[] textToSpeech(String text) throws Exception {
-        return textToSpeech(text, DEFAULT_VOICE);
-    }
-
-    /**
      * Reads the error stream from a failed HTTP request.
      */
     private String readErrorStream(HttpURLConnection connection)

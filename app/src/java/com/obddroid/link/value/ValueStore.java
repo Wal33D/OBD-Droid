@@ -59,6 +59,16 @@ public final class ValueStore {
          */
         default void onVehicleValuesCleared() {
         }
+
+        /**
+         * The reading or the unavailable mark of one custom or sensor value was dropped, because
+         * its definition was removed or now stands for something else ({@link #register},
+         * {@link #unregister}). There is nothing to show until a new reading arrives, so an
+         * observer that does not tell the two apart hears {@link #onUnavailable}.
+         */
+        default void onDropped(ValueKey key) {
+            onUnavailable(key.service(), key.pid());
+        }
     }
 
     /** Stops an observation. */
@@ -119,8 +129,14 @@ public final class ValueStore {
     /**
      * Registers a custom or sensor definition (C19), or overrides the metadata of a standard one.
      * Custom and sensor values must use the reserved range; standard ones must not.
+     *
+     * <p>A custom or sensor value registered again as the same value keeps its reading and its
+     * unavailable mark. If the key now stands for another value (another source, formula, metric
+     * unit or mnemonic), both are dropped and observers are told ({@link Observer#onDropped}).
+     * The request that reads a custom value is not part of its definition: a caller that changes
+     * only the request must give the definition another mnemonic, or unregister it first.
      */
-    public synchronized void register(ValueDefinition definition) {
+    public void register(ValueDefinition definition) {
         boolean reserved = isReserved(definition.service(), definition.pid());
         if (definition.source() == ValueDefinition.Source.STANDARD) {
             if (reserved || definition.pid() < 0 || definition.pid() > 0xFF) {
@@ -131,11 +147,58 @@ public final class ValueStore {
                     "custom and sensor values use service %02X, PIDs %04X-%04X: %s",
                     RESERVED_SERVICE, RESERVED_PID_FIRST, RESERVED_PID_LAST, definition));
         }
-        registered.put(definition.key(), definition);
+        ValueKey key = definition.key();
+        boolean dropped;
+        synchronized (this) {
+            ValueDefinition old = registered.put(key, definition);
+            dropped = reserved && !sameValue(old, definition) && drop(key);
+        }
+        if (dropped) {
+            tellDropped(key);
+        }
     }
 
-    public synchronized void unregister(ValueKey key) {
-        registered.remove(ValueKey.of(key.service(), key.pid(), key.field()));
+    /**
+     * Removes a registered definition. A custom or sensor value loses its reading and its
+     * unavailable mark with it, and observers are told ({@link Observer#onDropped}); a standard
+     * value goes back to the PID table's definition and keeps what the vehicle answered.
+     */
+    public void unregister(ValueKey key) {
+        ValueKey plain = ValueKey.of(key.service(), key.pid(), key.field());
+        boolean dropped;
+        synchronized (this) {
+            ValueDefinition old = registered.remove(plain);
+            dropped = old != null && old.source() != ValueDefinition.Source.STANDARD && drop(plain);
+        }
+        if (dropped) {
+            tellDropped(plain);
+        }
+    }
+
+    /** True if a reading taken under {@code old} (may be null) is also one of {@code now}. */
+    private static boolean sameValue(ValueDefinition old, ValueDefinition now) {
+        return old != null
+                && old.source() == now.source()
+                && Objects.equals(old.formula(), now.formula())
+                && Objects.equals(old.unitMetric(), now.unitMetric())
+                && Objects.equals(old.mnemonic(), now.mnemonic());
+    }
+
+    /** Drops a field's readings from every ECU and its PID's mark; true if there was one. Hold the lock. */
+    private boolean drop(ValueKey key) {
+        boolean hadReading = values.keySet().removeIf(k -> k.service() == key.service() && k.pid() == key.pid()
+                && k.field().equals(key.field()));
+        boolean hadMark = unavailable.remove(pidKey(key.service(), key.pid()));
+        return hadReading || hadMark;
+    }
+
+    /** Call without the lock. */
+    private void tellDropped(ValueKey key) {
+        for (Watch w : watches) {
+            if (w.matches(key.service(), key.pid())) {
+                safely(() -> w.observer.onDropped(key));
+            }
+        }
     }
 
     /** Registered definitions, in registration order. */

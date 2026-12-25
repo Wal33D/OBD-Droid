@@ -84,12 +84,13 @@ public final class LinkRequests {
     /**
      * The parts of an answer that could not be read although another control unit answered:
      * "control unit 7E9: MALFORMED_RESPONSE", or the request that failed ("06 05: BUS_ERROR").
-     * Empty if nothing is missing. A unit that has nothing for the request is not missing.
+     * Empty if nothing is missing. A unit that has nothing for the request is not missing, but a
+     * later range of supported numbers with NO DATA is ("06 20: NO_DATA"): the vehicle announced it.
      */
     public static String unreadParts(ObdResult<?> result) {
         Set<String> parts = new LinkedHashSet<>();
         for (EcuFailure f : result.ecuFailures()) {
-            if (vehicleDeclined(f.error()) || LEFTOVER_BYTE.equals(f.detail())) {
+            if ((vehicleDeclined(f.error()) && !isSilentRange(f)) || LEFTOVER_BYTE.equals(f.detail())) {
                 continue;
             }
             if (f.service() >= 0 && f.detail() != null) {
@@ -102,6 +103,22 @@ public final class LinkRequests {
             }
         }
         return String.join(", ", parts);
+    }
+
+    /**
+     * True for a request for a later range of supported numbers (20, 40 ... E0) that got NO DATA.
+     * The engine asks for such a range only after the one before announced it.
+     */
+    private static boolean isSilentRange(EcuFailure f) {
+        if (f.error() != ObdError.NO_DATA || f.service() < 0) {
+            return false;
+        }
+        for (int range = 0x20; range <= 0xE0; range += 0x20) {
+            if (String.format(Locale.ROOT, "%02X %02X: %s", f.service(), range, f.error()).equals(f.detail())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** True for an error after which the next request would fail too, perhaps after a long wait. */

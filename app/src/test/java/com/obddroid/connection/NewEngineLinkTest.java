@@ -48,6 +48,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 /**
  * The new engine behind the app's link interface: the demo source, a refused socket, a fake adapter.
@@ -491,6 +494,59 @@ public class NewEngineLinkTest {
                     () -> Collections.singleton(0x0D).equals(plannedPids()));
             link.disconnect();
         }
+    }
+
+    /**
+     * obd-v1he: the vehicle announces the PIDs after 20 and the request for them fails. The log says
+     * so once per connection, however often live data starts, and the PIDs that are known are polled.
+     */
+    @Test
+    public void aFailedRangeOfSupportedPidsIsLoggedOncePerConnection() throws Exception {
+        List<String> warnings = new CopyOnWriteArrayList<>();
+        Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                if (record.getMessage().contains("partly read")) {
+                    warnings.add(record.getMessage());
+                }
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        Logger logger = Logger.getLogger("NewEngineLink");
+        logger.addHandler(handler);
+        try {
+            for (int connection = 1; connection <= 2; connection++) {
+                List<String> received = new CopyOnWriteArrayList<>();
+                try (ServerSocket server = loopbackServer()) {
+                    startVehicleWithoutItsSecondRange(server, received);
+                    statuses.clear();
+                    link.connectNetwork("127.0.0.1", server.getLocalPort());
+                    awaitStatus("VEHICLE_CONNECTED");
+                    awaitQueue();
+                    for (int start = 0; start < 2; start++) {
+                        received.clear();
+                        link.startLiveData();
+                        await("the failed range, then engine speed", received,
+                                () -> received.contains("0120") && received.contains("010C"));
+                        assertEquals(Collections.singleton(0x0C), plannedPids());
+                        assertEquals(warnings.toString(), connection, warnings.size());
+                    }
+                    link.disconnect();
+                    awaitStatus("DISCONNECTED");
+                }
+            }
+        } finally {
+            logger.removeHandler(handler);
+        }
+        assertTrue(warnings.get(0), warnings.get(0).endsWith("01 20: BUS_ERROR"));
+        assertEquals("no message on the screen", Collections.emptyList(), messages);
     }
 
     /** obd-9af: the next vehicle is polled for the chosen values too, not for all it supports. */
@@ -1283,6 +1339,24 @@ public class NewEngineLinkTest {
             }
             if (command.startsWith("0100")) {
                 return "41 00 00 10 00 00";
+            }
+            return command.startsWith("010C") ? "41 0C 1A F8" : null;
+        }), "fake-elm");
+        adapter.setDaemon(true);
+        adapter.start();
+    }
+
+    /** As {@link #startVehicle}; the ECU also announces the PIDs after 20, and that request fails. */
+    private void startVehicleWithoutItsSecondRange(ServerSocket server, List<String> received) {
+        Thread adapter = new Thread(() -> fakeElm(server, received, command -> {
+            if (command.equals("ATDPN")) {
+                return "A6";
+            }
+            if (command.startsWith("0100")) {
+                return "41 00 00 10 00 01";
+            }
+            if (command.startsWith("0120")) {
+                return "BUS ERROR";
             }
             return command.startsWith("010C") ? "41 0C 1A F8" : null;
         }), "fake-elm");

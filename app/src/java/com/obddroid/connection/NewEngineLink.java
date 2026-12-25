@@ -45,6 +45,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
@@ -110,6 +111,9 @@ public final class NewEngineLink extends AbstractObdLink {
      * start and once stopped. Guarded by {@link #liveDataLock}.
      */
     private Set<Integer> needed = Collections.emptySet();
+
+    /** The log names the unread part of the supported PIDs once per connection, not at every start. */
+    private final AtomicBoolean unreadPidsLogged = new AtomicBoolean();
 
     private volatile boolean demo;
     private volatile Supplier<LinkOptions> options = LinkOptions::defaults;
@@ -244,6 +248,7 @@ public final class NewEngineLink extends AbstractObdLink {
         LinkOptions settings = currentOptions();
         AdapterConnection connection = new AdapterConnection(name);
         synchronized (connectionLock) {
+            unreadPidsLogged.set(false);
             link.connect(opener, settings, adapterId, connection);
             current = connection;
             // Now, not when the engine gets to it: the user can already disconnect it.
@@ -318,6 +323,7 @@ public final class NewEngineLink extends AbstractObdLink {
             disconnect();
         }
         demo = true;
+        unreadPidsLogged.set(false);
         link.connect(DemoAdapter::create, LinkOptions.defaults(), "demo");
     }
 
@@ -565,6 +571,10 @@ public final class NewEngineLink extends AbstractObdLink {
             log.info("new engine: no supported Service 01 PIDs to poll: "
                     + (result == null ? "no result" : result.error()));
             return null;
+        }
+        String unread = LinkRequests.unreadParts(result);
+        if (!unread.isEmpty() && unreadPidsLogged.compareAndSet(false, true)) {
+            log.warning("new engine: supported Service 01 PIDs only partly read, polling the others: " + unread);
         }
         Set<Integer> chosenPids = chosen.isAll() ? null : chosen.pids(link.valueStore(), SERVICE_01);
         PollPlan.Builder plan = PollPlan.builder();

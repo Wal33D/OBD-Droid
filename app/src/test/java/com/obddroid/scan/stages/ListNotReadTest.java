@@ -198,6 +198,53 @@ public class ListNotReadTest {
         assertTrue(result.getMessage(), result.getMessage().endsWith("Mode 06 tests partly read (06 03: BUS_ERROR)"));
     }
 
+    /** obd-v1he: the vehicle announced MIDs 20 to 40, so NO DATA there means they were not read. */
+    @Test
+    public void aRangeOfMonitorTestsWithNoDataIsNamed() throws Exception {
+        ScriptedVehicle vehicle = new ScriptedVehicle().on("0600", "46 00 80 00 00 01")
+            .on("0601", "7E8 10 0A 46 01 05 10 00 64", "7E8 21 00 00 00 96").on("0620", "NO DATA");
+        link.on("readCurrent", error(ObdError.NO_DATA))
+            .on("allMonitorTests", vehicle.client().readAllMonitorTests(true));
+
+        StageResult result = new MonitorTestStage().execute(context());
+
+        assertEquals(1, result.getData().getInt("monitorTestCount"));
+        assertEquals("Mode 06 tests partly read (06 20: NO_DATA)", result.getData().getString("notRead"));
+    }
+
+    /** obd-v1he: PIDs 0C and 20 are supported, and the request for the PIDs after 20 fails. */
+    @Test
+    public void aRangeOfLiveDataPidsThatFailedIsNamedAndTheOthersKept() throws Exception {
+        for (String failure : new String[] {"BUS ERROR", "NO DATA"}) {
+            liveDataVehicle(new ScriptedVehicle().on("0100", "41 00 00 10 00 01").on("0120", failure));
+
+            StageResult result = new LiveDataStage().execute(context());
+
+            String missing = "supported PIDs partly read (01 20: " + failure.replace(' ', '_') + ")";
+            assertTrue(result.isSuccess());
+            assertEquals(1, result.getData().getInt("count"));
+            assertEquals(missing, result.getData().getString("notRead"));
+            assertEquals("Captured 1 live data PID(s); " + missing, result.getMessage());
+        }
+    }
+
+    @Test
+    public void liveDataReadInFullNamesNothing() throws Exception {
+        liveDataVehicle(new ScriptedVehicle().on("0100", "41 00 00 10 00 00"));
+
+        StageResult result = new LiveDataStage().execute(context());
+
+        assertEquals("Captured 1 live data PID(s)", result.getMessage());
+        assertFalse(result.getData().has("notRead"));
+    }
+
+    /** The answers of a vehicle whose only live value is engine speed. */
+    private void liveDataVehicle(ScriptedVehicle vehicle) {
+        vehicle.on("010C", "41 0C 1A F8");
+        link.on("discoverSupported", vehicle.client().discoverSupported(0x01))
+            .on("readCurrent", vehicle.client().readCurrent(0x0C));
+    }
+
     private StageResult faultCodes(ScanContext context, ObdResult<?> stored, ObdResult<?> pending,
                                    ObdResult<?> permanent) throws Exception {
         link.lists(stored, pending, permanent);

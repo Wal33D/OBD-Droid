@@ -49,7 +49,8 @@ public final class LiveDataStage implements ScanStage {
 
         try {
             ObdLink link = context.getLink();
-            List<DecodedValue> values = readSupportedPids(link, context);
+            List<String> notRead = new ArrayList<>();
+            List<DecodedValue> values = readSupportedPids(link, context, notRead);
             if (values == null) {
                 // No fresh read: fall back to what polling already put in the value store
                 values = link.values().values(SERVICE_01, ValueStore.ANY);
@@ -83,6 +84,11 @@ public final class LiveDataStage implements ScanStage {
             String message = capturedCount > 0 ?
                 String.format(Locale.getDefault(), "Captured %d live data PID(s)", capturedCount) :
                 "No live data available";
+            if (!notRead.isEmpty()) {
+                String notReadText = String.join(", ", notRead);
+                data.put("notRead", notReadText);
+                message += "; " + notReadText;
+            }
 
             log.info("SCAN: Live data stage complete - " + message);
 
@@ -103,9 +109,10 @@ public final class LiveDataStage implements ScanStage {
 
     /**
      * Reads every supported Service 01 PID once. Null when the supported list or the read
-     * failed, so the caller can fall back to polled values.
+     * failed, so the caller can fall back to polled values. A part of the supported list that
+     * could not be read is added to {@code notRead}: its PIDs are missing from the values.
      */
-    private static List<DecodedValue> readSupportedPids(ObdLink link, ScanContext context)
+    private static List<DecodedValue> readSupportedPids(ObdLink link, ScanContext context, List<String> notRead)
             throws InterruptedException {
         ObdResult<SupportedPids> supported =
             LinkRequests.awaitResult(cb -> link.discoverSupported(SERVICE_01, cb));
@@ -113,6 +120,10 @@ public final class LiveDataStage implements ScanStage {
             log.info("SCAN: No supported Service 01 PIDs: "
                 + (supported.isOk() ? "empty" : StageValues.errorText(supported)));
             return null;
+        }
+        String missing = StageValues.missing("supported PIDs", supported);
+        if (missing != null) {
+            notRead.add(missing);
         }
         List<Integer> wanted = new ArrayList<>();
         for (int pid : supported.value().all()) {

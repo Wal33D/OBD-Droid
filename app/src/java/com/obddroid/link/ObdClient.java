@@ -403,6 +403,11 @@ public final class ObdClient {
         if (isLinkGone()) {
             return linkLostResult();
         }
+        if (first.error == ObdError.ADAPTER_RESET && state == LinkState.VEHICLE_CONNECTED) {
+            // The initialisation that the reset started (spec 9) ran these steps and found the vehicle.
+            return new InitResult(LinkState.VEHICLE_CONNECTED, null, adapterInfo(), supported01,
+                    options.readVinAtInit() ? vin : null);
+        }
         if (first.error != null) {
             setState(LinkState.NO_VEHICLE_DATA);
             return new InitResult(LinkState.NO_VEHICLE_DATA, first.error, adapterInfo(), null, null);

@@ -3,6 +3,7 @@ package com.obddroid.scan.stages;
 import com.obddroid.connection.LinkRequests;
 import com.obddroid.connection.ObdLink;
 import com.obddroid.link.FreezeFrame;
+import com.obddroid.link.ObdError;
 import com.obddroid.link.ObdResult;
 import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.decode.Dtc;
@@ -62,14 +63,28 @@ public final class FreezeFrameStage implements ScanStage {
         List<FreezeFrame> frames = new ArrayList<>();
         // Wall-clock capture times: FreezeFrame.timestampMillis() is a monotonic clock
         List<Long> capturedAt = new ArrayList<>();
+        List<String> notRead = new ArrayList<>();
+        ObdError gone = null;
         for (int frameId = 0; frameId < framesToQuery; frameId++) {
             context.checkCancelled();
             int frame = frameId;
-            ObdResult<FreezeFrame> result = LinkRequests.awaitResult(cb -> link.freezeFrame(frame, cb));
+            ObdResult<FreezeFrame> result = gone != null
+                ? ObdResult.failure(gone)
+                : LinkRequests.awaitResultAcrossReset(cb -> link.freezeFrame(frame, cb));
             if (result.isOk() && result.value() != null && result.value().exists()) {
                 frames.add(result.value());
                 capturedAt.add(System.currentTimeMillis());
+            } else if (!result.isOk() && !StageValues.vehicleDeclined(result)) {
+                notRead.add("frame " + frame + " not read (" + StageValues.errorText(result) + ")");
+                if (LinkRequests.connectionGone(result.error())) {
+                    gone = result.error();
+                }
             }
+        }
+        String notReadText = String.join(", ", notRead);
+        if (frames.isEmpty() && !notRead.isEmpty()) {
+            return StageResult.failed("Failed to read freeze frames: " + notReadText,
+                new IllegalStateException(notReadText));
         }
 
         try {
@@ -78,12 +93,18 @@ public final class FreezeFrameStage implements ScanStage {
 
             data.put("frameCount", framesArray.length());
             data.put("frames", framesArray);
+            if (!notRead.isEmpty()) {
+                data.put("notRead", notReadText);
+            }
 
             String message;
             if (framesArray.length() == 0) {
                 message = "No freeze frame snapshots returned";
             } else {
                 message = String.format(Locale.US, "Captured %d freeze frame snapshot(s)", framesArray.length());
+                if (!notRead.isEmpty()) {
+                    message += "; " + notReadText;
+                }
             }
 
             context.putSharedData("freezeFrameCount", framesArray.length());

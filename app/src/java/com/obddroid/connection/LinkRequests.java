@@ -54,4 +54,25 @@ public final class LinkRequests {
             return ObdResult.failure(ObdError.TIMEOUT);
         }
     }
+
+    /**
+     * {@link #awaitResult}, sent once more if the adapter reset during the request: the engine has
+     * initialised the adapter again by the time it reports {@link ObdError#ADAPTER_RESET}.
+     */
+    public static <T> ObdResult<T> awaitResultAcrossReset(Consumer<ObdLink.Callback<ObdResult<T>>> request)
+            throws InterruptedException {
+        ObdResult<T> first = awaitResult(request);
+        return first.error() == ObdError.ADAPTER_RESET ? awaitResult(request) : first;
+    }
+
+    /** True for an error that means the vehicle has nothing for the request, not that reading failed. */
+    public static boolean vehicleDeclined(ObdError error) {
+        return error == ObdError.NO_DATA || error == ObdError.NEGATIVE_RESPONSE || error == ObdError.NOT_SUPPORTED;
+    }
+
+    /** True for an error after which the next request would fail too, perhaps after a long wait. */
+    public static boolean connectionGone(ObdError error) {
+        return error == ObdError.LINK_LOST || error == ObdError.TIMEOUT || error == ObdError.CANCELLED
+                || error == ObdError.ADAPTER_NOT_RESPONDING;
+    }
 }

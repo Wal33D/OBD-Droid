@@ -13,9 +13,11 @@ import com.obddroid.utils.Futures;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -23,7 +25,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.logging.Logger;
 
 /**
@@ -44,7 +48,20 @@ public class FaultCodeService {
         return thread;
     });
     private final AtomicBoolean isScanning = new AtomicBoolean(false);
-    private volatile CompletableFuture<List<FaultCodeInfo>> currentScan;
+    private volatile CompletableFuture<FaultCodeScan> currentScan;
+    private final BooleanSupplier vehicleReachable;
+    private final Supplier<ObdLink> link;
+
+    /** Reads through the app's active link. */
+    public FaultCodeService() {
+        this(() -> LinkService.get().isVehicleReachable(), () -> LinkService.get().link());
+    }
+
+    /** Reads through a link of the caller's; for tests. */
+    public FaultCodeService(BooleanSupplier vehicleReachable, Supplier<ObdLink> link) {
+        this.vehicleReachable = vehicleReachable;
+        this.link = link;
+    }
 
     /** Fault code type. */
     public enum CodeType {
@@ -117,22 +134,26 @@ public class FaultCodeService {
     }
 
     /** Scan for confirmed (Service 03) fault codes. */
-    public CompletableFuture<List<FaultCodeInfo>> scanFaultCodes() {
+    public CompletableFuture<FaultCodeScan> scanFaultCodes() {
         return startScan(EnumSet.of(CodeType.CONFIRMED));
     }
 
     /** Scan for pending (Service 07) fault codes. */
-    public CompletableFuture<List<FaultCodeInfo>> scanPendingCodes() {
+    public CompletableFuture<FaultCodeScan> scanPendingCodes() {
         return startScan(EnumSet.of(CodeType.PENDING));
     }
 
     /** Scan for permanent (Service 0A) fault codes. */
-    public CompletableFuture<List<FaultCodeInfo>> scanPermanentCodes() {
+    public CompletableFuture<FaultCodeScan> scanPermanentCodes() {
         return startScan(EnumSet.of(CodeType.PERMANENT));
     }
 
-    /** Scan for confirmed, pending and permanent codes in one go. */
-    public CompletableFuture<List<FaultCodeInfo>> scanAllCodes() {
+    /**
+     * Scan for confirmed, pending and permanent codes in one go. The scan fails if the confirmed
+     * codes cannot be read. If only another list cannot be read, the result has the codes that were
+     * read and names the missing list ({@link FaultCodeScan#notRead()}).
+     */
+    public CompletableFuture<FaultCodeScan> scanAllCodes() {
         return startScan(EnumSet.allOf(CodeType.class));
     }
 
@@ -142,11 +163,11 @@ public class FaultCodeService {
      * @return completes with true when the ECU accepted the clear
      */
     public CompletableFuture<Boolean> clearFaultCodes() {
-        if (!LinkService.get().isVehicleReachable()) {
+        if (!vehicleReachable.getAsBoolean()) {
             return Futures.failed(new IllegalStateException("No vehicle connection"));
         }
         return CompletableFuture.supplyAsync(() -> {
-            ObdResult<ClearResult> r = await(cb -> LinkService.get().link()
+            ObdResult<ClearResult> r = await(cb -> link.get()
                     .clearDtcs(ClearConfirmation.userConfirmed(), cb));
             if (!r.isOk()) {
                 throw new CompletionException(new IllegalStateException("Clearing codes failed: " + r.error()));
@@ -160,8 +181,8 @@ public class FaultCodeService {
         }, scanExecutor);
     }
 
-    private CompletableFuture<List<FaultCodeInfo>> startScan(EnumSet<CodeType> types) {
-        if (!LinkService.get().isVehicleReachable()) {
+    private CompletableFuture<FaultCodeScan> startScan(EnumSet<CodeType> types) {
+        if (!vehicleReachable.getAsBoolean()) {
             log.warning("Cannot scan: no vehicle connection (" + LinkService.get().vehicleStatus() + ")");
             return Futures.failed(new IllegalStateException(
                     "Connection not ready for scanning. Status: " + LinkService.get().vehicleStatus()));
@@ -174,24 +195,30 @@ public class FaultCodeService {
                 : Futures.failed(new IllegalStateException("Scan already in progress"));
         }
 
-        CompletableFuture<List<FaultCodeInfo>> future = CompletableFuture.supplyAsync(() -> executeScan(types), scanExecutor);
+        CompletableFuture<FaultCodeScan> future = CompletableFuture.supplyAsync(() -> executeScan(types), scanExecutor);
         currentScan = future;
         future.whenComplete((result, throwable) -> isScanning.set(false));
         return future;
     }
 
-    private List<FaultCodeInfo> executeScan(EnumSet<CodeType> types) {
+    private FaultCodeScan executeScan(EnumSet<CodeType> types) {
         log.info("Starting fault code scan for " + types);
         List<FaultCodeInfo> results = new ArrayList<>();
+        Map<CodeType, ObdError> errors = new EnumMap<>(CodeType.class);
+        ObdError gone = null;
         for (CodeType type : types) {
-            ObdResult<List<Dtc>> r = await(cb -> LinkService.get().link().readDtcs(type.kind(), cb));
+            ObdResult<List<Dtc>> r = gone != null ? ObdResult.failure(gone) : read(type);
             if (!r.isOk()) {
-                if (isFatal(r.error())) {
+                log.info(type + ": " + r.error());
+                // Without the first list (the stored codes, in a full scan) there is no result
+                if (type == types.iterator().next() && !LinkRequests.vehicleDeclined(r.error())) {
                     throw new CompletionException(new IllegalStateException(
                             "Reading " + type + " codes failed: " + r.error()));
                 }
-                // No answer, or the vehicle does not support this service (0A on older cars).
-                log.info(type + ": " + r.error());
+                errors.put(type, r.error());
+                if (LinkRequests.connectionGone(r.error())) {
+                    gone = r.error();
+                }
                 continue;
             }
             Set<String> seen = new HashSet<>();
@@ -207,14 +234,18 @@ public class FaultCodeService {
         results.sort(Comparator
             .comparing((FaultCodeInfo code) -> getTypePriority(code.type))
             .thenComparing(code -> code.code));
-        log.info("Scan complete. Found " + results.size() + " codes.");
-        return results;
+        FaultCodeScan scan = new FaultCodeScan(results, types, errors);
+        log.info("Scan complete: " + scan.countsText());
+        return scan;
     }
 
-    /** Errors that mean the vehicle cannot be reached at all, so the scan fails. */
-    private static boolean isFatal(ObdError error) {
-        return error == ObdError.LINK_LOST || error == ObdError.TIMEOUT || error == ObdError.CANCELLED
-                || error == ObdError.ADAPTER_NOT_RESPONDING;
+    private ObdResult<List<Dtc>> read(CodeType type) {
+        try {
+            return LinkRequests.awaitResultAcrossReset(cb -> link.get().readDtcs(type.kind(), cb));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new CompletionException(e);
+        }
     }
 
     private static <T> ObdResult<T> await(Consumer<ObdLink.Callback<ObdResult<T>>> request) {

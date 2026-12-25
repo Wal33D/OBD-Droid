@@ -3,6 +3,7 @@ package com.obddroid.scan.stages;
 import com.obddroid.scan.ScanContext;
 import com.obddroid.scan.ScanStage;
 import com.obddroid.scan.StageResult;
+import com.obddroid.services.FaultCodeScan;
 import com.obddroid.services.FaultCodeService;
 
 import org.json.JSONArray;
@@ -20,10 +21,17 @@ import java.util.concurrent.TimeoutException;
  */
 public final class FaultCodeStage implements ScanStage {
 
+    /** Shared data: the whole {@link FaultCodeScan}, absent when the fault code scan failed. */
+    static final String SHARED_SCAN = "faultCodeScan";
+
     private final FaultCodeService faultCodeService;
 
     public FaultCodeStage() {
-        this.faultCodeService = new FaultCodeService();
+        this(new FaultCodeService());
+    }
+
+    FaultCodeStage(FaultCodeService faultCodeService) {
+        this.faultCodeService = faultCodeService;
     }
 
     @Override
@@ -47,17 +55,15 @@ public final class FaultCodeStage implements ScanStage {
 
         try {
             // Scan all code types (confirmed, pending, permanent)
-            List<FaultCodeService.FaultCodeInfo> codes = faultCodeService.scanAllCodes()
+            FaultCodeScan scan = faultCodeService.scanAllCodes()
                 .get(context.getConfiguration().getTimeoutPerStageSeconds(), TimeUnit.SECONDS);
+            List<FaultCodeService.FaultCodeInfo> codes = scan.codes();
 
             context.checkCancelled();
 
             JSONObject data = new JSONObject();
             JSONArray codesArray = new JSONArray();
 
-            int confirmedCount = 0;
-            int pendingCount = 0;
-            int permanentCount = 0;
             List<FaultCodeService.FaultCodeInfo> confirmedCodes = new ArrayList<>();
             List<FaultCodeService.FaultCodeInfo> pendingCodes = new ArrayList<>();
             List<FaultCodeService.FaultCodeInfo> permanentCodes = new ArrayList<>();
@@ -74,15 +80,12 @@ public final class FaultCodeStage implements ScanStage {
 
                 switch (code.type) {
                     case CONFIRMED:
-                        confirmedCount++;
                         confirmedCodes.add(code);
                         break;
                     case PENDING:
-                        pendingCount++;
                         pendingCodes.add(code);
                         break;
                     case PERMANENT:
-                        permanentCount++;
                         permanentCodes.add(code);
                         break;
                 }
@@ -90,13 +93,20 @@ public final class FaultCodeStage implements ScanStage {
 
             data.put("codes", codesArray);
             data.put("totalCount", codes.size());
-            data.put("confirmedCount", confirmedCount);
-            data.put("pendingCount", pendingCount);
-            data.put("permanentCount", permanentCount);
+            data.put("confirmedCount", countOrNull(scan, FaultCodeService.CodeType.CONFIRMED));
+            data.put("pendingCount", countOrNull(scan, FaultCodeService.CodeType.PENDING));
+            data.put("permanentCount", countOrNull(scan, FaultCodeService.CodeType.PERMANENT));
+            if (!scan.notRead().isEmpty()) {
+                data.put("notRead", scan.notReadText());
+            }
 
             // Store for other stages to use
+            context.putSharedData(SHARED_SCAN, scan);
             context.putSharedData("dtcCount", codes.size());
-            context.putSharedData("hasDtcs", !codes.isEmpty());
+            // With a list missing and no code in the others, nobody knows: leave the key out
+            if (!codes.isEmpty() || scan.notRead().isEmpty()) {
+                context.putSharedData("hasDtcs", !codes.isEmpty());
+            }
             context.putSharedData("faultCodesAll", new ArrayList<>(codes));
             context.putSharedData("faultCodesConfirmed", confirmedCodes);
             context.putSharedData("faultCodesPending", pendingCodes);
@@ -105,11 +115,14 @@ public final class FaultCodeStage implements ScanStage {
                 confirmedCodes.stream().anyMatch(info -> info.hasFreeze));
 
             String message;
-            if (codes.isEmpty()) {
-                message = "No fault codes found";
+            if (!codes.isEmpty()) {
+                message = String.format(Locale.getDefault(), "Found %d fault code(s): %s",
+                    codes.size(), scan.countsText());
             } else {
-                message = String.format(Locale.getDefault(), "Found %d fault code(s): %d confirmed, %d pending, %d permanent",
-                    codes.size(), confirmedCount, pendingCount, permanentCount);
+                message = scan.confirmsNoCodes() ? "No fault codes found" : FaultCodeScan.NOT_FULLY_READ;
+                if (!scan.notRead().isEmpty()) {
+                    message += "; " + scan.notReadText();
+                }
             }
 
             return StageResult.success(message, data);
@@ -121,6 +134,11 @@ public final class FaultCodeStage implements ScanStage {
         } catch (Exception e) {
             return StageResult.failed("Unexpected error reading fault codes: " + e.getMessage(), e);
         }
+    }
+
+    /** A list that was not read has no count. */
+    private static Object countOrNull(FaultCodeScan scan, FaultCodeService.CodeType type) {
+        return scan.notRead().contains(type) ? JSONObject.NULL : (Object) scan.count(type);
     }
 
     @Override

@@ -85,6 +85,10 @@ public class DiagnosticAnalyzer {
                 sb.append(confirmed).append(" confirmed, ");
                 sb.append(pending).append(" pending, ");
                 sb.append(permanent).append(" permanent");
+                if (data.has("notRead")) {
+                    // Without this the counts above would say 0 for a list nobody could read
+                    sb.append("\nLists that could not be read (unknown, not empty): ").append(data.getString("notRead"));
+                }
 
                 // Add actual codes if available
                 if (data.has("codes")) {

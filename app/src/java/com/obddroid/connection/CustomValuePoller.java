@@ -42,6 +42,9 @@ import java.util.logging.Logger;
  *   <li><b>Failures:</b> after {@code data_disable_max} answers in a row without a usable value
  *       the value is left alone and marked unavailable (spec 5.2), until live data is started
  *       again or the vehicle comes back.</li>
+ *   <li><b>All left alone:</b> if no standard PID is polled either, nothing would notice that the
+ *       ignition is off, so the vehicle itself is asked, once. If it is silent the engine looks
+ *       for it from then on, and reading starts again when it is back.</li>
  *   <li><b>No vehicle:</b> nothing is sent unless the vehicle is connected; reading picks up
  *       again when the engine reports it connected.</li>
  * </ul>
@@ -243,6 +246,41 @@ final class CustomValuePoller {
         }
     }
 
+    /**
+     * Every value was just left alone: does the vehicle still answer? With standard PIDs on the
+     * wire the engine finds that out itself. A silent vehicle moves the engine to
+     * {@link LinkState#NO_VEHICLE_DATA}, where it asks again until the vehicle is back and
+     * {@link #vehicleConnected} gives the values a new chance. One that answers changes nothing.
+     */
+    private void askVehicle() {
+        try {
+            link.submit("custom values: vehicle check", client -> {
+                LinkState state = client.state();
+                if ((state == LinkState.VEHICLE_CONNECTED || state == LinkState.ECU_SELECTED)
+                        && !pollsStandardPids(client)) {
+                    client.checkVehicle();
+                }
+                return null;
+            });
+        } catch (IllegalStateException e) {
+            log.fine("vehicle not asked: " + e.getMessage()); // the link is shut down
+        }
+    }
+
+    /** Whether the engine still requests a PID of its plan, that is, one it has not suspended. */
+    private boolean pollsStandardPids(ObdClient client) {
+        PollPlan plan = link.pollPlan();
+        if (plan == null) {
+            return false;
+        }
+        for (int pid : plan.periods().keySet()) {
+            if (!client.isSuspended(pid)) {
+                return true;
+            }
+        }
+        return plan.hasFocus() && !client.isSuspended(plan.focusPid());
+    }
+
     // ---- scheduling ----------------------------------------------------------------------------
 
     private void restart() {
@@ -361,6 +399,7 @@ final class CustomValuePoller {
     private void finished(Entry entry, long started, Outcome outcome) {
         boolean publish = false;
         boolean unavailable = false;
+        boolean noneLeft = false;
         synchronized (lock) {
             if (outcome.kind == Kind.NOT_CONNECTED) {
                 busy = false; // vehicleConnected() starts it again
@@ -376,6 +415,7 @@ final class CustomValuePoller {
             } else if (outcome.kind == Kind.FAILED && ++entry.failures >= failuresAllowed.getAsInt()) {
                 entry.suspended = true;
                 unavailable = current;
+                noneLeft = current && wanted && !closed && allSuspended();
             }
         }
         ValueDefinition d = entry.definition;
@@ -389,6 +429,19 @@ final class CustomValuePoller {
             log.info("custom value " + d.mnemonic() + " gets no usable answer: not read any more");
             store.markUnavailable(d.service(), d.pid());
         }
+        if (noneLeft) {
+            askVehicle();
+        }
         tick();
+    }
+
+    /** Called with {@link #lock} held. */
+    private boolean allSuspended() {
+        for (Entry e : entries) {
+            if (!e.suspended) {
+                return false;
+            }
+        }
+        return true;
     }
 }

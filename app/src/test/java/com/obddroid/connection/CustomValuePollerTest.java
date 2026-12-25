@@ -38,6 +38,7 @@ import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
@@ -322,7 +323,83 @@ public class CustomValuePollerTest {
         }
     }
 
+    /**
+     * obd-ev9: only a custom value is chosen, so nothing but its own request can show that the
+     * ignition is off. The value is read again once the ignition is back on.
+     */
+    @Test
+    public void aCustomValueReadAloneComesBackWithTheIgnition() throws Exception {
+        AtomicBoolean ignition = new AtomicBoolean(true);
+        try (ServerSocket server = loopbackServer()) {
+            startVehicle(server, command -> !ignition.get() && !command.startsWith("AT") ? "NO DATA"
+                    : command.equals("2101") ? "61 01 5A" : null);
+            readOnly(custom(OIL, "A-48", "2101"));
+            link.connectNetwork("127.0.0.1", server.getLocalPort());
+            awaitStatus("VEHICLE_CONNECTED");
+            link.startLiveData();
+            await("the custom value", () -> link.values().get(ValueKey.of(0x01, OIL, "value")) != null);
+            assertTrue("no standard PID is chosen", link.vehicleLink().pollPlan().periods().isEmpty());
+
+            statuses.clear();
+            ignition.set(false);
+            awaitStatus("NO_VEHICLE_DATA");
+            assertTrue(link.values().isUnavailable(0x01, OIL));
+
+            int sent = count("2101");
+            ignition.set(true);
+            awaitStatus("VEHICLE_CONNECTED");
+            await("the custom value read on", () -> count("2101") >= sent + 4);
+            assertFalse(link.values().isUnavailable(0x01, OIL));
+            link.disconnect();
+        }
+    }
+
+    /** obd-ev9: the vehicle is there and just does not know the value. It is asked once, not in a loop. */
+    @Test
+    public void anUnsupportedCustomValueReadAloneStaysLeftAlone() throws Exception {
+        try (ServerSocket server = loopbackServer()) {
+            startVehicle(server, command -> null);
+            readOnly(custom(BOOST, "A", "221634"));
+            link.connectNetwork("127.0.0.1", server.getLocalPort());
+            awaitStatus("VEHICLE_CONNECTED");
+            link.startLiveData();
+            await("the question to the vehicle", () -> vehicleChecksSince("221634") > 0);
+
+            keepTheLinkBusyFor(10 * PERIOD_MS);
+            assertEquals(3, count("221634"));
+            assertEquals("the vehicle was asked again", 1, vehicleChecksSince("221634"));
+            assertTrue(link.values().isUnavailable(0x01, BOOST));
+            assertEquals("VEHICLE_CONNECTED", statuses.get(statuses.size() - 1));
+            link.disconnect();
+        }
+    }
+
+    /** obd-ev9: with a standard PID polled the engine notices a silent vehicle itself. */
+    @Test
+    public void theVehicleIsNotAskedWhileAStandardPidIsPolled() throws Exception {
+        try (ServerSocket server = loopbackServer()) {
+            startVehicle(server, command -> null);
+            setCustomValues(custom(BOOST, "A", "221634"));
+            link.connectNetwork("127.0.0.1", server.getLocalPort());
+            awaitStatus("VEHICLE_CONNECTED");
+            link.startLiveData();
+            await("the value left alone", () -> link.values().isUnavailable(0x01, BOOST));
+
+            keepTheLinkBusyFor(10 * PERIOD_MS);
+            assertEquals(3, count("221634"));
+            assertEquals(0, vehicleChecksSince("221634"));
+            link.disconnect();
+        }
+    }
+
     // ---- helpers -------------------------------------------------------------------------------
+
+    /** Sets this custom value and chooses it alone under "Values to read": no standard PID. */
+    private void readOnly(CustomValue value) {
+        setCustomValues(value);
+        link.setLiveSelection(() -> LiveSelection.of(
+                Collections.singleton(value.definition().key().toString()), link.values()));
+    }
 
     private static CustomValue custom(int reservedPid, String formula, String request) {
         ValueDefinition definition = ValueDefinition.builder(ValueDefinition.Source.CUSTOM,
@@ -342,6 +419,12 @@ public class CustomValuePollerTest {
             link.values().register(v.definition());
         }
         link.setCustomValues(values.length == 0 ? Collections.<CustomValue>emptyList() : Arrays.asList(values));
+    }
+
+    /** How often the vehicle was asked 0100 after the first {@code command}; 0 before that one. */
+    private int vehicleChecksSince(String command) {
+        int first = received.indexOf(command);
+        return first < 0 ? 0 : Collections.frequency(received.subList(first, received.size()), "0100");
     }
 
     private int count(String command) {

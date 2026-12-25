@@ -957,6 +957,68 @@ public class ObdClientTest {
         assertEquals(0, t.remainingExpectations());
     }
 
+    /** Spec 9: a reset during the first detection; the vehicle that the new initialisation finds counts. */
+    @Test
+    public void resetDuringTheFirstDetectionEndsInTheResultOfTheNewInit() {
+        for (String reset : new String[] {"\r\rELM327 v1.5\r\r>", "LV RESET\r\r>"}) {
+            ScriptedTransport s = TestSupport.transport();
+            expectAdapterInit(s).expect("0100", reset);
+            expectAdapterInit(s, "ATAT1", "AT@1", null);
+            expectCanVehicle(s).expect("0902", VIN_HEADERS_OFF);
+            ObdClient client = client(s, LinkOptions.defaults());
+            Recorder recorder = new Recorder();
+            client.addListener(recorder);
+
+            InitResult r = client.initialize();
+
+            assertEquals(0, s.remainingExpectations());
+            assertTrue(r.vehicleConnected());
+            assertNull(r.error());
+            assertEquals(ElmProtocol.ISO_15765_4_CAN_11_500, r.adapter().protocol());
+            assertTrue(r.supportedPids().isSupported(0x0C));
+            assertEquals(TEST_VIN, r.vin().get(0).text());
+            assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
+            assertTrue(client.isVehicleReached());
+            assertEquals(list("DISCONNECTED>ADAPTER_INIT", "ADAPTER_INIT>ADAPTER_READY", "ADAPTER_READY>SEARCHING",
+                    "SEARCHING>ADAPTER_INIT", "ADAPTER_INIT>ADAPTER_READY", "ADAPTER_READY>SEARCHING",
+                    "SEARCHING>VEHICLE_CONNECTED"), recorder.states);
+
+            s.expect("010C", "41 0C 1A F8\r\r>");
+            assertTrue(client.readCurrent(0x0C).isOk());
+            assertEquals(0, s.remainingExpectations());
+        }
+    }
+
+    /** The same reset, but the new initialisation finds no vehicle either. */
+    @Test
+    public void resetDuringTheFirstDetectionWithoutAVehicleIsNoVehicleData() {
+        expectAdapterInit(t).expect("0100", "LV RESET\r\r>");
+        expectAdapterInit(t, "ATAT1", "AT@1", null).expect("0100", "SEARCHING...\rUNABLE TO CONNECT\r\r>");
+        ObdClient client = client(t, noVin());
+        InitResult r = client.initialize();
+        assertEquals(0, t.remainingExpectations());
+        assertEquals(LinkState.NO_VEHICLE_DATA, r.state());
+        assertEquals(ObdError.ADAPTER_RESET, r.error());
+        assertTrue(r.adapterReady());
+        assertEquals(LinkState.NO_VEHICLE_DATA, client.state());
+        assertFalse(client.isVehicleReached());
+    }
+
+    /** A vehicle asked for later, on a link that is open but never reached one. */
+    @Test
+    public void resetDuringALaterDetectionEndsInTheResultOfTheNewInit() {
+        expectAdapterInit(t).expect("0100", "UNABLE TO CONNECT\r\r>");
+        ObdClient client = client(t, noVin());
+        assertEquals(LinkState.NO_VEHICLE_DATA, client.initialize().state());
+
+        t.expect("0100", "LV RESET\r\r>");
+        expectAdapterInit(t, "ATAT1", "AT@1", null);
+        expectCanVehicle(t);
+        assertTrue(client.discoverSupported(0x01).value().isSupported(0x0C));
+        assertEquals(0, t.remainingExpectations());
+        assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
+    }
+
     /** No loop: the second reset with no good reply in between ends the link. */
     @Test
     public void secondResetInARowGivesUpTheLink() {

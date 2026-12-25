@@ -9,12 +9,16 @@ import com.obddroid.services.telemetry.RemoteTelemetryManager;
 import com.obddroid.ui.model.DisplayPreferencesStore;
 import com.obddroid.ui.model.ValueKeys;
 
+import java.util.Collections;
 import java.util.LinkedHashSet;
+import java.util.Locale;
 import java.util.Set;
 
 /**
- * Removes what is saved under a custom PID's reserved number when the custom PID is deleted, so
- * that a custom PID given the number later does not take it over.
+ * What the app's settings hold under a custom PID's reserved number. When the custom PID is first
+ * switched on its value joins a saved "Values to read" selection; when it is deleted everything
+ * saved under the number is removed, so that a custom PID given the number later does not take it
+ * over.
  *
  * @author Wal33D
  */
@@ -32,15 +36,40 @@ final class CustomPidSavedKeys {
     private CustomPidSavedKeys() {
     }
 
+    /** The setting that remembers that the value was added to a saved selection. */
+    static String offeredMark(int reservedPid) {
+        return String.format(Locale.ROOT, "custom_pid_value_offered_%04X", reservedPid);
+    }
+
     /**
-     * Removes the number from the saved selections, and the value's label, colour and scale.
+     * Adds the value to a saved "Values to read" selection, the first time its custom PID is
+     * switched on with one ({@link LiveSelection#offerOnce}).
+     *
+     * @return true if this call added it
+     */
+    static boolean offer(SharedPreferences settings, int reservedPid) {
+        return LiveSelection.offerOnce(settings, offeredMark(reservedPid),
+                Collections.singleton(key(reservedPid)));
+    }
+
+    private static ValueKey key(int reservedPid) {
+        return ValueKey.of(ValueStore.RESERVED_SERVICE, reservedPid, CustomPidAdapter.FIELD);
+    }
+
+    /**
+     * Removes the number from the saved selections, the mark that its value was added to one, and
+     * the value's label, colour and scale.
      *
      * @param settings the app's settings
      */
     static void remove(SharedPreferences settings, DisplayPreferencesStore display, int reservedPid) {
-        ValueKey key = ValueKey.of(ValueStore.RESERVED_SERVICE, reservedPid, CustomPidAdapter.FIELD);
+        ValueKey key = key(reservedPid);
         for (String selection : SELECTIONS) {
             removeFrom(settings, selection, ValueKeys.format(key));
+        }
+        String mark = offeredMark(reservedPid);
+        if (settings.contains(mark)) {
+            settings.edit().remove(mark).apply();
         }
         display.reset(key);
     }

@@ -74,15 +74,16 @@ public final class LiveSelection {
     }
 
     /**
-     * Adds the values of a phone sensor to the saved selection, once for that sensor: called when
-     * the sensor is switched on, so that its values show in the live data list without a visit to
-     * the settings (docs/ui-spec.md 3.2). The first time it finds a saved selection it adds the
+     * Adds the values of a phone sensor or a custom PID to the saved selection, once for each:
+     * called when it is switched on, so that its values show in the live data list without a visit
+     * to the settings (docs/ui-spec.md 3.2). The first time it finds a saved selection it adds the
      * keys and sets the mark; after that it changes nothing, so a value the user then unticked
      * stays unticked. With no saved selection (every value is shown) it writes nothing and leaves
      * the mark unset.
      *
-     * @param markKey the settings key, one per sensor, that remembers the keys were added
-     * @param keys    the sensor's values
+     * @param markKey the settings key, one per sensor or custom PID, that remembers the keys were
+     *                added
+     * @param keys    the values of the sensor or custom PID
      * @return true if this call set the mark
      */
     public static boolean offerOnce(SharedPreferences preferences, String markKey,

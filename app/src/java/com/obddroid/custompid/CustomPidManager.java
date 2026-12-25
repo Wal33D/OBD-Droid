@@ -65,20 +65,39 @@ public class CustomPidManager {
      */
     public long addPid(CustomPid pid) throws PidFormulaParser.FormulaException {
         validate(pid);
-        return insert(pid);
+        long id = insert(pid);
+        if (isRead(pid)) {
+            offerValue(pid.getReservedPid());
+        }
+        return id;
     }
 
     /**
-     * Update an existing PID. It keeps its reserved number.
+     * Update an existing PID. It keeps its reserved number. If this switches it on, its value
+     * joins a saved "Values to read" selection, once ({@link CustomPidSavedKeys#offer}); an edit
+     * of a PID that is on already leaves the selection alone.
      *
      * @throws PidFormulaParser.FormulaException as {@link #addPid}
      */
     public boolean updatePid(CustomPid pid) throws PidFormulaParser.FormulaException {
         validate(pid);
+        boolean wasRead = isRead(getPid(pid.getId()));
         if (pid.isEnabled() && pid.getReservedPid() == CustomPid.NO_RESERVED_PID) {
             giveReservedPid(pid);
         }
-        return update(pid) > 0;
+        if (update(pid) == 0) {
+            return false;
+        }
+        if (!wasRead && isRead(pid)) {
+            offerValue(pid.getReservedPid());
+        }
+        return true;
+    }
+
+    /** True if the app reads this PID: it is on, has a reserved number and is valid. */
+    private static boolean isRead(CustomPid pid) {
+        return pid != null && pid.isEnabled() && pid.getReservedPid() != CustomPid.NO_RESERVED_PID
+                && CustomPidIntegration.toCustomValue(pid, pid.getReservedPid()) != null;
     }
 
     /**
@@ -140,6 +159,11 @@ public class CustomPidManager {
     /** Deletes a saved PID; returns the number of rows deleted. */
     int delete(long id) {
         return database.deletePid(id);
+    }
+
+    /** Adds the value under a reserved number to a saved "Values to read" selection, once. */
+    void offerValue(int reservedPid) {
+        CustomPidSavedKeys.offer(settings, reservedPid);
     }
 
     /** Removes the choices saved under a reserved number. */

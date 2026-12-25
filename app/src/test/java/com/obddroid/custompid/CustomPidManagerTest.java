@@ -21,6 +21,10 @@ public class CustomPidManagerTest {
     /** A manager that keeps what it saves in a list instead of the database. */
     private static final class ListManager extends CustomPidManager {
         final List<String> saved = new ArrayList<>();
+        /** The values offered to a saved "Values to read" selection. */
+        final List<String> offered = new ArrayList<>();
+        /** What the database holds before an update; null for the PID {@link #getPid} makes up. */
+        CustomPid before;
         boolean full;
 
         @Override
@@ -28,6 +32,7 @@ public class CustomPidManagerTest {
             if (full) {
                 throw new CustomPidNumbers.NoneLeftException();
             }
+            pid.setReservedPid(0xF184);
             saved.add("insert " + pid.getPidHex());
             return saved.size();
         }
@@ -49,6 +54,9 @@ public class CustomPidManagerTest {
 
         @Override
         public CustomPid getPid(long id) {
+            if (before != null) {
+                return before;
+            }
             CustomPid pid = pid("221634");
             pid.setReservedPid(id == 1 ? 0xF181 : CustomPid.NO_RESERVED_PID);
             return pid;
@@ -58,6 +66,11 @@ public class CustomPidManagerTest {
         int delete(long id) {
             saved.add("delete " + id);
             return id == 3 ? 0 : 1;
+        }
+
+        @Override
+        void offerValue(int reservedPid) {
+            offered.add(Integer.toHexString(reservedPid));
         }
 
         @Override
@@ -248,6 +261,63 @@ public class CustomPidManagerTest {
                 "header\nBad,1A90,A,kPa,,,,x\nOil,221634,A,kPa,,,,x\n");
         assertEquals(1, result.imported);
         assertNull(result.stopReason);
+    }
+
+    // ---- a saved "Values to read" selection (obd-md5) ------------------------------------------
+
+    private static CustomPid numbered(boolean enabled) {
+        CustomPid pid = pid("221634");
+        pid.setReservedPid(0xF181);
+        pid.setEnabled(enabled);
+        return pid;
+    }
+
+    @Test
+    public void aPidIsOfferedWhenItIsSwitchedOn() throws Exception {
+        manager.before = numbered(false);
+        manager.updatePid(numbered(true));
+        assertEquals(List.of("f181"), manager.offered);
+    }
+
+    @Test
+    public void aPidThatGetsItsNumberWhenItIsSwitchedOnIsOfferedUnderIt() throws Exception {
+        CustomPid pid = pid("221634");
+        pid.setEnabled(true);
+        manager.updatePid(pid);
+        assertEquals(List.of("f185"), manager.offered);
+    }
+
+    @Test
+    public void anEditIsNotOffered() throws Exception {
+        for (boolean enabled : new boolean[] {true, false}) {
+            manager.before = numbered(enabled);
+            manager.updatePid(numbered(enabled));
+        }
+        manager.before = numbered(true);
+        manager.disablePid(numbered(true));
+        assertTrue(manager.offered.isEmpty());
+    }
+
+    @Test
+    public void aNewPidIsOfferedOnlyIfItIsOn() throws Exception {
+        manager.addPid(pid("221634"));
+        assertTrue(manager.offered.isEmpty());
+        CustomPid on = pid("221634");
+        on.setEnabled(true);
+        manager.addPid(on);
+        assertEquals(List.of("f184"), manager.offered);
+    }
+
+    @Test
+    public void aPidThatIsNotSavedIsNotOffered() {
+        CustomPid refused = pid("1A90");
+        refused.setEnabled(true);
+        try {
+            manager.updatePid(refused);
+            fail("switched on");
+        } catch (PidFormulaParser.FormulaException expected) {
+            assertTrue(manager.offered.isEmpty());
+        }
     }
 
     /** Neither addPid nor updatePid saves the request, and each gives a reason. */

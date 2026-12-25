@@ -95,10 +95,12 @@ public final class NewEngineLink extends AbstractObdLink {
     /** The discovery of a live data start that has not begun polling yet, or null. */
     private LinkCall<ObdResult<SupportedPids>> starting;
     /**
-     * Live data was given a plan and has not been stopped. The engine drops the plan with the
-     * connection it was made for; the next vehicle then gets its own ({@link #resumeLiveData}).
+     * Live data was started and has not been stopped, whether or not a vehicle answered the start.
+     * Without a plan (the vehicle was silent, or the engine dropped the plan with the connection
+     * it was made for) the next vehicle to answer gets one ({@link #resumeLiveData}). Guarded by
+     * {@link #liveDataLock}.
      */
-    private boolean polling;
+    private boolean wanted;
     /** The custom values last set, selected or not. Guarded by {@link #liveDataLock}. */
     private List<CustomValue> allCustomValues = Collections.emptyList();
     /** The selection live data was last started with. Guarded by {@link #liveDataLock}. */
@@ -300,7 +302,7 @@ public final class NewEngineLink extends AbstractObdLink {
     public void sleep() {
         synchronized (liveDataLock) {
             cancelStart();
-            polling = false;
+            wanted = false;
             needed = Collections.emptySet();
             customValues.stop();
             link.sleep();
@@ -438,6 +440,8 @@ public final class NewEngineLink extends AbstractObdLink {
      * chosen or not: a feature screen gets the values it works with whatever "Values to read"
      * says (docs/protocol-spec.md 11). They hold for this start, and for the next vehicle if the
      * connection is lost meanwhile; the next start or stop drops them.
+     *
+     * <p>If no vehicle answers now, live data starts when one does, unless it is stopped first.
      */
     @Override
     public void startLiveData(Set<Integer> neededPids) {
@@ -448,6 +452,7 @@ public final class NewEngineLink extends AbstractObdLink {
         LinkCall<ObdResult<SupportedPids>> discovery;
         synchronized (liveDataLock) {
             cancelStart();
+            wanted = true;
             needed = needs;
             discovery = link.discoverSupported(SERVICE_01);
             starting = discovery;
@@ -477,21 +482,21 @@ public final class NewEngineLink extends AbstractObdLink {
                 planned = chosen;
                 customValues.setValues(chosenCustomValues());
                 link.poll(plan);
-                polling = true;
                 customValues.start();
             }
         }
     }
 
     /**
-     * A vehicle is connected. If live data was being polled when the last connection ended, it
-     * goes on, with the PIDs this vehicle supports rather than the last one's, and with the PIDs
-     * the screen that started it needs.
+     * A vehicle is connected. If live data is wanted and has no plan, because the last connection
+     * ended or no vehicle answered the start, it starts now, with the PIDs this vehicle supports
+     * and those the screen that started it needs. This is tried once each time a vehicle is
+     * reported, so one that names no PID to poll is not asked over and over.
      */
     private void resumeLiveData() {
         Set<Integer> needs;
         synchronized (liveDataLock) {
-            if (!polling || starting != null || link.pollPlan() != null) {
+            if (!wanted || starting != null || link.pollPlan() != null) {
                 return;
             }
             needs = needed;
@@ -554,22 +559,25 @@ public final class NewEngineLink extends AbstractObdLink {
     public void stopActivity() {
         synchronized (liveDataLock) {
             cancelStart();
-            polling = false;
+            wanted = false;
             needed = Collections.emptySet();
             customValues.stop();
             link.stopPolling();
         }
     }
 
-    /** Also true while a live data start is pending, so callers that stop only an active link stop it. */
+    /**
+     * Also true while a live data start is pending, or waits for a silent vehicle to answer, so
+     * callers that stop only an active link stop it.
+     */
     @Override
     public boolean isActive() {
+        LinkState s = link.state();
         synchronized (liveDataLock) {
-            if (starting != null) {
+            if (starting != null || (wanted && s == LinkState.NO_VEHICLE_DATA)) {
                 return true;
             }
         }
-        LinkState s = link.state();
         return link.pollPlan() != null && s != LinkState.STOPPED && s != LinkState.DISCONNECTED;
     }
 

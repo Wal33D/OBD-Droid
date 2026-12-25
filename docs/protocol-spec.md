@@ -258,6 +258,10 @@ name for display.
     The measured reply time includes the adapter's own `ATST` wait after the last ECU
     frame, so it is rarely below the current setting and lowering seldom happens in
     practice. Raising after `NO DATA` works as Q-10 says. This is expected, not a defect.
+    Every run of the initialisation sequence (4.2) resets the adapter to its default `ATST`.
+    On the same connection the app keeps its own value, because it was found for this car: if
+    it is not the default, it is sent again before the first request of that run (step 11).
+    A new connection starts from the default.
   - **off**: `ATAT0`, default `ATST`.
 - **App-side timeouts.** The app-side wait for the `>` prompt is always longer than the
   adapter timeout: adapter timeout + 1 s for normal requests, 15 s during protocol search.

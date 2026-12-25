@@ -634,6 +634,88 @@ public class ObdClientTest {
         assertEquals(0x64, client.appTimingValue());
     }
 
+    /** Spec 4.4: the reset put the adapter back on its default wait; the raise was for this car. */
+    @Test
+    public void raisedAtstIsSentAgainAfterEveryRunOfTheInitialisation() {
+        ObdClient client = appTimedWithRaisedAtst();
+        for (int run = 0; run < 2; run++) {
+            t.unsolicited("LV RESET\r\r>");
+            expectAdapterInit(t, "ATAT0", "AT@1", null);
+            t.expect("ATST64", "OK\r\r>");
+            expectCanVehicleAgain(t);
+            t.expect("010C", "41 0C 1A F8\r\r>");
+            assertTrue(client.readCurrent(0x0C).isOk());
+            assertEquals(0, t.remainingExpectations());
+            assertEquals(0x64, client.appTimingValue());
+        }
+        // The next raise starts from the value that is set in the adapter.
+        t.expect("010C", "NO DATA\r\r>").expect("ATSTC8", "OK\r\r>").expect("010C", "41 0C 1A F8\r\r>");
+        assertEquals(ObdError.NO_DATA, client.readCurrent(0x0C).error());
+        assertTrue(client.readCurrent(0x0C).isOk());
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    /** The reset meets the ATST command itself: that value was taken, but never set. */
+    @Test
+    public void atstThatMeetsAnAdapterResetIsSentAgain() {
+        ObdClient client = appTimedClient(t);
+        t.expect("010C", "41 0C 1A F8\r\r>")
+                .expect("010C", "NO DATA\r\r>")
+                .expect("ATST64", "ELM327 v1.5\r\r>");
+        expectAdapterInit(t, "ATAT0", "AT@1", null);
+        t.expect("ATST64", "OK\r\r>");
+        expectCanVehicleAgain(t);
+        t.expect("010C", "41 0C 1A F8\r\r>");
+        assertTrue(client.readCurrent(0x0C).isOk());
+        assertEquals(ObdError.NO_DATA, client.readCurrent(0x0C).error());
+        assertTrue(client.readCurrent(0x0C).isOk());
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    @Test
+    public void defaultAtstIsNotSentAfterAnAdapterReset() {
+        ObdClient client = appTimedClient(t);
+        t.unsolicited("LV RESET\r\r>");
+        expectAdapterInit(t, "ATAT0", "AT@1", null);
+        expectCanVehicleAgain(t);
+        t.expect("010C", "41 0C 1A F8\r\r>");
+        assertTrue(client.readCurrent(0x0C).isOk());
+        assertEquals(0, t.remainingExpectations());
+        assertEquals(AppTiming.DEFAULT_ATST, client.appTimingValue());
+    }
+
+    /** A new connection is a new client: nothing of the last car's value is left. */
+    @Test
+    public void newConnectionStartsFromTheDefaultAtst() {
+        appTimedWithRaisedAtst();
+        ObdClient next = appTimedClient(TestSupport.transport()); // no ATST among its expected commands
+        assertEquals(AppTiming.DEFAULT_ATST, next.appTimingValue());
+    }
+
+    private static ObdClient appTimedClient(ScriptedTransport s) {
+        expectAdapterInit(s, "ATAT0");
+        expectCanVehicle(s);
+        ObdClient client = client(s, LinkOptions.builder()
+                .adaptiveTiming(LinkOptions.AdaptiveTiming.APP).readVinAtInit(false).build());
+        assertTrue(client.initialize().vehicleConnected());
+        assertEquals(0, s.remainingExpectations());
+        return client;
+    }
+
+    /** One NO DATA on a PID that answered before: ATST 64 is set in the adapter. */
+    private ObdClient appTimedWithRaisedAtst() {
+        ObdClient client = appTimedClient(t);
+        t.expect("010C", "41 0C 1A F8\r\r>")
+                .expect("010C", "NO DATA\r\r>")
+                .expect("ATST64", "OK\r\r>")
+                .expect("010C", "41 0C 1A F8\r\r>");
+        assertTrue(client.readCurrent(0x0C).isOk());
+        assertEquals(ObdError.NO_DATA, client.readCurrent(0x0C).error());
+        assertTrue(client.readCurrent(0x0C).isOk());
+        assertEquals(0, t.remainingExpectations());
+        return client;
+    }
+
     @Test
     public void appTimingLowersTowardObservedTimePlusMarginNeverBelowTwentyMilliseconds() {
         AppTiming timing = new AppTiming();
@@ -644,6 +726,8 @@ public class ObdClientTest {
         assertEquals(expected, timing.takePending());
         assertTrue(timing.current() >= AppTiming.MIN_ATST);
         assertEquals(-1, timing.takePending());
+        timing.onAdapterReset();
+        assertEquals("a lowered value too", expected, timing.takePending());
         timing.onNoDataAfterAnswer();
         assertEquals(2 * expected, timing.takePending());
     }

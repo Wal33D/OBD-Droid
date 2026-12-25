@@ -77,9 +77,9 @@ public final class LiveValues {
 
     /**
      * Every Service 01 value the live data list shows: vehicle values, custom values and phone
-     * sensors, ordered by PID. Left out: the supported-PID bitmaps, and custom or sensor values whose definition
-     * was unregistered (a sensor switched off, a custom value deleted), since the store keeps a
-     * value until its service is cleared.
+     * sensors, ordered by PID. Left out: the supported-PID bitmaps, and any custom or sensor value
+     * without a definition. The store drops those readings with their definition (a sensor switched
+     * off, a custom value deleted); one that arrives just then is not shown either.
      */
     public static List<DecodedValue> shown(ValueStore store) {
         return shown(store, LiveSelection.all());

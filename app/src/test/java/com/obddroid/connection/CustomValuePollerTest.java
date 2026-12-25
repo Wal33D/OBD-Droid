@@ -10,7 +10,6 @@ import static org.junit.Assert.fail;
 import com.obddroid.connection.ObdLink.CustomValue;
 import com.obddroid.link.ObdResult;
 import com.obddroid.link.decode.DecodedValue;
-import com.obddroid.link.decode.PidTable;
 import com.obddroid.link.elm.EcuMessage;
 import com.obddroid.link.elm.FrameAssembler;
 import com.obddroid.link.value.ValueDefinition;
@@ -21,11 +20,8 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
@@ -64,11 +60,13 @@ public class CustomValuePollerTest {
     private final Object events = new Object();
     private final List<String> received = new CopyOnWriteArrayList<>();
     private final List<String> statuses = new CopyOnWriteArrayList<>();
+    private LinkService service;
     private NewEngineLink link;
 
     @Before
-    public void setUp() throws IOException {
-        link = new NewEngineLink(null, Runnable::run, new NewEngineLink.Messages() {
+    public void setUp() {
+        service = new LinkService();
+        link = new NewEngineLink(null, Runnable::run, service.values(), new NewEngineLink.Messages() {
             @Override
             public String unableToConnect() {
                 return "unable to connect";
@@ -83,7 +81,8 @@ public class CustomValuePollerTest {
             public String adapterNotResponding() {
                 return "adapter not responding";
             }
-        }, table());
+        });
+        service.adopt(link);
         link.addListener(new ObdLink.Listener() {
             @Override
             public void onStatus(String status) {
@@ -392,6 +391,67 @@ public class CustomValuePollerTest {
         }
     }
 
+    /** obd-hn3: Live Data sets its custom values at every resume, mostly the same ones. */
+    @Test
+    public void theSameValuesSetAgainDoNotDisturbTheReading() throws Exception {
+        try (ServerSocket server = loopbackServer()) {
+            startVehicle(server, command -> command.equals("2101") ? "61 01 5A" : null);
+            setCustomValues(custom(BOOST, "A", "221634"), custom(OIL, "A-48", "2101"));
+            link.connectNetwork("127.0.0.1", server.getLocalPort());
+            awaitStatus("VEHICLE_CONNECTED");
+            link.startLiveData();
+            await("one value read and the other left alone", () -> link.values().isUnavailable(0x01, BOOST)
+                    && link.values().get(ValueKey.of(0x01, OIL, "value")) != null);
+
+            setCustomValues(custom(BOOST, "A", "221634"), custom(OIL, "A-48", "2101"));
+            assertTrue(link.values().isUnavailable(0x01, BOOST));
+            assertEquals(42.0, link.values().get(ValueKey.of(0x01, OIL, "value")).value(), 1e-9);
+            int sent = count("2101");
+            await("the good value read on", () -> count("2101") >= sent + 5);
+            assertEquals("the value left alone was asked again", 3, count("221634"));
+            link.disconnect();
+        }
+    }
+
+    /**
+     * obd-hn3: the store has the new definitions a moment before the link has the new requests. An
+     * answer to an old request that arrives in between is not a reading of the new definition.
+     */
+    @Test
+    public void anAnswerToAReplacedRequestIsNotPublishedUnderItsSuccessor() throws Exception {
+        for (String answer : new String[] {"62 16 34 01 F4", "NO DATA"}) {
+            tearDown();
+            setUp();
+            received.clear();
+            statuses.clear();
+            // Usable answers count at once; the third NO DATA would mark the value unavailable
+            int last = answer.equals("NO DATA") ? 3 : 1;
+            CountDownLatch replaced = new CountDownLatch(1);
+            try (ServerSocket server = loopbackServer()) {
+                startVehicle(server, command -> {
+                    if (command.equals("221634") && count("221634") == last) {
+                        awaitLatch(replaced);
+                    }
+                    return command.equals("221634") ? answer : command.equals("2101") ? "61 01 5A" : null;
+                });
+                setCustomValues(custom(BOOST, "A", "221634"), custom(OIL, "A-48", "2101"));
+                link.connectNetwork("127.0.0.1", server.getLocalPort());
+                awaitStatus("VEHICLE_CONNECTED");
+                link.startLiveData();
+                await("the request under way", () -> count("221634") == last);
+
+                link.values().register(custom(BOOST, "A*2", "221634").definition());
+                int oil = count("2101");
+                replaced.countDown();
+                // The next custom request is sent after the held answer was dealt with
+                await("the other value read on", () -> count("2101") > oil);
+                assertNull(answer, link.values().get(ValueKey.of(0x01, BOOST, "value")));
+                assertFalse(answer, link.values().isUnavailable(0x01, BOOST));
+                link.disconnect();
+            }
+        }
+    }
+
     // ---- helpers -------------------------------------------------------------------------------
 
     /** Sets this custom value and chooses it alone under "Values to read": no standard PID. */
@@ -410,15 +470,16 @@ public class CustomValuePollerTest {
         return new CustomValue(definition, request);
     }
 
-    /** What {@link LinkService#setCustomValues} does: register the definitions, then tell the link. */
     private void setCustomValues(CustomValue... values) {
-        for (ValueDefinition d : link.values().registeredDefinitions()) {
-            link.values().unregister(d.key());
+        service.setCustomValues(Arrays.asList(values));
+    }
+
+    private static void awaitLatch(CountDownLatch latch) {
+        try {
+            assertTrue(latch.await(WAIT_MS, TimeUnit.MILLISECONDS));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
-        for (CustomValue v : values) {
-            link.values().register(v.definition());
-        }
-        link.setCustomValues(values.length == 0 ? Collections.<CustomValue>emptyList() : Arrays.asList(values));
     }
 
     /** How often the vehicle was asked 0100 after the first {@code command}; 0 before that one. */
@@ -532,24 +593,6 @@ public class CustomValuePollerTest {
                 assertTrue("timed out waiting for " + what + ", received: " + received + ", statuses: "
                         + statuses, left > 0);
                 TimeUnit.NANOSECONDS.timedWait(events, left);
-            }
-        }
-    }
-
-    /** The shipped PID table, from the class path or the source tree. */
-    private static PidTable table() throws IOException {
-        try {
-            return PidTable.standard();
-        } catch (IllegalStateException e) {
-            File dir = new File("src/resources/com/obddroid/link");
-            if (!dir.exists()) {
-                dir = new File("app/src/resources/com/obddroid/link");
-            }
-            try (InputStreamReader pids = new InputStreamReader(
-                            new FileInputStream(new File(dir, "j1979-pids.tsv")), StandardCharsets.UTF_8);
-                    InputStreamReader enums = new InputStreamReader(
-                            new FileInputStream(new File(dir, "j1979-enums.tsv")), StandardCharsets.UTF_8)) {
-                return PidTable.parse(pids, enums);
             }
         }
     }

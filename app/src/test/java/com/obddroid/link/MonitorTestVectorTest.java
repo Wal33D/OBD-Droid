@@ -442,7 +442,8 @@ public class MonitorTestVectorTest {
                 .expect("ATSP3", "OK\r\r>").expect("ATI", "ELM327 v1.5\r\r>").expect("AT@1", "?\r\r>")
                 .expect("ATRV", "12.6V\r\r>")
                 .expect("0100", "BUS INIT: ...OK\r41 00 BE 3E B8 10\r\r>")
-                .expect("ATDPN", "3\r\r>");
+                .expect("ATDPN", "3\r\r>")
+                .expect("ATH1", "OK\r\r>").expect("0100", "48 6B 10 41 00 BE 3E B8 10 C8\r\r>").expect("ATH0", "OK\r\r>");
         ObdClient c = client(t, LinkOptions.builder().preferredProtocol(ElmProtocol.ISO_9141_2)
                 .readVinAtInit(false).build());
         InitResult r = c.initialize();

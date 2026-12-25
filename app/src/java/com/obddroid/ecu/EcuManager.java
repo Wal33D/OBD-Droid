@@ -3,6 +3,7 @@ package com.obddroid.ecu;
 import com.obddroid.connection.LinkService;
 import com.obddroid.connection.ObdLink;
 import com.obddroid.link.decode.DecodedValue;
+import com.obddroid.link.elm.EcuMessage;
 import com.obddroid.link.value.ValueKey;
 import com.obddroid.link.value.ValueStore;
 
@@ -122,14 +123,7 @@ public class EcuManager {
             if (link != null) {
                 Set<Integer> ecuAddresses = link.ecuAddresses();
                 log.info("EcuManager: Loading " + ecuAddresses.size() + " ECU addresses from the link");
-                for (Integer address : ecuAddresses) {
-                    if (!ecuMap.containsKey(address)) {
-                        EcuInfo ecu = new EcuInfo(address);
-                        ecuMap.put(address, ecu);
-                        log.info("EcuManager: Added ECU at address " + ecu.getAddressHex());
-                        notifyEcuDiscovered(ecu);
-                    }
-                }
+                addEcus(ecuAddresses);
             }
         } catch (Exception e) {
             log.warning("EcuManager: Error loading ECU addresses: " + e.getMessage());
@@ -182,14 +176,20 @@ public class EcuManager {
     private void onEcuAddressChange(Set<Integer> addresses) {
         log.info("EcuManager: Received ECU addresses: " + addresses);
 
-        synchronized (this) {
-            for (Integer address : addresses) {
-                if (!ecuMap.containsKey(address)) {
-                    EcuInfo ecu = new EcuInfo(address);
-                    ecuMap.put(address, ecu);
-                    log.info("EcuManager: Discovered new ECU at address " + ecu.getAddressHex());
-                    notifyEcuDiscovered(ecu);
-                }
+        addEcus(addresses);
+    }
+
+    /**
+     * Lists an ECU for each address not listed yet. {@link EcuMessage#UNKNOWN_ECU} stands for a
+     * reply without an address, so it is never listed.
+     */
+    synchronized void addEcus(Set<Integer> addresses) {
+        for (int address : addresses) {
+            if (address != EcuMessage.UNKNOWN_ECU && !ecuMap.containsKey(address)) {
+                EcuInfo ecu = new EcuInfo(address);
+                ecuMap.put(address, ecu);
+                log.info("EcuManager: Added ECU at address " + ecu.getAddressHex());
+                notifyEcuDiscovered(ecu);
             }
         }
     }
@@ -356,6 +356,9 @@ public class EcuManager {
 
         for (Map.Entry<Integer, com.obddroid.services.EcuDiscoveryService.EcuDiscoveryInfo> entry : discoveryData.entrySet()) {
             int address = entry.getKey();
+            if (address == EcuMessage.UNKNOWN_ECU) {
+                continue; // a reply without an address is not an ECU
+            }
             com.obddroid.services.EcuDiscoveryService.EcuDiscoveryInfo info = entry.getValue();
 
             // Get or create ECU

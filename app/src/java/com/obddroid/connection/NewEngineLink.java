@@ -33,6 +33,7 @@ import com.obddroid.link.decode.PidTable;
 import com.obddroid.link.decode.SupportedPids;
 import com.obddroid.link.decode.VehicleInfo;
 import com.obddroid.link.demo.DemoAdapter;
+import com.obddroid.link.elm.EcuMessage;
 import com.obddroid.link.poll.PollPlan;
 import com.obddroid.link.value.ValueStore;
 
@@ -42,6 +43,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.Executor;
 import java.util.function.Function;
 import java.util.function.IntSupplier;
@@ -334,13 +336,34 @@ public final class NewEngineLink extends AbstractObdLink {
     private void onEngineState(LinkState state) {
         fireStatus(state.name());
         if (state == LinkState.VEHICLE_CONNECTED || state == LinkState.ECU_SELECTED) {
-            SupportedPids pids = link.supportedPids();
-            if (pids != null && !pids.ecus().isEmpty()) {
-                fireEcuAddresses(pids.ecus());
-            }
+            reportEcus(link.supportedPids());
             customValues.vehicleConnected();
             resumeLiveData();
         }
+    }
+
+    /** Tells the listeners which ECUs answered; nothing while no address is known. */
+    void reportEcus(SupportedPids pids) {
+        Set<Integer> known = knownEcus(pids);
+        if (!known.isEmpty()) {
+            fireEcuAddresses(known);
+        }
+    }
+
+    /**
+     * The ECU addresses in {@code pids}, ascending. Replies read with headers off carry no
+     * address; the engine files them under {@link EcuMessage#UNKNOWN_ECU}, which is no ECU and is
+     * left out (docs/protocol-spec.md 4.5).
+     *
+     * @param pids null before the engine has read them
+     */
+    static Set<Integer> knownEcus(SupportedPids pids) {
+        if (pids == null) {
+            return Collections.emptySet();
+        }
+        Set<Integer> known = new TreeSet<>(pids.ecus());
+        known.remove(EcuMessage.UNKNOWN_ECU);
+        return Collections.unmodifiableSet(known);
     }
 
     /** Turns the engine states of one adapter connection into the app's, while it is the current one. */
@@ -557,8 +580,7 @@ public final class NewEngineLink extends AbstractObdLink {
 
     @Override
     public Set<Integer> ecuAddresses() {
-        SupportedPids pids = link.supportedPids();
-        return pids != null ? pids.ecus() : Collections.emptySet();
+        return knownEcus(link.supportedPids());
     }
 
     @Override

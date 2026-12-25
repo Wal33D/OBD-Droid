@@ -16,7 +16,10 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import threading
+import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -1259,6 +1262,159 @@ class BlameGateTest(GateTestCase):
         code, out = call(blame_check.main, "--repo", shallow)
         self.assertEqual(code, pc.EXIT_ERROR, out)
         self.assertIn("unshallow", out)
+
+
+class BlameJobsTest(GateTestCase):
+    """obd-51z: --jobs changes when the git blame calls run, and nothing else."""
+
+    LINK = "app/src/java/com/obddroid/link/"
+
+    def blame(self, *extra, repo=None):
+        return call(blame_check.main, "--repo", repo or self.repo, "--base", "main", "--no-upstream", *extra)
+
+    def same_for_every_jobs(self, *extra, repo=None):
+        serial = self.blame("--jobs", "1", *extra, repo=repo)
+        for jobs in ("2", "3", "4"):
+            self.assertEqual(self.blame("--jobs", jobs, *extra, repo=repo), serial)
+        self.assertEqual(self.blame(*extra, repo=repo), serial)
+        return serial
+
+    def clean_files(self, count=9):
+        for n in range(count):
+            text = CLEAN_SRC.replace("Clean", "Clean%d" % n).replace("ringBuffer", "ringBuffer%d" % n)
+            write(self.repo, self.LINK + "Clean%d.java" % n, text)
+
+    def copied_files(self):
+        body = "\n".join(DERIVED_SRC.splitlines()[5:15])
+        for name in ("Alpha", "Copied", "Zulu"):
+            write(self.repo, self.LINK + name + ".java", "class %s {\n%s\n}\n" % (name, body))
+
+    def git_failing_on(self, *names):
+        """Patch blame_check's git: blaming a file with one of these names is a git error.
+
+        Returns the list the blamed paths are recorded in.
+        """
+        real, asked = pc.git, []
+
+        def git(repo, *args, **kwargs):
+            if args[0] == "blame":
+                asked.append(args[-1])
+                if os.path.basename(args[-1]) in names:
+                    # A path the commit does not hold: git itself fails, and names it.
+                    args = args[:-1] + (args[-1] + ".missing",)
+            return real(repo, *args, **kwargs)
+
+        patcher = mock.patch.object(pc, "git", git)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return asked
+
+    def test_passing_tree(self):
+        self.clean_files()
+        commit(self.repo, "clean")
+        code, out = self.same_for_every_jobs()
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("blame: 9 file(s)", out)
+
+    def test_failing_tree(self):
+        self.clean_files()
+        self.copied_files()
+        commit(self.repo, "copied")
+        code, out = self.same_for_every_jobs("--show")
+        self.assertEqual(code, pc.EXIT_FAIL, out)
+        failed = [line.split(":")[0] for line in out.splitlines() if line.startswith("FAIL ")]
+        self.assertEqual(failed, ["FAIL " + self.LINK + n + ".java" for n in ("Alpha", "Copied", "Zulu")])
+
+    def test_records_come_in_path_order_when_a_later_blame_ends_first(self):
+        later_done = threading.Event()
+
+        def fake(repo, rev, path):
+            if path == "a":
+                self.assertTrue(later_done.wait(30), "the second blame never ran beside the first")
+            else:
+                later_done.set()
+            return [{"text": path}]
+
+        with mock.patch.object(blame_check, "blame_file", fake):
+            got = list(blame_check.blame_files(self.repo, "HEAD", ["a", "b", "c"], 2))
+        self.assertEqual(got, [(p, [{"text": p}]) for p in ("a", "b", "c")])
+
+    def test_no_more_than_jobs_blames_at_once(self):
+        lock, running, peak = threading.Lock(), [0], [0]
+
+        def fake(repo, rev, path):
+            with lock:
+                running[0] += 1
+                peak[0] = max(peak[0], running[0])
+            time.sleep(0.01)
+            with lock:
+                running[0] -= 1
+            return []
+
+        with mock.patch.object(blame_check, "blame_file", fake):
+            for jobs in (1, 2, 4):
+                peak[0] = 0
+                self.assertEqual(len(list(blame_check.blame_files(self.repo, "HEAD", list("abcdefghijkl"), jobs))), 12)
+                self.assertLessEqual(peak[0], jobs)
+
+    def test_git_error_in_one_file_exits_2_and_names_it(self):
+        self.clean_files()
+        self.copied_files()  # a finding elsewhere does not hide the error
+        commit(self.repo, "copied")
+        self.git_failing_on("Clean4.java")
+        code, out = self.same_for_every_jobs()
+        self.assertEqual(code, pc.EXIT_ERROR, out)
+        self.assertIn("blame: ERROR: git blame", out)
+        self.assertIn(self.LINK + "Clean4.java", out)
+        self.assertNotIn("PASS", out)
+
+    def test_the_first_error_in_path_order_is_the_one_reported(self):
+        self.clean_files()
+        commit(self.repo, "clean")
+        self.git_failing_on("Clean2.java", "Clean3.java")
+        code, out = self.same_for_every_jobs()
+        self.assertEqual(code, pc.EXIT_ERROR, out)
+        self.assertIn("Clean2.java", out)
+        self.assertNotIn("Clean3.java", out)
+
+    def test_an_error_drops_the_blames_that_have_not_started(self):
+        self.clean_files(60)
+        commit(self.repo, "clean")
+        asked = self.git_failing_on("Clean0.java")
+        code, out = self.blame("--jobs", "2")
+        self.assertEqual(code, pc.EXIT_ERROR, out)
+        self.assertLess(len(asked), 60)
+
+    def test_shallow_clone(self):
+        self.clean_files()
+        commit(self.repo, "clean")
+        shallow = os.path.join(self.tmp, "shallow")
+        subprocess.run(
+            ["git", "clone", "-q", "--depth", "1", "--branch", "feature", "file://" + self.repo, shallow],
+            check=True,
+        )
+        code, out = self.same_for_every_jobs("--base", "HEAD", repo=shallow)
+        self.assertEqual(code, pc.EXIT_ERROR, out)
+        self.assertEqual(out.count("UNVERIFIED "), 9, out)
+        self.assertIn("unshallow", out)
+
+    def test_two_gates_at_once(self):
+        self.clean_files()
+        self.copied_files()
+        commit(self.repo, "copied")
+        cmd = [sys.executable, blame_check.__file__, "--repo", self.repo, "--base", "main", "--no-upstream"]
+        alone = subprocess.run(cmd + ["--jobs", "1"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.assertEqual(alone.returncode, pc.EXIT_FAIL, alone.stdout)
+        gates = [subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) for _ in range(2)]
+        for gate in gates:
+            out, _ = gate.communicate()
+            self.assertEqual((gate.returncode, out), (alone.returncode, alone.stdout))
+
+    def test_jobs_outside_1_to_4_is_refused(self):
+        for jobs in ("0", "5", "-1", "many"):
+            with self.assertRaises(SystemExit) as caught, contextlib.redirect_stderr(io.StringIO()):
+                blame_check.main(["--repo", self.repo, "--jobs", jobs])
+            self.assertEqual(caught.exception.code, pc.EXIT_ERROR)
 
 
 # ------------------------------------------------------------------------ path

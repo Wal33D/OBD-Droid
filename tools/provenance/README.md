@@ -79,7 +79,8 @@ and the script exits non-zero: the MR does not land. Path-gate `REVIEW` lines pa
 printed as `REVIEW-FOR-MAYOR`, and with `--notify-mayor` are mailed to `mayor/` in one
 mail per run. The land-bot holds a merge request with such a line, `land: PASS`
 included, until the mayor's sign-off is on the bead. `--offline` and `--no-upstream`
-pass through to the overlap gate; `--no-unshallow` skips the fetch.
+pass through to the overlap gate, `--jobs` to the blame gate; `--no-unshallow` skips the
+fetch.
 
 ### Review lines on every merge request
 
@@ -297,6 +298,10 @@ python3 tools/provenance/blame_check.py   --base origin/main --integrator
   `--count-vocabulary` (or `--all-lines`) counts them.
 - **Shallow clones.** Blame cannot see past a shallow boundary. Lines blamed on it are
   reported as `UNVERIFIED` and the gate exits 2.
+- **Blame jobs** (obd-51z). `blame_check.py --jobs N` runs N `git blame` processes at
+  once: 1 to 4, default 4. It changes only when they run. Files are judged and printed
+  in the same order, so the output is the same for every N, and an error in one file
+  still exits 2 and names it. `--jobs 1` is the serial run.
 
 ## Clean-room search
 

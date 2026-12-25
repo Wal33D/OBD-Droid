@@ -85,8 +85,15 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
             scanService.setProgressListener(ScanActivity.this);
             serviceBound = true;
 
-            // If scan is already running, update UI
-            if (scanService.isScanning()) {
+            // Asked after registering: a scan that finishes right now is either found here or
+            // reported to this screen (obd-e04).
+            ScanReport unseen = ScanResultsManager.getInstance(ScanActivity.this).takeUnshownScan();
+            if (unseen != null) {
+                totalStages = unseen.getStageResults().size();
+                progressBar.setMax(totalStages);
+                showResult(unseen);
+            } else if (scanService.isScanning()) {
+                // If scan is already running, update UI
                 onScanStartInProgress();
             }
         }
@@ -193,6 +200,20 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
         setMenuItemEnabled(R.id.action_analyze_ai, false);
         setMenuItemEnabled(R.id.action_share_report, false);
         setMenuItemEnabled(R.id.action_ask_copilot, false);
+
+        // The menu can be created after the service connected and showed a result
+        if (lastReport != null) {
+            enableResultActions(lastReport);
+        }
+    }
+
+    private void enableResultActions(ScanReport report) {
+        setMenuItemEnabled(R.id.action_start_scan, true);
+        setMenuItemEnabled(R.id.action_analyze_ai, true);
+        setMenuItemEnabled(R.id.action_ask_copilot, true);
+        // Nothing is uploaded here: CoPilot sends the latest scan with the user's next message,
+        // and only when CoPilot is on and its privacy dialog was accepted (obd-jln.6)
+        setMenuItemEnabled(R.id.action_share_report, ensureReportArtifacts(report) != null);
     }
 
     private void setMenuItemEnabled(int menuItemId, boolean enabled) {
@@ -330,41 +351,31 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
     @Override
     public void onScanCompleted(ScanReport report) {
         runOnUiThread(teardown.whileOpen(() -> {
-            this.lastReport = report;
-
-            // Store scan results for CoPilot access
-            ScanResultsManager.getInstance(this).storeScanReport(report);
-
-            progressBar.setProgress(totalStages);
-            progressPercentage.setText(R.string.scan_percent_done);
-            progressText.setText(R.string.scan_scan_complete);
-            currentStageText.setText(getString(R.string.scan_duration_seconds_format, String.valueOf(report.getTotalDurationMs() / 1000.0)));
-
-            vehicleDetails.setText(R.string.scan_completed_successfully);
-
-            // Show results
-            resultsCard.setVisibility(View.VISIBLE);
-            resultsSummary.setText(report.getSummary());
-
-            // Update buttons
-            
-            
-            setMenuItemEnabled(R.id.action_start_scan, true);
-            setMenuItemEnabled(R.id.action_analyze_ai, true);
-            setMenuItemEnabled(R.id.action_ask_copilot, true);
-
-            ReportArtifacts artifacts = ensureReportArtifacts(report);
-            if (artifacts != null) {
-                setMenuItemEnabled(R.id.action_share_report, true);
-                // Nothing is uploaded here: CoPilot sends the latest scan with the user's next message,
-                // and only when CoPilot is on and its privacy dialog was accepted (obd-jln.6)
-            } else {
-                setMenuItemEnabled(R.id.action_share_report, false);
-            }
-
-            showSnackbar("Scan complete! " + report.getStageResults().size() + " stages finished",
-                SnackbarHelper.MessageType.SUCCESS);
+            // The service stored the report. Marked here and not there: a screen that closes
+            // before this runs has shown nothing (obd-e04).
+            ScanResultsManager.getInstance(this).markScanShown(report.getScanId());
+            showResult(report);
         }));
+    }
+
+    private void showResult(ScanReport report) {
+        this.lastReport = report;
+
+        progressBar.setProgress(totalStages);
+        progressPercentage.setText(R.string.scan_percent_done);
+        progressText.setText(R.string.scan_scan_complete);
+        currentStageText.setText(getString(R.string.scan_duration_seconds_format, String.valueOf(report.getTotalDurationMs() / 1000.0)));
+
+        vehicleDetails.setText(R.string.scan_completed_successfully);
+
+        // Show results
+        resultsCard.setVisibility(View.VISIBLE);
+        resultsSummary.setText(report.getSummary());
+
+        enableResultActions(report);
+
+        showSnackbar("Scan complete! " + report.getStageResults().size() + " stages finished",
+            SnackbarHelper.MessageType.SUCCESS);
     }
 
     private ReportArtifacts ensureReportArtifacts(ScanReport report) {

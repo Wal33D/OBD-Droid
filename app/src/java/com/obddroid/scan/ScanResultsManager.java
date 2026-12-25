@@ -57,7 +57,7 @@ public class ScanResultsManager {
 
     private boolean indexLoaded = false;
 
-    private ScanResultsManager(Context context) {
+    ScanResultsManager(Context context) {
         this.context = context.getApplicationContext();
         File dir = new File(this.context.getFilesDir(), INDEX_DIR);
         if (!dir.exists() && !dir.mkdirs()) {
@@ -74,7 +74,8 @@ public class ScanResultsManager {
     }
 
     /**
-     * Persist the supplied scan report metadata and keep a live reference in cache.
+     * Persist the supplied scan report metadata and keep a live reference in cache. The scan counts
+     * as not shown until a scan screen shows it (obd-e04).
      */
     public synchronized void storeScanReport(ScanReport report) {
         if (report == null) {
@@ -95,6 +96,7 @@ public class ScanResultsManager {
         entry.stageCount = report.getStageResults() != null ? report.getStageResults().size() : 0;
         entry.fileId = null; // filled once upload completes
         entry.fileAttached = false;
+        entry.shown = false;
 
         // Remove any previous record for this scan
         removeEntryIfExists(entry.scanId);
@@ -103,6 +105,35 @@ public class ScanResultsManager {
 
         reportCache.put(entry.scanId, report);
         persistIndexSafe();
+    }
+
+    /** A scan screen shows this scan's result: the next screen does not show it again. */
+    public synchronized void markScanShown(String scanId) {
+        if (TextUtils.isEmpty(scanId)) {
+            return;
+        }
+        loadIndexIfNeeded();
+        ScanEntry entry = findEntry(scanId);
+        if (entry != null && !entry.shown) {
+            entry.shown = true;
+            persistIndexSafe();
+        }
+    }
+
+    /**
+     * The newest scan, if no scan screen has shown its result yet, or null. The scan counts as
+     * shown from this call on, also when its report can no longer be read.
+     */
+    public synchronized ScanReport takeUnshownScan() {
+        loadIndexIfNeeded();
+        ScanEntry entry = entries.peekFirst();
+        if (entry == null || entry.shown) {
+            return null;
+        }
+        ScanReport report = loadReport(entry);
+        entry.shown = true;
+        persistIndexSafe();
+        return report;
     }
 
     /**
@@ -651,6 +682,7 @@ public class ScanResultsManager {
         int stageCount;
         String fileId;
         boolean fileAttached;
+        boolean shown;
 
         JSONObject toJson() throws JSONException {
             JSONObject obj = new JSONObject();
@@ -670,6 +702,7 @@ public class ScanResultsManager {
                 obj.put("fileId", fileId);
             }
             obj.put("fileAttached", fileAttached);
+            obj.put("shown", shown);
             return obj;
         }
 
@@ -688,6 +721,8 @@ public class ScanResultsManager {
             entry.vehicleLabel = obj.optString("vehicleLabel", null);
             entry.fileId = obj.optString("fileId", null);
             entry.fileAttached = obj.optBoolean("fileAttached", false);
+            // Scans stored before this mark existed were stored by the screen that showed them
+            entry.shown = obj.optBoolean("shown", true);
 
             if (TextUtils.isEmpty(entry.scanId) || TextUtils.isEmpty(entry.outputDir)) {
                 return null;

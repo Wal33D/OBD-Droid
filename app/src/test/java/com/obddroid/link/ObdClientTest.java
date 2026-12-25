@@ -1103,6 +1103,67 @@ public class ObdClientTest {
         assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
     }
 
+    /** 0100 and ATDPN of a vehicle whose supported PIDs go on to 0140. */
+    private static ScriptedTransport expectWalkingVehicle(ScriptedTransport s) {
+        return s.expect("0100", "SEARCHING...\r41 00 BE 3E B8 11\r\r>").expect("ATDPN", "A6\r\r>");
+    }
+
+    /** The ranges after 0100 of the same vehicle: PIDs 21 and 42 are the ones to look for. */
+    private static ScriptedTransport expectWalk(ScriptedTransport s) {
+        return s.expect("0120", "41 20 80 01 A0 01\r\r>").expect("0140", "41 40 40 00 00 00\r\r>");
+    }
+
+    /** Spec 9: a reset on a later range; the full set of the new initialisation is not replaced. */
+    @Test
+    public void resetDuringTheWalkOfTheConnectKeepsTheSetOfTheNewInit() {
+        for (String reset : new String[] {"\r\rELM327 v1.5\r\r>", "LV RESET\r\r>"}) {
+            for (String range : new String[] {"0120", "0140"}) {
+                ScriptedTransport s = TestSupport.transport();
+                expectWalkingVehicle(expectAdapterInit(s));
+                if (range.equals("0140")) {
+                    s.expect("0120", "41 20 80 01 A0 01\r\r>");
+                }
+                s.expect(range, reset);
+                expectAdapterInit(s, "ATAT1", "AT@1", null);
+                expectWalk(expectWalkingVehicle(s));
+                TestSupport.expectEcuAddresses(s, "7E8 06 41 00 BE 3E B8 11\r\r>").expect("0902", VIN_HEADERS_OFF);
+                ObdClient client = client(s, LinkOptions.defaults());
+                Recorder recorder = new Recorder();
+                client.addListener(recorder);
+
+                InitResult r = client.initialize();
+
+                assertEquals(range, 0, s.remainingExpectations()); // and the VIN is read once
+                assertTrue(range, r.vehicleConnected());
+                assertNull(range, r.error());
+                assertTrue(range, r.supportedPids().isSupported(0x21));
+                assertTrue(range, r.supportedPids().isSupported(0x42));
+                assertTrue(range, client.supportedPids().isSupported(0x42));
+                assertEquals(range, TEST_VIN, r.vin().get(0).text());
+                assertEquals(range, LinkState.VEHICLE_CONNECTED, client.state());
+                assertEquals(range, list("SEARCHING>ADAPTER_INIT", "ADAPTER_INIT>ADAPTER_READY",
+                        "ADAPTER_READY>SEARCHING", "SEARCHING>VEHICLE_CONNECTED"), tail(recorder.states, 4));
+            }
+        }
+    }
+
+    /** The same in a discovery that the app asks for on a connected vehicle. */
+    @Test
+    public void resetDuringALaterDiscoveryKeepsTheSetOfTheNewInit() {
+        ObdClient client = connectedCan(t);
+        t.expect("0100", "41 00 BE 3E B8 11\r\r>").expect("0120", "LV RESET\r\r>");
+        expectAdapterInit(t, "ATAT1", "AT@1", null);
+        expectWalk(expectWalkingVehicle(t));
+
+        ObdResult<com.obddroid.link.decode.SupportedPids> r = client.discoverSupported(0x01);
+
+        assertEquals(0, t.remainingExpectations());
+        assertTrue(r.isOk());
+        assertTrue(r.value().isSupported(0x42));
+        assertTrue(client.supportedPids().isSupported(0x42));
+        assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
+    }
+
     /** No loop: the second reset with no good reply in between ends the link. */
     @Test
     public void secondResetInARowGivesUpTheLink() {

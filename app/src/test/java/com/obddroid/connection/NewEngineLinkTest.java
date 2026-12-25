@@ -11,11 +11,13 @@ import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.decode.Dtc;
 import com.obddroid.link.decode.PidTable;
 import com.obddroid.link.decode.SupportedPids;
+import com.obddroid.link.decode.VehicleInfo;
 import com.obddroid.link.elm.EcuMessage;
 import com.obddroid.link.elm.ElmProtocol;
 import com.obddroid.link.poll.PollPlan;
 import com.obddroid.obd.ObdProt;
 import com.obddroid.services.StateManager;
+import com.obddroid.services.VehicleManager;
 
 import org.junit.After;
 import org.junit.Before;
@@ -947,6 +949,63 @@ public class NewEngineLinkTest {
             assertEquals(Arrays.asList(ConnectionState.CONNECTING, ConnectionState.CONNECTED, ConnectionState.OFFLINE,
                     ConnectionState.CONNECTING, ConnectionState.CONNECTED), states);
             assertTrue("messages: " + messages, messages.isEmpty());
+        }
+    }
+
+    /**
+     * obd-0sp: the engine sets the adapter up again after LV RESET and reports the same states as
+     * for a new connection. The vehicle stays; connecting again forgets it.
+     */
+    @Test
+    public void anAdapterResetKeepsTheVehicleAndAReconnectForgetsIt() throws Exception {
+        String vin = "TESTTESTTESTTESTA"; // made up, not a real vehicle
+        VehicleManager vehicles = VehicleManager.getInstance();
+        LinkService service = new LinkService();
+        vehicles.followAdapter(service);
+        service.adopt(link);
+        // As the screens do
+        ObdLink.Listener screen = new ObdLink.Listener() {
+            @Override
+            public void onStatus(String status) {
+                vehicles.setECUConnectionState(VehicleStatus.of(status));
+            }
+        };
+        service.addListener(screen);
+        AtomicBoolean supplyDips = new AtomicBoolean();
+        try (ServerSocket first = loopbackServer(); ServerSocket second = loopbackServer()) {
+            Thread adapter = new Thread(() -> fakeElm(first, new CopyOnWriteArrayList<>(), command -> {
+                if (command.equals("ATDPN")) {
+                    return "A6";
+                }
+                if (command.startsWith("0902") && supplyDips.getAndSet(false)) {
+                    return "LV RESET";
+                }
+                return command.startsWith("0100") ? "41 00 00 10 00 00" : null;
+            }), "fake-elm");
+            adapter.setDaemon(true);
+            adapter.start();
+            startVehicle(second, new CopyOnWriteArrayList<>());
+            link.connectNetwork("127.0.0.1", first.getLocalPort());
+            awaitStatus("VEHICLE_CONNECTED");
+            awaitQueue();
+            vehicles.setVIN(vin);
+            statuses.clear();
+
+            supplyDips.set(true);
+            link.vehicleInfo(VehicleInfo.VIN, result -> { });
+            awaitStatus("VEHICLE_CONNECTED");
+            awaitQueue();
+
+            assertEquals(Arrays.asList("ADAPTER_INIT", "ADAPTER_READY", "SEARCHING", "VEHICLE_CONNECTED"), statuses);
+            assertEquals(Arrays.asList(ConnectionState.CONNECTING, ConnectionState.CONNECTED), states);
+            assertEquals(vin, vehicles.getCurrentVIN());
+
+            link.connectNetwork("127.0.0.1", second.getLocalPort());
+            assertNull(vehicles.getCurrentVIN());
+        } finally {
+            service.removeListener(screen);
+            vehicles.clearVehicle();
+            vehicles.setECUConnectionState(VehicleStatus.NONE);
         }
     }
 

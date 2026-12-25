@@ -23,8 +23,10 @@ import java.util.regex.Pattern;
  *   <li>NUL, other control bytes and non-ASCII bytes dropped before line parsing (Q-04, Q-08);</li>
  *   <li>echo lines equal to the command dropped, even after {@code ATE0} (Q-02, ELM-02);</li>
  *   <li>bytes left over after the prompt, or sent with no command outstanding, discarded as
- *       unsolicited before the next command (Q-05); a start banner among them is remembered as a
- *       restart of the adapter ({@link #restartSeen()}, section 9);</li>
+ *       unsolicited before the next command (Q-05); a start banner or {@code LV RESET} among them
+ *       is remembered as a restart of the adapter ({@link #restartSeen()}, section 9);</li>
+ *   <li>a start banner in the reply to a command that did not ask for it ends that command as
+ *       {@link ElmStatus#ADAPTER_RESET} and is remembered too (section 9);</li>
  *   <li>{@code SEARCHING...} extends the wait to 15 s (spec 4.2 step 11, section 9);</li>
  *   <li>response-pending lines {@code 7F xx 78} restart the wait; after 5 in a row the wait is
  *       no longer extended (spec 4.4, NRC-01, Q-14);</li>
@@ -50,6 +52,8 @@ public final class ElmSession {
     private static final int MAX_DRAIN_READS = 256;
     /** The line an adapter sends when it starts: {@code ELM327 v1.5}. */
     private static final Pattern START_BANNER = Pattern.compile("ELM327\\s*v\\d.*", Pattern.CASE_INSENSITIVE);
+    /** {@code LV RESET}, compact: the adapter reset itself because its supply dipped. */
+    private static final String LOW_VOLTAGE_RESET = "LVRESET";
     private static final Pattern PENDING_PLAIN = Pattern.compile("7F[0-9A-F]{2}78");
     private static final Pattern PENDING_CAN_HEADER =
             Pattern.compile("(?:[0-9A-F]{3}|[0-9A-F]{8})037F[0-9A-F]{2}78(?:[0-9A-F]{2})*");
@@ -77,8 +81,10 @@ public final class ElmSession {
     private boolean owedBanner;
     /** An unsolicited line whose end has not arrived yet. */
     private final StringBuilder unsolicitedLine = new StringBuilder();
-    /** An unsolicited start banner arrived: the adapter is back on its defaults. */
+    /** The adapter reset itself: it is back on its defaults. */
     private boolean restarted;
+    /** The initialisation is under way: a start banner belongs to its reset or to the connect. */
+    private boolean bannerExpected;
     /** An interrupt taken off the thread by an uninterrupted command, to be put back. */
     private boolean heldInterrupt;
 
@@ -128,10 +134,11 @@ public final class ElmSession {
     }
 
     /**
-     * Whether the adapter has restarted by itself since {@link #forgetRestart()}: it sent its start
-     * banner, {@code ELM327} and a version, with no command to answer (spec section 9). What is
-     * waiting to be read is looked at first and discarded as unsolicited (Q-05). The late answer to
-     * an {@code ATZ}, {@code ATWS} or {@code ATI} that timed out or was cancelled does not count.
+     * Whether the adapter has restarted by itself since {@link #forgetRestart()} (spec section 9):
+     * it sent its start banner, {@code ELM327} and a version, or {@code LV RESET}, with no command
+     * to answer, or a command ended as {@link ElmStatus#ADAPTER_RESET}. What is waiting to be read
+     * is looked at first and discarded as unsolicited (Q-05). The answer to an {@code ATZ},
+     * {@code ATWS} or {@code ATI}, in time or late, does not count.
      *
      * @return false as well when the link is lost or the calling thread is interrupted
      */
@@ -139,9 +146,18 @@ public final class ElmSession {
         return !linkLost && awaitOwedPrompt(false) == null && discardUnsolicited() && restarted;
     }
 
-    /** The adapter has its settings (again): only a banner that arrives from now on is a restart. */
+    /**
+     * The initialisation begins: until {@link #forgetRestart()} a start banner in a reply is a line
+     * like any other, because it belongs to the reset or to the connect (Q-16).
+     */
+    public synchronized void expectBanner() {
+        bannerExpected = true;
+    }
+
+    /** The adapter has its settings (again): only a reset that is seen from now on is a restart. */
     public synchronized void forgetRestart() {
         restarted = false;
+        bannerExpected = false;
     }
 
     /**
@@ -410,7 +426,8 @@ public final class ElmSession {
         if (line.isEmpty()) {
             return;
         }
-        if (START_BANNER.matcher(line).matches() && !(promptOwed && owedBanner)) {
+        boolean banner = START_BANNER.matcher(line).matches() && !(promptOwed && owedBanner);
+        if (banner || LOW_VOLTAGE_RESET.equals(Hex.compact(line))) {
             restarted = true;
         }
         if (!quiet) {
@@ -484,6 +501,10 @@ public final class ElmSession {
             if (Hex.compact(line).equals(echo)) {
                 return;
             }
+            if (START_BANNER.matcher(line).matches() && !owedBanner && !bannerExpected) {
+                adapterReset();
+                return;
+            }
             switch (ElmStatus.kindOf(line)) {
                 case INFO:
                     if (Hex.compact(line).startsWith("SEARCHING")) {
@@ -491,8 +512,11 @@ public final class ElmSession {
                     }
                     return;
                 case STATUS:
-                    if (status == null) {
-                        status = ElmStatus.statusOf(line);
+                    ElmStatus word = ElmStatus.statusOf(line);
+                    if (word == ElmStatus.ADAPTER_RESET) {
+                        adapterReset();
+                    } else if (status == null) {
+                        status = word;
                     }
                     return;
                 default:
@@ -506,6 +530,12 @@ public final class ElmSession {
                 return;
             }
             data.add(line);
+        }
+
+        /** Whatever else the reply says, the adapter is on its defaults now. */
+        private void adapterReset() {
+            status = ElmStatus.ADAPTER_RESET;
+            restarted = true;
         }
 
         ElmReply finish(ElmStatus finalStatus) {

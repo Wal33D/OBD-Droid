@@ -62,6 +62,8 @@ public final class ObdClient {
     static final String NON_CAN_SERVICE_08_DATA = "0000000000";
     /** Timeouts in a row after which the link counts as lost (spec 9). */
     public static final int MAX_CONSECUTIVE_TIMEOUTS = 3;
+    /** Adapter resets with no good reply in between after which the link counts as lost (spec 9). */
+    public static final int MAX_CONSECUTIVE_RESETS = 2;
     /** Service 01 PIDs per request on CAN [J1979]. */
     public static final int MAX_PIDS_PER_REQUEST = 6;
 
@@ -88,6 +90,8 @@ public final class ObdClient {
     private final AppTiming appTiming = new AppTiming();
     private Boolean multiPid;
     private int consecutiveTimeouts;
+    /** Times the adapter reset itself since it last completed a request of the app. */
+    private int consecutiveResets;
     private int consecutiveErrors;
     private int consecutiveNoBus;
     private boolean reinitializing;
@@ -277,6 +281,7 @@ public final class ObdClient {
         // The reset below (or the adapter's own, spec 9) clears the header and the filter in the adapter.
         selectedEcu = EcuMessage.UNKNOWN_ECU;
         replyFilterSet = false;
+        session.expectBanner();
         setState(LinkState.ADAPTER_INIT);
         int drained = session.drain(DRAIN_SILENCE_MILLIS, DRAIN_MAX_MILLIS);
         if (connectCancelled()) {
@@ -1175,6 +1180,7 @@ public final class ObdClient {
             }
             return ObdResult.failure(errorOf(f.status()));
         }
+        consecutiveResets = 0;
         publishSelection();
         return ObdResult.ok(ecu);
     }
@@ -1194,6 +1200,7 @@ public final class ObdClient {
         if (!r.isOk()) {
             return ObdResult.failure(errorOf(r.status())); // nothing to publish: the selection stands
         }
+        consecutiveResets = 0;
         publishSelection();
         return ObdResult.ok(EcuMessage.UNKNOWN_ECU);
     }
@@ -1240,12 +1247,16 @@ public final class ObdClient {
     /**
      * Sends any AT or OBD command and returns the adapter's reply lines, headers included,
      * before decoding (spec C14). The layer's own state (headers, unsupported commands) follows.
+     * If the adapter resets itself instead of answering, the reply is {@link ElmStatus#ADAPTER_RESET}
+     * and the initialisation runs before the next request (spec 9).
      */
     public synchronized ElmReply raw(String command, long timeoutMillis) {
         if (!readyAfterRestart()) {
             return ElmReply.synthetic(command, ElmStatus.ADAPTER_RESET);
         }
-        return send(command, timeoutMillis);
+        ElmReply reply = send(command, timeoutMillis);
+        noteCompleted(reply.status());
+        return reply;
     }
 
     /** Closes the transport. The client cannot be used afterwards. */
@@ -1347,8 +1358,9 @@ public final class ObdClient {
 
     /**
      * Sends an OBD request with the error handling of spec 9: one resend after STOPPED or a
-     * timeout; link lost after three timeouts in a row; re-init after an adapter reset, also one
-     * that happened since the last request ({@link #readyAfterRestart});
+     * timeout; link lost after three timeouts in a row; re-init after an adapter reset
+     * ({@link #recoverFromReset}), also one that happened since the last request
+     * ({@link #readyAfterRestart});
      * protocol detection once more after CAN ERROR. {@code data_disable_max} replies in a row that
      * the vehicle bus cannot be reached mean {@link LinkState#NO_VEHICLE_DATA} (spec 10).
      */
@@ -1364,9 +1376,14 @@ public final class ObdClient {
         if (!readyAfterRestart()) {
             return restartedResponse(request);
         }
-        applyTiming();
+        if (applyTiming() == ElmStatus.ADAPTER_RESET && !readyAfterRestart()) {
+            return restartedResponse(request);
+        }
         ElmReply reply = send(request, timeoutMillis);
         if (reply.status() == ElmStatus.STOPPED || reply.status() == ElmStatus.TIMEOUT) {
+            if (!readyAfterRestart()) { // the banner may come after the timeout
+                return restartedResponse(request);
+            }
             log.debug("resending " + request + " after " + reply.status());
             reply = send(request, timeoutMillis);
         }
@@ -1379,11 +1396,12 @@ public final class ObdClient {
         } else if (status != ElmStatus.CANCELLED) {
             consecutiveTimeouts = 0;
         }
+        noteCompleted(status);
         if (status == ElmStatus.BUFFER_FULL) {
             pollingSlowed = true;
         }
         if (status == ElmStatus.ADAPTER_RESET && !reinitializing) {
-            reinitialize();
+            recoverFromReset();
             return new ObdResponse(ObdError.ADAPTER_RESET, status, Collections.<EcuMessage>emptyList(), reply);
         }
         if (status == ElmStatus.CAN_ERROR && redetectOnCanError && !reinitializing) {
@@ -1491,14 +1509,13 @@ public final class ObdClient {
         sendRestoring("ATH0", AT_TIMEOUT_MILLIS);
     }
 
-    private void applyTiming() {
+    /** Sends a pending {@code ATST} value; the status of its reply, or null if there was none to send. */
+    private ElmStatus applyTiming() {
         if (timing != LinkOptions.AdaptiveTiming.APP) {
-            return;
+            return null;
         }
         int value = appTiming.takePending();
-        if (value >= 0) {
-            send("ATST" + Hex.byteHex(value), AT_TIMEOUT_MILLIS);
-        }
+        return value < 0 ? null : send("ATST" + Hex.byteHex(value), AT_TIMEOUT_MILLIS).status();
     }
 
     private long normalTimeout() {
@@ -1525,20 +1542,52 @@ public final class ObdClient {
     }
 
     /**
-     * To be called before a request goes out: if the adapter restarted by itself since the last one,
-     * it is back on its defaults, and the initialisation runs again first (spec 9).
+     * To be called before a request goes out: if the adapter restarted by itself since its last
+     * initialisation, it is back on its defaults, and the initialisation runs again first (spec 9).
      *
      * @return false when the request must not be sent after that, because it was meant for what the
-     *     restart ended (one selected ECU, headers on), or because no vehicle is connected now
+     *     restart ended (one selected ECU, headers on), or because no vehicle is connected now, or
+     *     the link was given up
      */
     private boolean readyAfterRestart() {
         if (reinitializing || isLinkGone() || Thread.currentThread().isInterrupted() || !session.restartSeen()) {
             return true;
         }
-        log.debug("the adapter restarted by itself: initialising it again");
         boolean settingsNeeded = selectedEcu != EcuMessage.UNKNOWN_ECU || session.headersOn();
-        reinitialize();
+        do {
+            recoverFromReset();
+            // Seen again: it also reset itself during steps 11-13 of the new initialisation.
+        } while (!isLinkGone() && !Thread.currentThread().isInterrupted() && session.restartSeen());
         return !settingsNeeded && state == LinkState.VEHICLE_CONNECTED;
+    }
+
+    /**
+     * The adapter reset itself: one new initialisation. If it had reset before and has not completed
+     * a request since, another one would only go round in circles: the link counts as lost.
+     */
+    private void recoverFromReset() {
+        if (isLinkGone()) {
+            return;
+        }
+        if (++consecutiveResets >= MAX_CONSECUTIVE_RESETS) {
+            log.debug("the adapter keeps resetting itself: giving up the link");
+            setState(LinkState.LINK_LOST);
+            return;
+        }
+        log.debug("the adapter reset itself: initialising it again");
+        reinitialize();
+    }
+
+    /**
+     * Ends a run of adapter resets if the adapter completed a request with this status, data or a
+     * word such as {@code NO DATA}. The requests of a re-initialisation do not count: they succeed
+     * in every round of a loop.
+     */
+    private void noteCompleted(ElmStatus status) {
+        if (!reinitializing && status != ElmStatus.ADAPTER_RESET && status != ElmStatus.TIMEOUT
+                && !status.isLinkFailure()) {
+            consecutiveResets = 0;
+        }
     }
 
     /** The answer to a request that was not sent because of {@link #readyAfterRestart}. */

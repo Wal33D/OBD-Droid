@@ -974,8 +974,9 @@ public final class ObdClient {
 
     /**
      * Snapshots a freeze frame: the DTC that stored it ({@code 02 02 frame}; none means no
-     * frame), its supported PIDs, then each PID. The snapshot is cached (spec 5.3), unless the
-     * call was cancelled before it was complete.
+     * frame), its supported PIDs, then each PID. A request that fails after the first one is
+     * reported in {@link ObdResult#ecuFailures()} and the values that were read are kept. The
+     * snapshot is cached (spec 5.3), unless the call was cancelled before it was complete.
      */
     public synchronized ObdResult<FreezeFrame> snapshotFreezeFrame(int frame) {
         ObdResult<List<DecodedValue>> dtcResult = readFreezeFrame(0x02, frame);
@@ -1010,7 +1011,12 @@ public final class ObdClient {
                     if (r.error() == ObdError.CANCELLED) {
                         return ObdResult.failure(ObdError.CANCELLED, -1, failures);
                     }
+                    if (!r.isOk() && r.ecuFailures().isEmpty()) {
+                        failures.add(requestFailure(0x02, pid, r));
+                    }
                 }
+            } else if (sp.ecuFailures().isEmpty()) {
+                failures.add(requestFailure(0x02, 0x00, sp));
             }
         }
         lastFreezeFrame = new FreezeFrame(frame, dtc, values, clock.nowMillis());
@@ -1168,11 +1174,16 @@ public final class ObdClient {
             } else if (r.error() == ObdError.LINK_LOST || r.error() == ObdError.CANCELLED) {
                 return ObdResult.failure(r.error(), -1, failures);
             } else if (r.ecuFailures().isEmpty()) {
-                failures.add(new EcuFailure(EcuMessage.UNKNOWN_ECU, r.error(), 0x06, r.nrc(),
-                        "06 " + Hex.byteHex(number) + ": " + r.error()));
+                failures.add(requestFailure(0x06, number, r));
             }
         }
         return ObdResult.ok(tests, failures);
+    }
+
+    /** One request of several that failed as a whole; the detail names it ("06 05: BUS_ERROR"). */
+    private static EcuFailure requestFailure(int service, int number, ObdResult<?> r) {
+        return new EcuFailure(EcuMessage.UNKNOWN_ECU, r.error(), service, r.nrc(),
+                Hex.byteHex(service) + " " + Hex.byteHex(number) + ": " + r.error());
     }
 
     // ---- Service 08 (listing only) -----------------------------------------------------------

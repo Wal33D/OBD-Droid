@@ -849,6 +849,58 @@ public class ObdClientTest {
     }
 
     @Test
+    public void aFreezeFramePidThatFailsIsReportedAndTheOthersKept() {
+        ObdClient client = connectedCan(t);
+        t.expect("020200", "42 02 00 01 00\r\r>")
+                .expect("020000", "42 00 00 08 18 00 00\r\r>") // PIDs 05, 0C and 0D
+                .expect("020500", "BUS ERROR\r\r>")
+                .expect("020C00", "42 0C 00 1A F8\r\r>")
+                .expect("020D00", "NO DATA\r\r>");
+        ObdResult<FreezeFrame> r = client.snapshotFreezeFrame(0);
+        assertTrue(r.toString(), r.isOk());
+        assertEquals("P0100", r.value().dtc().code());
+        assertEquals(2, r.value().values().size());
+        assertNumber("1726.00", r.value().values().get(1));
+        assertEquals(2, r.ecuFailures().size());
+        assertRequestFailure(ObdError.BUS_ERROR, "02 05: BUS_ERROR", r.ecuFailures().get(0));
+        assertRequestFailure(ObdError.NO_DATA, "02 0D: NO_DATA", r.ecuFailures().get(1));
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    @Test
+    public void aFailedWalkOfTheFreezeFramePidsIsReportedAndTheDtcKept() {
+        ObdClient client = connectedCan(t);
+        t.expect("020200", "42 02 00 01 00\r\r>").expect("020000", "BUS ERROR\r\r>");
+        ObdResult<FreezeFrame> r = client.snapshotFreezeFrame(0);
+        assertTrue(r.toString(), r.isOk());
+        assertEquals("P0100", r.value().dtc().code());
+        assertEquals(1, r.value().values().size());
+        assertEquals(1, r.ecuFailures().size());
+        assertRequestFailure(ObdError.BUS_ERROR, "02 00: BUS_ERROR", r.ecuFailures().get(0));
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    @Test
+    public void aFreezeFramePidThatAnEcuRefusesIsReportedOnce() {
+        ObdClient client = connectedCan(t);
+        t.expect("020200", "42 02 00 01 00\r\r>")
+                .expect("020000", "42 00 00 08 00 00 00\r\r>")
+                .expect("020500", "7F 02 12\r\r>");
+        ObdResult<FreezeFrame> r = client.snapshotFreezeFrame(0);
+        assertTrue(r.toString(), r.isOk());
+        assertEquals(1, r.ecuFailures().size());
+        assertEquals(ObdError.NEGATIVE_RESPONSE, r.ecuFailures().get(0).error());
+        assertEquals(0x12, r.ecuFailures().get(0).nrc());
+    }
+
+    private static void assertRequestFailure(ObdError error, String detail, EcuFailure f) {
+        assertEquals(EcuMessage.UNKNOWN_ECU, f.ecu());
+        assertEquals(error, f.error());
+        assertEquals(0x02, f.service());
+        assertEquals(detail, f.detail());
+    }
+
+    @Test
     public void noFreezeFrameStored() {
         ObdClient client = connectedCan(t);
         t.expect("020200", "42 02 00 00 00\r\r>");

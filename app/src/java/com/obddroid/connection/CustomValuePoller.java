@@ -129,7 +129,10 @@ final class CustomValuePoller {
         this.notBefore = clock.nowMillis();
     }
 
-    /** Replaces the values to read; their definitions are registered in the store by the caller. */
+    /**
+     * Replaces the values to read. The caller has registered these same definition objects in the
+     * store: an answer is published only while the store holds the definition it was read for.
+     */
     void setValues(List<CustomValue> values) {
         long now = clock.nowMillis();
         List<Entry> next = new ArrayList<>(values.size());
@@ -419,7 +422,11 @@ final class CustomValuePoller {
             }
         }
         ValueDefinition d = entry.definition;
-        if (publish) {
+        if ((publish || unavailable) && store.definition(d.service(), d.pid(), d.field()) != d) {
+            // The definitions are replaced in the store first and here after that (setValues): an
+            // answer that comes in between belongs to the old one and is not one of the new one's.
+            log.fine("custom value " + d.mnemonic() + " was replaced while it was read");
+        } else if (publish) {
             try {
                 store.publish(d.service(), d.pid(), d.field(), outcome.value, null);
             } catch (IllegalArgumentException e) {

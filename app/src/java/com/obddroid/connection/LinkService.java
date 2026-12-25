@@ -14,13 +14,17 @@ import com.obddroid.legacybridge.LinkSettings;
 import com.obddroid.link.Clock;
 import com.obddroid.link.decode.PidTable;
 import com.obddroid.link.value.ValueDefinition;
+import com.obddroid.link.value.ValueKey;
 import com.obddroid.link.value.ValueStore;
 import com.obddroid.services.ObdServiceCoordinator;
 import com.obddroid.ui.picker.PickerSettings;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
@@ -101,7 +105,8 @@ public final class LinkService {
         }
     };
 
-    private LinkService() {
+    /** The app uses {@link #get()}; tests make their own. */
+    LinkService() {
     }
 
     public static LinkService get() {
@@ -151,12 +156,12 @@ public final class LinkService {
         }
         ProtocolEngine wanted = selectedEngine();
         if (active == null) {
-            active = create(wanted);
+            adopt(create(wanted));
         } else if (active.engine() != wanted && isIdle(active)) {
             log.info("protocol engine: " + active.engine() + " -> " + wanted);
             active.removeListener(forwarder);
             active.dispose();
-            active = create(wanted);
+            adopt(create(wanted));
         }
         return active;
     }
@@ -174,15 +179,35 @@ public final class LinkService {
     /**
      * Replaces the user's custom values: their definitions go into the value store, and the
      * active link (and any link created later) is asked to read them.
+     *
+     * <p>Live Data sets its values at every resume, so only what changed is touched: a value that
+     * is still there and read the same way keeps its reading. One that is gone, or has another
+     * request, formula or unit, loses it ({@link ValueStore#register}). Setting the same values
+     * again does nothing; after a change, values left alone as unavailable are tried again.
+     *
+     * <p>Any thread may call this, but one call at a time: of two that overlap, the store could keep
+     * one list and the link the other.
      */
     public void setCustomValues(List<ObdLink.CustomValue> newValues) {
         List<ObdLink.CustomValue> copy = Collections.unmodifiableList(new ArrayList<>(newValues));
         ValueStore store = values;
         AbstractObdLink link;
         synchronized (this) {
-            for (ObdLink.CustomValue old : customValues) {
-                store.unregister(old.definition().key());
+            if (sameValues(customValues, copy)) {
+                return;
             }
+            Map<ValueKey, String> requests = new HashMap<>();
+            for (ObdLink.CustomValue v : copy) {
+                requests.put(v.definition().key(), v.request());
+            }
+            for (ObdLink.CustomValue old : customValues) {
+                // The store does not know the requests, so another request is a removal to it
+                ValueKey key = old.definition().key();
+                if (!old.request().equals(requests.get(key))) {
+                    store.unregister(key);
+                }
+            }
+            // Unchanged ones too: the poller publishes only under the definition the store holds
             for (ObdLink.CustomValue v : copy) {
                 store.register(v.definition());
             }
@@ -192,6 +217,35 @@ public final class LinkService {
         if (link != null) {
             link.setCustomValues(copy);
         }
+    }
+
+    /** True if both lists hold the same values, read and shown the same way, in the same order. */
+    private static boolean sameValues(List<ObdLink.CustomValue> a, List<ObdLink.CustomValue> b) {
+        if (a.size() != b.size()) {
+            return false;
+        }
+        for (int i = 0; i < a.size(); i++) {
+            if (!a.get(i).request().equals(b.get(i).request())
+                    || !sameDefinition(a.get(i).definition(), b.get(i).definition())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean sameDefinition(ValueDefinition a, ValueDefinition b) {
+        return a.source() == b.source()
+                && a.key().equals(b.key())
+                && Objects.equals(a.label(), b.label())
+                && Objects.equals(a.description(), b.description())
+                && Objects.equals(a.mnemonic(), b.mnemonic())
+                && Objects.equals(a.unitMetric(), b.unitMetric())
+                && Objects.equals(a.unitImperial(), b.unitImperial())
+                && a.decimals() == b.decimals()
+                && Double.compare(a.min(), b.min()) == 0
+                && Double.compare(a.max(), b.max()) == 0
+                && a.pollPeriodMillis() == b.pollPeriodMillis()
+                && Objects.equals(a.formula(), b.formula());
     }
 
     /** The custom values last set. */
@@ -259,11 +313,16 @@ public final class LinkService {
             ((NewEngineLink) link).setUsbSpeed(() -> PickerSettings.over(
                     PreferenceManager.getDefaultSharedPreferences(appContext)).baudRate());
         }
+        return link;
+    }
+
+    /** Makes a new link the active one: its events are forwarded and it reads the custom values. */
+    synchronized void adopt(AbstractObdLink link) {
         link.addListener(forwarder);
         if (!customValues.isEmpty()) {
             link.setCustomValues(customValues);
         }
-        return link;
+        active = link;
     }
 
     public void addListener(ObdLink.Listener listener) {

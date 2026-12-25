@@ -788,6 +788,90 @@ public class VehicleLinkTest {
         assertTrue(speed.await(WAIT, TimeUnit.SECONDS));
     }
 
+    /** obd-9ni8: the supply dips while the engine is cranked, so the check of the vehicle ends in a reset. */
+    @Test
+    public void anAdapterResetDuringTheCheckOfTheVehicleResumesThePids() throws Exception {
+        VehicleLink l = connected("010C", "NO DATA\r\r>", "010C", "NO DATA\r\r>", "010C", "NO DATA\r\r>",
+                "0100", "\r\rELM327 v1.5\r\r>");
+        expectAdapterInit(t, "ATAT1", "AT@1", null);
+        TestSupport.expectCanVehicleAgain(t);
+        answer("41 0C 1A F8", "010C");
+        states.clear();
+        CountDownLatch rpm = valuesOf(0x0C, 3);
+        l.poll(PollPlan.builder().add(0x0C, 100).build());
+        assertTrue("no polled values", rpm.await(WAIT, TimeUnit.SECONDS));
+        l.submit("sync", c -> null).get(WAIT, TimeUnit.SECONDS);
+        assertFalse(store.isUnavailable(0x01, 0x0C));
+        assertEquals(0, t.remainingExpectations());
+        assertEquals(Arrays.asList("ADAPTER_INIT", "ADAPTER_READY", "SEARCHING", "VEHICLE_CONNECTED"), states);
+        l.stopPolling().get(WAIT, TimeUnit.SECONDS);
+    }
+
+    /** Waits until nothing is left to poll: PID 0A was marked unavailable and the check after it is over. */
+    private void awaitUnavailable(VehicleLink l, CountDownLatch unavailable) throws Exception {
+        assertTrue(unavailable.await(WAIT, TimeUnit.SECONDS));
+        l.submit("sync", c -> null).get(WAIT, TimeUnit.SECONDS);
+        l.submit("sync", c -> null).get(WAIT, TimeUnit.SECONDS);
+        assertTrue(store.isUnavailable(0x01, 0x0A));
+        assertEquals(LinkState.VEHICLE_CONNECTED, l.state());
+    }
+
+    /** Released when PID 0A has become unavailable {@code times} times. */
+    private CountDownLatch unavailable(int times) {
+        CountDownLatch latch = new CountDownLatch(times);
+        store.observe(0x01, 0x0A, new ValueStore.Observer() {
+            @Override
+            public void onUnavailable(int service, int pid) {
+                latch.countDown();
+            }
+        });
+        return latch;
+    }
+
+    /** A PID the vehicle does not have is tried again after a reset, and only once. */
+    @Test
+    public void anAdapterResetResumesAPidOnlyOnce() throws Exception {
+        VehicleLink l = connected("010A", "NO DATA\r\r>", "010A", "NO DATA\r\r>", "010A", "NO DATA\r\r>",
+                "0100", "\r\rELM327 v1.5\r\r>");
+        expectAdapterInit(t, "ATAT1", "AT@1", null);
+        TestSupport.expectCanVehicleAgain(t);
+        answer("NO DATA", "010A");
+        answer("41 00 BE 3E B8 10", "0100");
+        CountDownLatch twice = unavailable(2);
+        l.poll(PollPlan.builder().add(0x0A).build());
+        awaitUnavailable(l, twice);
+        assertEquals(0, t.remainingExpectations());
+        assertEquals(6, Collections.frequency(t.sent(), "010A"));
+    }
+
+    /** The setting's own new initialisation, caused by a refused PID, must not start that PID again. */
+    @Test
+    public void aResetOnErrorsDoesNotResumeThePids() throws Exception {
+        expectAdapterInit(t);
+        expectCanVehicle(t);
+        VehicleLink l = link(null);
+        LinkOptions options = LinkOptions.builder().readVinAtInit(false).dataDisableMax(2).resetOnErrorCount(3).build();
+        assertTrue(l.connect(t, options, null).get(WAIT, TimeUnit.SECONDS).vehicleConnected());
+        answer("7F 01 12", "010A");
+        answer("41 00 BE 3E B8 10", "0100");
+        CountDownLatch once = unavailable(1);
+        states.clear();
+        // 0A is refused twice and suspended; the third refusal, of 0C, initialises the adapter again.
+        l.poll(PollPlan.builder().focus(0x0A).build());
+        awaitUnavailable(l, once);
+        l.submit("script", c -> {
+            t.expect("010C", "7F 01 12\r\r>");
+            expectAdapterInit(t, "ATAT1", "AT@1", null);
+            return TestSupport.expectCanVehicleAgain(t);
+        }).get(WAIT, TimeUnit.SECONDS);
+        assertEquals(ObdError.NEGATIVE_RESPONSE, l.readCurrent(0x0C).get(WAIT, TimeUnit.SECONDS).error());
+        l.submit("sync", c -> null).get(WAIT, TimeUnit.SECONDS);
+        assertEquals(0, t.remainingExpectations());
+        assertEquals(Arrays.asList("ADAPTER_INIT", "ADAPTER_READY", "SEARCHING", "VEHICLE_CONNECTED"), states);
+        assertTrue(store.isUnavailable(0x01, 0x0A));
+        assertEquals(2, Collections.frequency(t.sent(), "010A"));
+    }
+
     @Test
     public void aSilentVehicleIsAskedLessAndLessOften() throws Exception {
         final List<Long> waits = new CopyOnWriteArrayList<>();

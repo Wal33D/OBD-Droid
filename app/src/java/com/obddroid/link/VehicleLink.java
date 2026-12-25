@@ -148,6 +148,8 @@ public final class VehicleLink {
     private boolean asleep;
     /** The vehicle fell silent, or was never reached, and has not been connected since. */
     private boolean silent;
+    /** {@link ObdClient#adapterRestarts} when the vehicle was last seen connected. */
+    private int restartsSeen;
     private long recheckDelay;
     private long recheckAt;
     private LinkState clientState = LinkState.DISCONNECTED;
@@ -176,10 +178,13 @@ public final class VehicleLink {
                 silent = false;
                 resumePlannedPids(); // they were suspended because the vehicle was silent
                 pollingStopped = false; // report that the vehicle is back, polled or not
+            } else if (isVehicleConnected() && client.adapterRestarts() != restartsSeen) {
+                resumePlannedPids(); // what reset the adapter may have kept the vehicle from answering
             } else if (current == LinkState.LINK_LOST || current == LinkState.DISCONNECTED) {
                 forgetVehicle(); // before the listeners hear of it
             }
             if (isVehicleConnected()) {
+                restartsSeen = client.adapterRestarts(); // one reset resumes the PIDs once
                 snapshot(); // a listener may ask for the supported PIDs at once
             }
             publishState();
@@ -340,6 +345,7 @@ public final class VehicleLink {
             poller = new Poller(c, store, clock, log);
             poller.setPlan(plan);
             pollIdle = false;
+            restartsSeen = 0;
             InitResult r = c.initialize();
             if (wanted.ended) {
                 return endedResult();
@@ -655,17 +661,19 @@ public final class VehicleLink {
             long next;
             try {
                 next = recheck ? recheckVehicle() : poller.runOnce();
-                if (next == Poller.IDLE && anyPlannedPidSuspended()) {
-                    client.checkVehicle(); // only these PIDs, or the whole vehicle?
+                if (next == Poller.IDLE) {
+                    pollIdle = true; // before the check, which may resume the PIDs
+                    if (anyPlannedPidSuspended()) {
+                        client.checkVehicle(); // only these PIDs, or the whole vehicle?
+                    }
                 }
             } catch (RuntimeException e) {
                 log.debug("polling failed: " + e);
                 next = Poller.IDLE;
+                pollIdle = true;
             }
             Thread.interrupted();
-            if (next == Poller.IDLE) {
-                pollIdle = true;
-            } else if (next > 0) {
+            if (next > 0) {
                 synchronized (lock) {
                     if (queue.isEmpty() && !shutdown) {
                         try {

@@ -54,13 +54,13 @@ public class FaultCodesActivity extends AppCompatActivity {
     private TextView milStatusText;
     private TextView milStatusSubtitle;
     private RecyclerView faultCodesList;
-    private ProgressBar progressBar;
-    private Button scanButton;
-    private LinearLayout emptyView;
+    ProgressBar progressBar;
+    Button scanButton;
+    LinearLayout emptyView;
     private VehicleInfoFooter vehicleInfoFooter;
 
     // Service and adapter
-    private FaultCodeService faultCodeService;
+    FaultCodeService faultCodeService;
     private FaultCodeListAdapter adapter;
     private FaultCodeReportExporter reportExporter;
 
@@ -130,7 +130,7 @@ public class FaultCodesActivity extends AppCompatActivity {
         startActivity(intent);
     }
 
-    private void startScan() {
+    void startScan() {
         startScan(false);
     }
 
@@ -253,7 +253,7 @@ public class FaultCodesActivity extends AppCompatActivity {
             .show();
     }
 
-    private void performClearCodes() {
+    void performClearCodes() {
         isScanning = true;
         showProgress();
 
@@ -286,10 +286,7 @@ public class FaultCodesActivity extends AppCompatActivity {
                         startScan(true);  // Pass true for verification scan
                     }, 3000);
                 } else {
-                    hideProgress();
-                    SnackbarHelper.showError(this,
-                        getString(R.string.fault_codes_clear_failed, getString(R.string.fault_codes_generic_error)),
-                        SnackbarHelper.Duration.LONG);
+                    handleClearRefused();
                 }
             }))
             .exceptionally(error -> {
@@ -303,6 +300,15 @@ public class FaultCodesActivity extends AppCompatActivity {
                 });
                 return null;
             });
+    }
+
+    /** The vehicle refused the clear: the codes stay on screen, and the page can scan and clear again. */
+    void handleClearRefused() {
+        isScanning = false;
+        hideProgress();
+        SnackbarHelper.showError(this,
+            getString(R.string.fault_codes_clear_refused),
+            SnackbarHelper.Duration.LONG);
     }
 
     private void showFaultCodes(FaultCodeScan scan) {

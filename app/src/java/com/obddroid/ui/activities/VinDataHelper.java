@@ -3,6 +3,7 @@ package com.obddroid.ui.activities;
 import android.os.Handler;
 import android.os.Looper;
 
+import com.obddroid.connection.ConnectionState;
 import com.obddroid.connection.LinkService;
 import com.obddroid.connection.ObdLink;
 import com.obddroid.link.ObdResult;
@@ -20,6 +21,9 @@ import java.util.logging.Logger;
 /**
  * Reads the VIN and the other vehicle information (Service 09) after an ECU is selected, without
  * opening the Vehicle Info page. Answers go to {@link VehicleManager}.
+ * <p>
+ * A request belongs to the connection it was started on. Once that connection has ended, or a newer
+ * request or connection has begun, its delayed send, its timeout and its late answers do nothing.
  */
 final class VinDataHelper
 {
@@ -42,21 +46,75 @@ final class VinDataHelper
         VehicleInfo.IPT_COMPRESSION,
     };
 
-    private static final Handler timeoutHandler = new Handler(Looper.getMainLooper());
-    private static Runnable vinTimeoutRunnable = null;
+    /** One run of {@link #triggerVinRetrieval}: its delayed send and its timeout. */
+    private static final class Request
+    {
+        final Runnable send = () -> sendVinRequest(this);
+        final Runnable timeout = () -> onVinTimeout(this);
+    }
+
+    private static final Handler handler = new Handler(Looper.getMainLooper());
+
+    /** The request of this connection, also after its VIN part is over; null when there is none. */
+    private static Request current = null;
+
+    /** Drops the request when its connection ends, whether or not a screen is in front. */
+    private static final ObdLink.Listener linkListener = new ObdLink.Listener()
+    {
+        @Override
+        public void onConnectionState(ConnectionState state)
+        {
+            if (current != null && endsRequest(state, isDemoRunning()))
+            {
+                log.info("Connection " + state + ": VIN request dropped");
+                dropRequest();
+            }
+        }
+    };
 
     private VinDataHelper()
     {
         // Utility class
     }
 
-    private static void cancelVinTimeout()
+    /**
+     * Whether a request may still send, time out or deliver an answer: it is the latest one and its
+     * link is up. The link is asked as well as listened to, because it changes state at once while
+     * its event waits in the main thread's queue, possibly behind the failed answer.
+     */
+    static boolean isWanted(Object request, Object latest, ConnectionState state, boolean demoRunning)
     {
-        if (vinTimeoutRunnable != null)
+        return request != null && request == latest && (demoRunning || state == ConnectionState.CONNECTED);
+    }
+
+    /**
+     * Whether a connection event ends the request: the connection is over, or another one opens.
+     * The demo has no connection events of its own; one heard while it runs is left over from the
+     * adapter connection before it.
+     */
+    static boolean endsRequest(ConnectionState event, boolean demoRunning)
+    {
+        return !demoRunning && (event == ConnectionState.OFFLINE || event == ConnectionState.CONNECTING);
+    }
+
+    private static boolean isDemoRunning()
+    {
+        ObdLink link = LinkService.get().current();
+        return link != null && link.isDemoRunning();
+    }
+
+    private static boolean isWanted(Request request)
+    {
+        return isWanted(request, current, LinkService.get().state(), isDemoRunning());
+    }
+
+    private static void dropRequest()
+    {
+        if (current != null)
         {
-            timeoutHandler.removeCallbacks(vinTimeoutRunnable);
-            vinTimeoutRunnable = null;
-            log.info("VIN retrieval timeout cancelled");
+            handler.removeCallbacks(current.send);
+            handler.removeCallbacks(current.timeout);
+            current = null;
         }
     }
 
@@ -80,46 +138,50 @@ final class VinDataHelper
                 (currentVin != null && !currentVin.isEmpty()) +
                 ", Mode 9 data present: " + hasMode9Data + ")");
 
-        cancelVinTimeout();
-
-        final Runnable timeout = new Runnable()
-        {
-            @Override
-            public void run()
-            {
-                log.warning("VIN retrieval timed out after " + VIN_RETRIEVAL_TIMEOUT_MS + "ms");
-                if (vinTimeoutRunnable == this)
-                {
-                    vinTimeoutRunnable = null;
-                }
-                VehicleManager manager = VehicleManager.getInstance();
-                if (manager.getCurrentVIN() == null || manager.getCurrentVIN().isEmpty())
-                {
-                    manager.handleVINTimeout();
-                }
-            }
-        };
-        vinTimeoutRunnable = timeout;
-
-        timeoutHandler.postDelayed(() ->
-        {
-            // A newer request, or a VIN found meanwhile, replaced this one
-            if (vinTimeoutRunnable != timeout)
-            {
-                return;
-            }
-            VehicleManager.getInstance().clearVehicleInfo();
-
-            ObdLink link = LinkService.get().link();
-            log.info("Requesting VIN (Service 09 INFOTYPE 02)");
-            link.vehicleInfo(VehicleInfo.VIN, result -> onVinResult(link, result));
-
-            timeoutHandler.postDelayed(timeout, VIN_RETRIEVAL_TIMEOUT_MS);
-        }, REQUEST_DELAY_MS);
+        dropRequest();
+        LinkService.get().addListener(linkListener); // added once, however often this runs
+        current = new Request();
+        handler.postDelayed(current.send, REQUEST_DELAY_MS);
     }
 
-    private static void onVinResult(ObdLink link, ObdResult<List<VehicleInfo>> result)
+    private static void sendVinRequest(Request request)
     {
+        if (!isWanted(request))
+        {
+            return;
+        }
+        VehicleManager.getInstance().clearVehicleInfo();
+
+        ObdLink link = LinkService.get().link();
+        log.info("Requesting VIN (Service 09 INFOTYPE 02)");
+        // Before the request, so that an answer always finds the timeout to cancel
+        handler.postDelayed(request.timeout, VIN_RETRIEVAL_TIMEOUT_MS);
+        link.vehicleInfo(VehicleInfo.VIN, result -> onVinResult(request, link, result));
+    }
+
+    /** No answer in time. The request stays the latest one: a late VIN on this connection counts. */
+    private static void onVinTimeout(Request request)
+    {
+        if (!isWanted(request))
+        {
+            return;
+        }
+        log.warning("VIN retrieval timed out after " + VIN_RETRIEVAL_TIMEOUT_MS + "ms");
+        VehicleManager vm = VehicleManager.getInstance();
+        if (vm.getCurrentVIN() == null || vm.getCurrentVIN().isEmpty())
+        {
+            vm.handleVINTimeout();
+        }
+    }
+
+    private static void onVinResult(Request request, ObdLink link, ObdResult<List<VehicleInfo>> result)
+    {
+        handler.removeCallbacks(request.timeout);
+        if (!isWanted(request))
+        {
+            log.info("VIN answer of an ended connection or replaced request dropped");
+            return;
+        }
         VehicleManager vm = VehicleManager.getInstance();
         try
         {
@@ -134,7 +196,6 @@ final class VinDataHelper
                 log.info("VIN request failed: " + result.error());
             }
 
-            cancelVinTimeout();
             if (vin != null)
             {
                 Vin.Check check = Vin.check(vin);
@@ -159,7 +220,7 @@ final class VinDataHelper
             log.log(Level.WARNING, "Error handling the VIN answer", e);
         }
 
-        readOtherInfo(link);
+        readOtherInfo(request, link);
     }
 
     /** The first 17-character VIN among the answers, trimmed, or null. */
@@ -181,10 +242,14 @@ final class VinDataHelper
     }
 
     /** Reads the other supported INFOTYPEs one after the other. */
-    private static void readOtherInfo(ObdLink link)
+    private static void readOtherInfo(Request request, ObdLink link)
     {
         link.discoverSupported(SERVICE_VEHICLE_INFO, result ->
         {
+            if (!isWanted(request))
+            {
+                return;
+            }
             if (!result.isOk())
             {
                 log.info("Mode 9 support list unavailable: " + result.error());
@@ -199,11 +264,11 @@ final class VinDataHelper
                     types.add(type);
                 }
             }
-            readInfoTypes(link, types, 0);
+            readInfoTypes(request, link, types, 0);
         });
     }
 
-    private static void readInfoTypes(ObdLink link, List<Integer> types, int index)
+    private static void readInfoTypes(Request request, ObdLink link, List<Integer> types, int index)
     {
         if (index >= types.size())
         {
@@ -212,6 +277,10 @@ final class VinDataHelper
         int type = types.get(index);
         link.vehicleInfo(type, result ->
         {
+            if (!isWanted(request))
+            {
+                return;
+            }
             if (result.isOk())
             {
                 VehicleManager.getInstance().addVehicleInfo(result.value());
@@ -220,7 +289,7 @@ final class VinDataHelper
             {
                 log.info(String.format("Mode 9 INFOTYPE %02X failed: %s", type, result.error()));
             }
-            readInfoTypes(link, types, index + 1);
+            readInfoTypes(request, link, types, index + 1);
         });
     }
 }

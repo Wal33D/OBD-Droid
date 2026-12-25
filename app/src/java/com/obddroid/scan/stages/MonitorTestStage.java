@@ -71,10 +71,8 @@ public final class MonitorTestStage implements ScanStage {
             snapshot.populateReadiness(status.value());
         } else {
             log.info("SCAN: PID 01 monitor status unavailable: " + StageValues.errorText(status));
-            if (!StageValues.vehicleDeclined(status)) {
-                notRead.add("monitor readiness not read (" + StageValues.errorText(status) + ")");
-            }
         }
+        addMissing(notRead, "monitor readiness", status);
 
         context.checkCancelled();
         ObdResult<List<MonitorTest>> tests = LinkRequests.awaitResultAcrossReset(link::allMonitorTests);
@@ -82,10 +80,8 @@ public final class MonitorTestStage implements ScanStage {
             snapshot.tests = tests.value();
         } else {
             log.info("SCAN: Mode 06 monitor tests unavailable: " + StageValues.errorText(tests));
-            if (!StageValues.vehicleDeclined(tests)) {
-                notRead.add("Mode 06 tests not read (" + StageValues.errorText(tests) + ")");
-            }
         }
+        addMissing(notRead, "Mode 06 tests", tests);
         String notReadText = String.join(", ", notRead);
 
         snapshot.computeOverall();
@@ -126,6 +122,13 @@ public final class MonitorTestStage implements ScanStage {
             return StageResult.success(message, data);
         } catch (JSONException e) {
             return StageResult.failed("Failed to serialize monitor snapshot: " + e.getMessage(), e);
+        }
+    }
+
+    private static void addMissing(List<String> notRead, String what, ObdResult<?> result) {
+        String missing = StageValues.missing(what, result);
+        if (missing != null) {
+            notRead.add(missing);
         }
     }
 

@@ -74,11 +74,13 @@ public final class FreezeFrameStage implements ScanStage {
             if (result.isOk() && result.value() != null && result.value().exists()) {
                 frames.add(result.value());
                 capturedAt.add(System.currentTimeMillis());
-            } else if (!result.isOk() && !StageValues.vehicleDeclined(result)) {
-                notRead.add("frame " + frame + " not read (" + StageValues.errorText(result) + ")");
-                if (LinkRequests.connectionGone(result.error())) {
-                    gone = result.error();
-                }
+            }
+            String missing = StageValues.missing("frame " + frame, result);
+            if (missing != null) {
+                notRead.add(missing);
+            }
+            if (!result.isOk() && LinkRequests.connectionGone(result.error())) {
+                gone = result.error();
             }
         }
         String notReadText = String.join(", ", notRead);

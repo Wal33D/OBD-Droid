@@ -2,9 +2,14 @@ package com.obddroid.connection;
 
 import android.os.Looper;
 
+import com.obddroid.link.EcuFailure;
 import com.obddroid.link.ObdError;
 import com.obddroid.link.ObdResult;
+import com.obddroid.link.elm.EcuMessage;
 
+import java.util.LinkedHashSet;
+import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -20,6 +25,12 @@ public final class LinkRequests {
 
     /** Long enough for a multi-ECU request on a slow K-line vehicle. */
     public static final long DEFAULT_TIMEOUT_MILLIS = 30_000L;
+
+    /**
+     * The engine's detail for a fault code reply whose whole codes were all read and that has one
+     * byte left over. A control unit that fills its reply up with zeros sends that on every scan.
+     */
+    private static final String LEFTOVER_BYTE = "half a DTC at the end";
 
     private LinkRequests() {
     }
@@ -68,6 +79,29 @@ public final class LinkRequests {
     /** True for an error that means the vehicle has nothing for the request, not that reading failed. */
     public static boolean vehicleDeclined(ObdError error) {
         return error == ObdError.NO_DATA || error == ObdError.NEGATIVE_RESPONSE || error == ObdError.NOT_SUPPORTED;
+    }
+
+    /**
+     * The parts of an answer that could not be read although another control unit answered:
+     * "control unit 7E9: MALFORMED_RESPONSE", or the request that failed ("06 05: BUS_ERROR").
+     * Empty if nothing is missing. A unit that has nothing for the request is not missing.
+     */
+    public static String unreadParts(ObdResult<?> result) {
+        Set<String> parts = new LinkedHashSet<>();
+        for (EcuFailure f : result.ecuFailures()) {
+            if (vehicleDeclined(f.error()) || LEFTOVER_BYTE.equals(f.detail())) {
+                continue;
+            }
+            if (f.service() >= 0 && f.detail() != null) {
+                parts.add(f.detail()); // one request of several failed as a whole, and the detail names it
+            } else {
+                String unit = f.ecu() == EcuMessage.UNKNOWN_ECU
+                    ? "unidentified control unit"
+                    : String.format(Locale.ROOT, "control unit %X", f.ecu());
+                parts.add(unit + ": " + f.error());
+            }
+        }
+        return String.join(", ", parts);
     }
 
     /** True for an error after which the next request would fail too, perhaps after a long wait. */

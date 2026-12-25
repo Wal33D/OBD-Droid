@@ -72,6 +72,24 @@ final class StageValues {
             new IllegalStateException(error.name()));
     }
 
+    /** What is missing from a fault code list that was read only in part, or null if nothing is. */
+    static String unreadPart(ScanContext context, FaultCodeService.CodeType type) {
+        FaultCodeScan scan = context.getSharedData(FaultCodeStage.SHARED_SCAN, FaultCodeScan.class);
+        return scan != null ? scan.unreadPart(type) : null;
+    }
+
+    /**
+     * What a stage could not read of one thing it asked for: "frame 0 not read (BUS_ERROR)",
+     * "frame 0 partly read (control unit 7E9: MALFORMED_RESPONSE)", or null if nothing is missing.
+     */
+    static String missing(String what, ObdResult<?> result) {
+        String unread = LinkRequests.unreadParts(result);
+        if (!result.isOk() && !vehicleDeclined(result)) {
+            return what + " not read (" + errorText(result) + ")";
+        }
+        return unread.isEmpty() ? null : what + " partly read (" + unread + ")";
+    }
+
     /** True when a failed request means the vehicle has nothing to report, not a link fault. */
     static boolean vehicleDeclined(ObdResult<?> result) {
         return LinkRequests.vehicleDeclined(result.error());

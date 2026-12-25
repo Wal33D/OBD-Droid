@@ -8,7 +8,9 @@ import static org.junit.Assert.assertEquals;
 
 import com.obddroid.link.ObdError;
 import com.obddroid.link.ObdResult;
+import com.obddroid.link.decode.Dtc;
 import com.obddroid.services.FakeDtcLink;
+import com.obddroid.services.ScriptedVehicle;
 
 import org.junit.Test;
 
@@ -28,6 +30,17 @@ public class FaultCodesVerificationTest {
             message(error(ObdError.NO_DATA), NONE, NONE));
         assertEquals("Confirmed and pending codes cleared; permanent not read (BUS_ERROR)",
             message(NONE, NONE, error(ObdError.BUS_ERROR)));
+    }
+
+    /** obd-2dwj: a list that only some control units gave in full proves nothing either. */
+    @Test
+    public void allClearedNeedsWholeLists() throws Exception {
+        String cutOff = "7E9 10 0A 43 04 01 33 03 00";
+        assertEquals("Could not check that all codes are cleared; "
+                + "confirmed partly read (control unit 7E9: MALFORMED_RESPONSE)",
+            message(ScriptedVehicle.dtcs(Dtc.Kind.STORED, "7E8 02 43 00", cutOff), NONE, NONE));
+        assertEquals("✓ All fault codes cleared successfully!",
+            message(ScriptedVehicle.dtcs(Dtc.Kind.STORED, "7E8 07 43 00 00 00 00 00 00"), NONE, NONE));
     }
 
     @Test

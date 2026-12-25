@@ -56,6 +56,11 @@ public class ValueStoreTest {
         public void onVehicleValuesCleared() {
             events.add("vehicle cleared");
         }
+
+        @Override
+        public void onDropped(ValueKey key) {
+            events.add("dropped " + key);
+        }
     }
 
     @Test
@@ -245,6 +250,121 @@ public class ValueStoreTest {
         }
         store.unregister(ValueKey.of(0x01, 0xF101, "value"));
         assertNull(store.definition(0x01, 0xF101, "value"));
+    }
+
+    private static ValueDefinition.Builder boost() {
+        return ValueDefinition.builder(ValueDefinition.Source.CUSTOM, 0x01, 0xF180, "value")
+                .label("Boost").unitMetric("kPa").decimals(1).formula("A").mnemonic("custom_boost_221634");
+    }
+
+    /** Registers {@link #boost()} with a reading of 77 and an observer that starts after it. */
+    private Log boostReads77() {
+        store.register(boost().build());
+        store.publish(0x01, 0xF180, "value", 77, null);
+        Log log = new Log();
+        store.observe(0x01, 0xF180, log);
+        return log;
+    }
+
+    /** obd-pid: the next value under a reserved PID does not take over the last one's reading. */
+    @Test
+    public void aRemovedCustomValueTakesItsReadingWithIt() {
+        Log log = boostReads77();
+        Log other = new Log();
+        store.observe(0x01, 0xF181, other);
+
+        store.unregister(ValueKey.of(0x01, 0xF180, "value"));
+        assertNull(store.latest(0x01, 0xF180, "value"));
+        assertEquals(Arrays.asList("dropped 01/F180/value"), log.events);
+
+        store.register(boost().label("Oil").mnemonic("custom_oil_2101").build());
+        assertNull(store.latest(0x01, 0xF180, "value"));
+        assertEquals("nothing left to drop, nothing to tell", 1, log.events.size());
+        assertTrue(other.events.toString(), other.events.isEmpty());
+    }
+
+    @Test
+    public void aCustomValueThatNowMeansSomethingElseLosesItsReading() {
+        List<ValueDefinition> edits = Arrays.asList(
+                boost().formula("A*2").build(),
+                boost().unitMetric("bar").build(),
+                boost().mnemonic("custom_boost_221635").build(),
+                ValueDefinition.builder(ValueDefinition.Source.SENSOR, 0x01, 0xF180, "value")
+                        .unitMetric("kPa").formula("A").mnemonic("custom_boost_221634").build());
+        for (ValueDefinition edited : edits) {
+            store.unregister(edited.key());
+            Log log = boostReads77();
+            store.register(edited);
+            assertNull(edited.toString(), store.latest(0x01, 0xF180, "value"));
+            assertEquals(Arrays.asList("dropped 01/F180/value"), log.events);
+            assertSame(edited, store.definition(0x01, 0xF180, "value"));
+        }
+    }
+
+    @Test
+    public void aCustomValueRegisteredAgainKeepsItsReadingAndItsMark() {
+        Log log = boostReads77();
+        store.register(boost().build());
+        store.register(boost().label("Boost pressure").range(0, 300).pollPeriodMillis(500).build());
+        assertEquals(77, store.latest(0x01, 0xF180, "value").value(), 0.0);
+        assertEquals("Boost pressure", store.definition(0x01, 0xF180, "value").label());
+
+        store.markUnavailable(0x01, 0xF180);
+        store.register(boost().build());
+        assertTrue(store.isUnavailable(0x01, 0xF180));
+        assertEquals(Arrays.asList("unavailable 1/61824"), log.events);
+    }
+
+    /** A reply under way when the definition was removed can still store its reading. */
+    @Test
+    public void aNewCustomValueDoesNotTakeOverAReadingLeftBehind() {
+        store.put(DecodedValue.computed(0x01, 0xF180, "value", "Oil", "°C", 1, 95, null));
+        store.register(boost().build());
+        assertNull(store.latest(0x01, 0xF180, "value"));
+    }
+
+    @Test
+    public void theUnavailableMarkGoesWithTheDefinition() {
+        Log log = new Log();
+        store.observe(0x01, 0xF180, log);
+        store.register(boost().build());
+        store.markUnavailable(0x01, 0xF180);
+        store.register(boost().formula("A*2").build());
+        assertFalse(store.isUnavailable(0x01, 0xF180));
+
+        store.markUnavailable(0x01, 0xF180);
+        store.unregister(ValueKey.of(0x01, 0xF180, "value"));
+        assertFalse(store.isUnavailable(0x01, 0xF180));
+        assertEquals(Arrays.asList("unavailable 1/61824", "dropped 01/F180/value",
+                "unavailable 1/61824", "dropped 01/F180/value"), log.events);
+    }
+
+    @Test
+    public void anObserverWithoutItsOwnAnswerToADropHearsUnavailable() {
+        boostReads77();
+        final List<String> heard = new ArrayList<>();
+        store.observeAll(new ValueStore.Observer() {
+            @Override
+            public void onUnavailable(int service, int pid) {
+                heard.add(service + "/" + pid);
+            }
+        });
+        store.unregister(ValueKey.of(0x01, 0xF180, "value"));
+        assertEquals(Arrays.asList("1/61824"), heard);
+    }
+
+    /** A standard value is the vehicle's answer whatever the app calls it. */
+    @Test
+    public void overridingAStandardDefinitionKeepsTheReading() {
+        store.putAll(decode(0x7E8, "41 0C 1A F8"));
+        Log log = new Log();
+        store.observeAll(log);
+        store.register(ValueDefinition.builder(ValueDefinition.Source.STANDARD, 0x01, 0x0C, "value")
+                .label("Engine speed").unitMetric("1/min").mnemonic("RPM").build());
+        TestSupport.assertNumber("1726.00", store.latest(0x01, 0x0C, "value"));
+        store.unregister(ValueKey.of(0x01, 0x0C, "value"));
+        TestSupport.assertNumber("1726.00", store.latest(0x01, 0x0C, "value"));
+        assertTrue(log.events.toString(), log.events.isEmpty());
     }
 
     @Test

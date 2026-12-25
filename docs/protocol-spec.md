@@ -646,6 +646,10 @@ exactly these rows (`EnumTableSpecTest` checks it). A value with no row is shown
 - **Fixed numbers.** A custom PID gets one of `0xF180`–`0xF1FF` when it is created and keeps
   it until it is deleted, because saved choices name the value by it. A deleted custom PID's
   number is given out again last, and the choices saved under it are removed with it.
+- **A reading belongs to its definition.** When a custom or sensor definition is removed, or
+  its number is registered for another value (another request, formula or unit), the store
+  drops the reading and the unavailable mark and tells the observers of that PID. The same
+  value registered again keeps both.
 - **Formula evaluation.** The custom-PID formula evaluator belongs to OBD-Droid
   (`custompid/PidFormulaParser`, original code) and is reused as is.
 

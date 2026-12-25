@@ -137,8 +137,8 @@ public final class SupportedPidCache {
         if (fresh.isEmpty()) {
             return true;
         }
-        for (int ecu : fresh.ecus()) {
-            if (!cached.ecus().contains(ecu)) {
+        for (int ecu : fresh.sources()) {
+            if (!cached.sources().contains(ecu)) {
                 return false;
             }
             for (int pid = 0x01; pid <= 0x20; pid++) {
@@ -183,7 +183,7 @@ public final class SupportedPidCache {
             StringBuilder sb = new StringBuilder();
             sb.append(VERSION).append('|').append(protocol.code()).append('|').append(savedAt).append('|');
             boolean firstEcu = true;
-            for (int ecu : pids.ecus()) {
+            for (int ecu : pids.sources()) {
                 if (!firstEcu) {
                     sb.append(';');
                 }

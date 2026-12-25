@@ -96,6 +96,8 @@ public final class ObdClient {
     private final Set<Integer> suspendedPids = new HashSet<>();
     private final Set<Integer> answeredPids = new HashSet<>();
     private SupportedPids supported01;
+    /** The one request per connection that learns the ECU addresses was made (spec 4.5). */
+    private boolean ecuAddressesAsked;
     private FreezeFrame lastFreezeFrame;
     private List<VehicleInfo> vin;
     private int selectedEcu = EcuMessage.UNKNOWN_ECU;
@@ -386,17 +388,22 @@ public final class ObdClient {
             cacheKey = SupportedPidCache.vehicleKey(vinText(vinInfo), cacheAdapterId != null ? cacheAdapterId : identity);
             cached = pidCache.lookup(cacheKey, protocol, sp);
         }
+        boolean complete = true;
         if (cached != null) {
             log.debug("supported PIDs from the cache: discovery walk skipped");
             sp = cached;
         } else {
             List<EcuFailure> failures = new ArrayList<>();
-            boolean complete = walk(0x01, -1, sp, 0x00, failures);
+            complete = walk(0x01, -1, sp, 0x00, failures);
             if (pidCache != null && complete && failures.isEmpty() && !isLinkGone()) {
                 pidCache.store(cacheKey, protocol, sp);
             }
         }
-        supported01 = sp;
+        setSupported01(sp);
+        if (complete) {
+            learnEcuAddresses(connecting);
+            sp = supported01; // another one if the adapter reset itself meanwhile (spec 9)
+        }
         if (!vinRead && options.readVinAtInit()) {
             ObdResult<List<VehicleInfo>> v = readVehicleInfo(VehicleInfo.VIN);
             vinInfo = v.isOk() ? v.value() : null;
@@ -410,6 +417,46 @@ public final class ObdClient {
         }
         setState(LinkState.VEHICLE_CONNECTED);
         return new InitResult(LinkState.VEHICLE_CONNECTED, null, adapterInfo(), sp, vinInfo);
+    }
+
+    /** A new discovery takes the place of the last one; the ECU addresses known by then stay known. */
+    private void setSupported01(SupportedPids sp) {
+        if (supported01 != null) {
+            sp.addEcus(supported01.ecus());
+        }
+        supported01 = sp;
+    }
+
+    /**
+     * Learns which ECUs answer: {@code 0100} with headers on, once per connection (spec 4.5). The
+     * discovery before it ran with headers off and could not tell. If this request fails, the
+     * addresses stay unknown and nothing else changes: its failure does not count towards the
+     * limits of spec 9 and is not followed by protocol detection.
+     */
+    private void learnEcuAddresses(boolean connecting) {
+        if (ecuAddressesAsked || session.headersOn() // on already: the discovery has the addresses
+                || options.isDisabled("ATH0") || unsupported.contains("ATH0")) { // no way back
+            return;
+        }
+        ecuAddressesAsked = true;
+        int timeouts = consecutiveTimeouts;
+        int noBus = consecutiveNoBus;
+        boolean slowed = pollingSlowed;
+        Classified c = classify(withHeaders("0100", false, connecting), 0x01);
+        if (c.error != null) {
+            log.debug("ECU addresses stay unknown: " + c.error);
+            consecutiveTimeouts = timeouts;
+            consecutiveNoBus = noBus;
+            pollingSlowed = slowed;
+            return;
+        }
+        Set<Integer> ecus = new LinkedHashSet<>();
+        for (EcuMessage m : c.positives) {
+            if (m.length() >= 6 && m.byteAt(1) == 0x00) {
+                ecus.add(m.ecu());
+            }
+        }
+        supported01.addEcus(ecus);
     }
 
     /** {@code 0100} with the search timeout (step 11), once more after CAN ERROR; then ATDPN (step 12). */
@@ -640,7 +687,7 @@ public final class ObdClient {
             return ObdResult.failure(ObdError.MALFORMED_RESPONSE, -1, failures);
         }
         if (service == 0x01) {
-            supported01 = sp;
+            setSupported01(sp);
         }
         countOutcome(null);
         return ObdResult.ok(sp, failures);
@@ -970,7 +1017,7 @@ public final class ObdClient {
         }
         MonitorTestTable table = testTable();
         List<ControlTestId> out = new ArrayList<>();
-        for (int ecu : sp.value().ecus()) {
+        for (int ecu : sp.value().sources()) {
             for (int tid : sp.value().forEcu(ecu)) {
                 if (tid % 0x20 != 0) {
                     out.add(new ControlTestId(ecu, tid, table.controlTestName(tid)));
@@ -1333,23 +1380,41 @@ public final class ObdClient {
     }
 
     private ObdResponse withHeaders(String request) {
+        return withHeaders(request, true, false);
+    }
+
+    /**
+     * @param connecting the request is part of the connect call: when that is cancelled the
+     *     transport is closed next, so nothing is sent any more, not even to restore the headers
+     */
+    private ObdResponse withHeaders(String request, boolean redetectOnCanError, boolean connecting) {
         if (session.headersOn()) {
-            return exchange(request, normalTimeout(), true);
+            return exchange(request, normalTimeout(), redetectOnCanError);
         }
         ElmReply on = send("ATH1", AT_TIMEOUT_MILLIS);
         if (!on.isOk()) {
-            if (on.status() == ElmStatus.CANCELLED && session.isPromptOwed()) {
-                // ATH1 went out before the cancel, so the adapter switches headers on all the same.
-                sendRestoring("ATH0", AT_TIMEOUT_MILLIS);
+            // Without a clear answer the adapter may have switched headers on all the same. A
+            // cancelled ATH1 counts only if it went out before the cancel.
+            boolean maybeOn = on.status() == ElmStatus.CANCELLED
+                    ? session.isPromptOwed() : on.status() != ElmStatus.UNKNOWN_COMMAND;
+            if (maybeOn) {
+                restoreHeadersOff(connecting);
             }
             return new ObdResponse(errorOf(on.status()), on.status(), Collections.<EcuMessage>emptyList(), on);
         }
         try {
-            return exchange(request, normalTimeout(), true);
+            return exchange(request, normalTimeout(), redetectOnCanError);
         } finally {
             // Always, on success, failure or cancellation (spec 4.5).
-            sendRestoring("ATH0", AT_TIMEOUT_MILLIS);
+            restoreHeadersOff(connecting);
         }
+    }
+
+    private void restoreHeadersOff(boolean connecting) {
+        if (connecting && connectCancelled()) {
+            return;
+        }
+        sendRestoring("ATH0", AT_TIMEOUT_MILLIS);
     }
 
     private void applyTiming() {

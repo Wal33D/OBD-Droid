@@ -215,7 +215,7 @@ passes without a prompt, the step fails.
 | 10 | `ATI`, `AT@1` (optional), `ATRV` | identity, description, voltage | 1 s each | optional |
 | 11 | `0100` | `41 00 …` (after optional `SEARCHING...`) | up to 15 s while `SEARCHING...` is shown | section 9 |
 | 12 | `ATDPN` | protocol number, `A` prefix = auto-detected | 1 s | — |
-| 13 | supported-PID discovery (5.1) and Service 09 PID 02 (VIN) | | | partial results allowed |
+| 13 | supported-PID discovery (5.1), the ECU addresses (4.5) and Service 09 PID 02 (VIN) | | | partial results allowed |
 
 Rules:
 
@@ -284,7 +284,24 @@ name for display.
 
   3. With CAN headers on, the PCI byte (length or frame type) is shown and must be
      interpreted (4.6).
-  4. **Always** restore `ATH0` afterwards, on success, failure or cancellation.
+  4. **Always** restore `ATH0` afterwards, on success, failure or cancellation. This includes
+     an `ATH1` that got no clear answer, because the adapter may have acted on it. After `?`
+     to `ATH1` there is nothing to restore. The one exception is a cancelled connect call: it
+     closes the transport and sends nothing more (section 12).
+- **Learning the addresses while connecting.** The supported-PID walk (5.1) runs with headers
+  off, so it cannot tell which ECUs answered. After a walk that succeeded, or was skipped
+  because of the cache, `0100` is sent once more as above, with headers on, and the ECUs
+  that answer it are the vehicle's known ECU addresses.
+  - It is sent once per connection, before VEHICLE_CONNECTED is reported. A later discovery and
+    a new run of the initialisation sequence on the same connection keep the addresses and
+    do not ask again.
+  - It is not sent when headers are on already (the walk then has the addresses), or when
+    `ATH0` is disabled or unsupported (headers could not be switched off again).
+  - If it fails, times out or is refused, the connection goes on and the addresses stay
+    unknown. The failure does not count towards the limits of section 9, does not slow
+    polling, and does not start protocol detection. A lost link or an adapter reset during it
+    is handled as in any other request.
+  - Only the addresses are taken from it. The PID list stays that of the walk.
 - **Selecting one ECU.** For CAN: `ATSH 7E0`–`7E7` to send physically, plus optionally
   `ATCRA 7E8` to filter replies. `ATSH 7DF` / `ATCRA` (no argument) restores
   functional addressing.

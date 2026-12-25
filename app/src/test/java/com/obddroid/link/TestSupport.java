@@ -138,8 +138,24 @@ final class TestSupport {
         return t;
     }
 
-    /** Steps 11–12 on CAN 11-bit 500 kbaud, with a bitmap that does not continue past PID 20. */
+    /**
+     * The first detection of a connection on CAN: steps 11–12, then the request that learns the ECU
+     * addresses (spec 4.5), answered by the ECU at 7E8.
+     */
     static ScriptedTransport expectCanVehicle(ScriptedTransport t) {
+        return expectEcuAddresses(expectCanVehicleAgain(t), "7E8 06 41 00 BE 3E B8 10\r\r>");
+    }
+
+    /** {@code 0100} with headers on, once per connection (spec 4.5). */
+    static ScriptedTransport expectEcuAddresses(ScriptedTransport t, String reply) {
+        return t.expect("ATH1", "OK\r\r>").expect("0100", reply).expect("ATH0", "OK\r\r>");
+    }
+
+    /**
+     * Steps 11–12 on CAN 11-bit 500 kbaud, with a bitmap that does not continue past PID 20. Alone
+     * this is a later run of the sequence on the same connection.
+     */
+    static ScriptedTransport expectCanVehicleAgain(ScriptedTransport t) {
         return t.expect("0100", "SEARCHING...\r41 00 BE 3E B8 10\r\r>")
                 .expect("ATDPN", "A6\r\r>");
     }

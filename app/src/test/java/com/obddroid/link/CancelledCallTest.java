@@ -27,6 +27,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -66,14 +67,20 @@ public class CancelledCallTest {
         return cancelledDuring(t, command);
     }
 
-    private static Transport cancelledDuring(final ScriptedTransport adapter, final String command) {
+    private static Transport cancelledDuring(ScriptedTransport adapter, String command) {
+        return cancelledDuring(adapter, command, 1);
+    }
+
+    /** As above, from the {@code nth} time that {@code command} is sent. */
+    private static Transport cancelledDuring(final ScriptedTransport adapter, final String command, final int nth) {
         return new Transport() {
             private boolean armed;
+            private int seen;
 
             @Override
             public void write(byte[] data) throws IOException {
                 if (new String(data, StandardCharsets.US_ASCII).trim().equals(command)) {
-                    armed = true;
+                    armed = ++seen >= nth;
                 }
                 adapter.write(data);
             }
@@ -157,7 +164,7 @@ public class CancelledCallTest {
 
     @Test
     public void cancelDuringTheSwitchToHeadersOnSwitchesThemOffAgain() {
-        ObdClient client = connected(cancelledDuring("ATH1"));
+        ObdClient client = connected(cancelledDuring(t, "ATH1", 2)); // the first one is in the connect
         int before = t.sent().size();
         t.expect("ATH1", Reply.silence().then(20, "OK\r\r>")).expect("ATH0", "OK\r\r>");
         t.on("03", "7E8 02 43 00\r\r>");
@@ -423,7 +430,7 @@ public class CancelledCallTest {
 
     /** What a connection sends with the default options: spec 4.2 steps 2-13 on the scripted CAN vehicle. */
     private static final List<String> CONNECT_COMMANDS = Arrays.asList("ATZ", "ATE0", "ATL0", "ATS1", "ATH0",
-            "ATAT1", "ATSP0", "ATI", "AT@1", "ATRV", "0100", "ATDPN", "0902");
+            "ATAT1", "ATSP0", "ATI", "AT@1", "ATRV", "0100", "ATDPN", "ATH1", "0100", "ATH0", "0902");
 
     /** Scripts a whole connection; the reply to the VIN request is never read by these tests. */
     private static ScriptedTransport expectConnection(ScriptedTransport adapter) {
@@ -491,16 +498,19 @@ public class CancelledCallTest {
 
     @Test
     public void aConnectCancelledDuringAnyStepSendsNothingMoreAndEndsDisconnected() {
-        for (String command : CONNECT_COMMANDS) {
+        for (int i = 0; i < CONNECT_COMMANDS.size(); i++) {
+            List<String> upToHere = CONNECT_COMMANDS.subList(0, i + 1);
+            String command = CONNECT_COMMANDS.get(i);
             ScriptedTransport adapter = expectConnection(TestSupport.transport());
-            ObdClient client = new ObdClient(cancelledDuring(adapter, command), adapter.clock(),
+            ObdClient client = new ObdClient(
+                    cancelledDuring(adapter, command, Collections.frequency(upToHere, command)), adapter.clock(),
                     LinkOptions.builder().build(), TestSupport.table(), LinkLogger.NONE);
             List<String> events = eventsOf(client);
 
             InitResult r = client.initialize();
 
             assertTrue(command, Thread.interrupted());
-            assertEquals(command, CONNECT_COMMANDS.subList(0, CONNECT_COMMANDS.indexOf(command) + 1), adapter.sent());
+            assertEquals(command, upToHere, adapter.sent());
             assertEquals(command, LinkState.DISCONNECTED, r.state());
             assertEquals(command, ObdError.CANCELLED, r.error());
             assertNull(command, r.adapter());

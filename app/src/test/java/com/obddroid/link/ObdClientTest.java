@@ -5,6 +5,7 @@ import static com.obddroid.link.TestSupport.client;
 import static com.obddroid.link.TestSupport.connectedCan;
 import static com.obddroid.link.TestSupport.expectAdapterInit;
 import static com.obddroid.link.TestSupport.expectCanVehicle;
+import static com.obddroid.link.TestSupport.expectCanVehicleAgain;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -84,6 +85,7 @@ public class ObdClientTest {
                 .expect("ATDPN", "A6\r\r>")
                 .expect("0120", "41 20 80 01 A0 01\r\r>")
                 .expect("0140", "41 40 00 00 00 00\r\r>")
+                .expect("ATH1", "OK\r\r>").expect("0100", "7E8 06 41 00 BE 3E B8 11\r\r>").expect("ATH0", "OK\r\r>")
                 .expect("0902", VIN_HEADERS_OFF);
         ObdClient client = client(t, LinkOptions.defaults());
         Recorder rec = new Recorder();
@@ -283,7 +285,8 @@ public class ObdClientTest {
                 .expect("ATSP3", "OK\r\r>").expect("ATKEY5EC2E7", "OK\r\r>")
                 .expect("ATI", "ELM327 v1.5\r\r>").expect("ATRV", "12.6V\r\r>")
                 .expect("0100", "BUS INIT: ...OK\r41 00 BE 3E B8 10\r\r>")
-                .expect("ATDPN", "3\r\r>");
+                .expect("ATDPN", "3\r\r>")
+                .expect("ATH1", "OK\r\r>").expect("0100", "48 6B 10 41 00 BE 3E B8 10 C8\r\r>").expect("ATH0", "OK\r\r>");
         final List<String> logged = new ArrayList<>();
         ObdClient client = new ObdClient(real, real.clock(), options, TestSupport.table(), new LinkLogger() {
             @Override
@@ -865,7 +868,7 @@ public class ObdClientTest {
         ObdClient client = connectedCan(t, LinkOptions.builder().resetOnErrorCount(2));
         t.expect("010C", "7F 01 22\r\r>").expect("010C", "7F 01 22\r\r>");
         expectAdapterInit(t, "ATAT1", "AT@1", null); // "?" once: not sent again this session
-        expectCanVehicle(t);
+        expectCanVehicleAgain(t);
         client.readCurrent(0x0C);
         client.readCurrent(0x0C);
         assertEquals(0, t.remainingExpectations());
@@ -877,7 +880,7 @@ public class ObdClientTest {
         ObdClient client = connectedCan(t);
         t.expect("010C", "LV RESET\r\r>");
         expectAdapterInit(t, "ATAT1", "AT@1", null);
-        expectCanVehicle(t);
+        expectCanVehicleAgain(t);
         assertEquals(ObdError.ADAPTER_RESET, client.readCurrent(0x0C).error());
         assertEquals(0, t.remainingExpectations());
         assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
@@ -974,7 +977,7 @@ public class ObdClientTest {
         assertTrue(client.selectEcu(0x7E8).isOk());
         t.expect("010C", "LV RESET\r\r>");
         expectAdapterInit(t, "ATAT1", "AT@1", null);
-        expectCanVehicle(t);
+        expectCanVehicleAgain(t);
         client.readCurrent(0x0C);
         t.expect("ATCRA", "?\r\r>").expect("ATSH7DF", "OK\r\r>"); // the reset cleared the filter
         assertTrue(client.selectAllEcus().isOk());
@@ -1000,7 +1003,7 @@ public class ObdClientTest {
         });
         t.expect("010C", "LV RESET\r\r>");
         expectAdapterInit(t, "ATAT1", "AT@1", null);
-        expectCanVehicle(t);
+        expectCanVehicleAgain(t);
         assertEquals(ObdError.ADAPTER_RESET, client.readCurrent(0x0C).error());
         assertEquals("nothing is sent to select the ECU again", 0, t.remainingExpectations());
         assertEquals(EcuMessage.UNKNOWN_ECU, client.selectedEcu());
@@ -1022,7 +1025,7 @@ public class ObdClientTest {
         assertTrue(client.selectEcu(0x7E8).isOk());
         t.expect("010C", "7F 01 22\r\r>").expect("010C", "7F 01 22\r\r>");
         expectAdapterInit(t, "ATAT1", "AT@1", null);
-        expectCanVehicle(t);
+        expectCanVehicleAgain(t);
         client.readCurrent(0x0C);
         assertEquals(0x7E8, client.selectedEcu());
         client.readCurrent(0x0C);

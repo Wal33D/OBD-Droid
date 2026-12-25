@@ -145,12 +145,14 @@ public class SupportedPidCacheTest {
     public void reconnectSkipsTheDiscoveryWalk() {
         ObdClient first = connect(TestSupport.transport(), false,
                 "0120", "41 20 80 01 A0 01\r\r>",
-                "0140", "41 40 00 00 00 00\r\r>");
+                "0140", "41 40 00 00 00 00\r\r>",
+                "ATH1", "OK\r\r>", "0100", "7E8 06 41 00 BE 3E B8 11\r\r>", "ATH0", "OK\r\r>");
         assertEquals(1, saved.size());
         assertTrue(saved.keySet().iterator().next().startsWith("adapter:bt:"));
 
         ScriptedTransport t2 = TestSupport.transport();
-        ObdClient second = connect(t2, false); // no 0120, no 0140
+        ObdClient second = connect(t2, false, // no 0120, no 0140
+                "ATH1", "OK\r\r>", "0100", "7E8 06 41 00 BE 3E B8 11\r\r>", "ATH0", "OK\r\r>");
         assertArrayEquals(first.supportedPids().all(), second.supportedPids().all());
         assertTrue(second.supportedPids().isSupported(0x21));
         assertFalse(t2.sent().contains("0120"));
@@ -161,14 +163,16 @@ public class SupportedPidCacheTest {
         connect(TestSupport.transport(), true,
                 "0902", VIN_HEADERS_OFF,
                 "0120", "41 20 80 01 A0 01\r\r>",
-                "0140", "41 40 00 00 00 00\r\r>");
+                "0140", "41 40 00 00 00 00\r\r>",
+                "ATH1", "OK\r\r>", "0100", "7E8 06 41 00 BE 3E B8 11\r\r>", "ATH0", "OK\r\r>");
         String key = saved.keySet().iterator().next();
         assertEquals(SupportedPidCache.vehicleKey(VIN, null), key);
 
         ScriptedTransport t2 = TestSupport.transport();
-        ObdClient second = connect(t2, true, "0902", VIN_HEADERS_OFF);
+        ObdClient second = connect(t2, true, "0902", VIN_HEADERS_OFF,
+                "ATH1", "OK\r\r>", "0100", "7E8 06 41 00 BE 3E B8 11\r\r>", "ATH0", "OK\r\r>");
         List<String> sent = t2.sent();
-        assertEquals("0902", sent.get(sent.size() - 1));
+        assertEquals("0902", sent.get(sent.size() - 4)); // then the ECU addresses
         assertNotNull(second.cachedVin());
     }
 
@@ -187,6 +191,7 @@ public class SupportedPidCacheTest {
                 .expect("ATDPN", "A6\r\r>")
                 .expect("0120", "41 20 80 01 A0 01\r\r>")
                 .expect("0140", "41 40 00 00 00 00\r\r>")
+                .expect("ATH1", "OK\r\r>").expect("0100", "7E8 06 41 00 BE 3E B8 11\r\r>").expect("ATH0", "OK\r\r>")
                 .expect("0902", VIN_HEADERS_OFF);
         assertTrue(client(t, LinkOptions.defaults()).initialize().vehicleConnected());
         assertEquals(0, t.remainingExpectations());

@@ -824,14 +824,16 @@ public class VehicleLinkTest {
                 .expect("0100", "SEARCHING...\r41 00 BE 3E B8 11\r\r>")
                 .expect("ATDPN", "A6\r\r>")
                 .expect("0120", "41 20 80 01 A0 01\r\r>")
-                .expect("0140", "41 40 00 00 00 00\r\r>");
+                .expect("0140", "41 40 00 00 00 00\r\r>")
+                .expect("ATH1", "OK\r\r>").expect("0100", "7E8 06 41 00 BE 3E B8 11\r\r>").expect("ATH0", "OK\r\r>");
         assertTrue(l.connect(t, noVin(), "tcp:192.168.0.10:35000").get(WAIT, TimeUnit.SECONDS).vehicleConnected());
         int[] first = l.supportedPids().all();
 
         ScriptedTransport t2 = new ScriptedTransport(clock);
         expectAdapterInit(t2)
                 .expect("0100", "41 00 BE 3E B8 11\r\r>")
-                .expect("ATDPN", "A6\r\r>");
+                .expect("ATDPN", "A6\r\r>")
+                .expect("ATH1", "OK\r\r>").expect("0100", "7E8 06 41 00 BE 3E B8 11\r\r>").expect("ATH0", "OK\r\r>");
         assertTrue(l.connect(t2, noVin(), "tcp:192.168.0.10:35000").get(WAIT, TimeUnit.SECONDS).vehicleConnected());
         assertTrue("the first connection is closed", t.isClosed());
         assertEquals(0, t2.remainingExpectations());

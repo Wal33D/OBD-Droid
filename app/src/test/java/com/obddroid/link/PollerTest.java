@@ -32,7 +32,8 @@ public class PollerTest {
     private ObdClient connectedKLine(LinkOptions options) {
         expectAdapterInit(t)
                 .expect("0100", "SEARCHING...\r41 00 BE 3E B8 10\r\r>")
-                .expect("ATDPN", "A3\r\r>");
+                .expect("ATDPN", "A3\r\r>")
+                .expect("ATH1", "OK\r\r>").expect("0100", "48 6B 10 41 00 BE 3E B8 10 C8\r\r>").expect("ATH0", "OK\r\r>");
         ObdClient c = client(t, options);
         assertTrue(c.initialize().vehicleConnected());
         assertEquals(0, t.remainingExpectations());

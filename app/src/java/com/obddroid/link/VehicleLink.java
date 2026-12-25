@@ -171,6 +171,9 @@ public final class VehicleLink {
             } else if (current == LinkState.LINK_LOST || current == LinkState.DISCONNECTED) {
                 forgetVehicle(); // before the listeners hear of it
             }
+            if (isVehicleConnected()) {
+                snapshot(); // a listener may ask for the supported PIDs at once
+            }
             publishState();
         }
 
@@ -253,7 +256,10 @@ public final class VehicleLink {
         return protocol;
     }
 
-    /** Service 01 supported PIDs per ECU from the last discovery, or null (C5). */
+    /**
+     * Service 01 supported PIDs from the last discovery and the known ECU addresses, or null (C5).
+     * Set before {@link LinkState#VEHICLE_CONNECTED} is reported.
+     */
     public SupportedPids supportedPids() {
         return supportedPids;
     }

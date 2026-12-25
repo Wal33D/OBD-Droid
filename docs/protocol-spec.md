@@ -314,7 +314,7 @@ name for display.
     filter for one ECU. `?` to `ATCRA` counts as a failure only while a filter is set.
   - **A selection ends with an adapter reset.** Every run of the initialisation sequence (4.2)
     ends it, whether the app asked for the run or the layer started it after `LV RESET`, a
-    restart between two requests or the "reset adapter on errors" count (section 9). The reset
+    restart of the adapter or the "reset adapter on errors" count (section 9). The reset
     puts the adapter back on its default header with no filter, so from step 2 on requests go
     to all ECUs and no ECU is selected. The run never ends in ECU_SELECTED (section 10), and a vehicle that was silent
     during the run comes back as VEHICLE_CONNECTED. The layer does not send the selection
@@ -361,7 +361,7 @@ pinned by its own transcript test. Q-xx vectors use the same notation as section
 | Q-02 | Echo continues after `ATE0` | Drop any reply line that equals the command just sent (ignoring spaces and case) | [field] | `010C` → `010C\r41 0C 1A F8\r\r>`: 1726.00 rpm |
 | Q-03 | Line ends are `\r\n`, `\n` or `\r\r` | Split on CR and LF; discard empty lines | [ELM327] (`ATL1` adds LF), [field] | `0105` → `41 05 7B\r\n\r\n>`: 83 °C |
 | Q-04 | NUL bytes (0x00) or other bytes below 0x20 (except CR and LF) in the stream, often right after connect or reset | Drop them before line parsing | [ELM327] notes stray characters after power-up and reset; [field] | bytes `00 00 34 31 20 30 35 20 37 42 0D 3E` → 83 °C |
-| Q-05 | Bytes arrive after the prompt, or with no command outstanding | Treat them as unsolicited: log at debug and discard them. Never match them to the next command. One exception: a start banner means that the adapter restarted (section 9) | [field] | `>` then `41 0C 00 00\r` before the next send: discarded; the next `0105` decodes normally |
+| Q-05 | Bytes arrive after the prompt, or with no command outstanding | Treat them as unsolicited: log at debug and discard them. Never match them to the next command. Two exceptions: a start banner or `LV RESET` means that the adapter restarted (section 9) | [field] | `>` then `41 0C 00 00\r` before the next send: discarded; the next `0105` decodes normally |
 | Q-06 | Status words with different spacing or case (`NO DATA`, `NODATA`, `No Data`) | Match status words ignoring spaces and case | [field] | `010C` → `NODATA\r\r>`: **no data** (same as ELM-10) |
 | Q-07 | K-line init progress shown before the data | `BUS INIT: ...OK` (or `BUS INIT: OK`) is informational: drop it and parse the following lines as data. `BUS INIT: ...ERROR` is **bus init failed** (ELM-12) | [ELM327] | `0100` → `BUS INIT: ...OK\r41 00 BE 3E B8 11\r\r>`: decode as M01-01 |
 | Q-08 | `ATZ` takes more than 1 s, or the first bytes after it are garbage at another baud rate | Wait up to 2 s for the banner (4.2 step 2); discard bytes that are not printable ASCII; if no banner, send `ATWS` once | [ELM327] (reset time), [field] | `ATZ` → `\xFE\xFE\r\rELM327 v1.5\r\r>`: identity ELM327 1.5 |
@@ -734,8 +734,9 @@ VIN validation [CFR565]:
 | `BUS ERROR`, `FB ERROR`, `DATA ERROR`, `<DATA ERROR`, `ERR xx` | electrical or framing problem | **bus error**; drop the reply |
 | `BUFFER FULL` | adapter overflow | slow polling (double periods); log |
 | `STOPPED` | request interrupted | resend once |
-| `LV RESET`, `ACT ALERT`, `LP ALERT` | low voltage / inactivity / low-power events | **adapter reset**: re-run init |
-| `ELM327` and a version (`ELM327 v1.5`), with no command outstanding | the adapter restarted between two requests, for example because its supply dipped while the engine was cranked | **adapter reset**: re-run init before the next request (below) |
+| `LV RESET`, `ACT ALERT`, `LP ALERT` | low voltage / inactivity / low-power events | **adapter reset**: re-run init (below) |
+| `ELM327` and a version (`ELM327 v1.5`), not asked for | the adapter restarted, for example because its supply dipped while the engine was cranked | **adapter reset**: re-run init (below) |
+| `LV RESET` or `ELM327` and a version, with no command outstanding | the adapter restarted between two requests | **adapter reset**: re-run init before the next request (below) |
 | `7F sid nrc` | ECU negative response [14229] | 11 service not supported; 12 sub-function not supported; 22 conditions not correct; 31 out of range (PID unsupported); 78 pending (4.4). Return **negative response(nrc)** |
 | PCI / length inconsistent, missing ISO-TP frame, bad K-line checksum | malformed | **malformed response** for that ECU; never throws out of the layer |
 
@@ -743,21 +744,37 @@ VIN validation [CFR565]:
 **bus error**, **timeout** or **negative response** results, the layer re-runs the init
 sequence (4.2). 0 = never.
 
-**A restart between two requests.** An adapter that restarts is back on its defaults: timing
-mode, protocol and custom init commands are gone. If that happens while no request is under
-way, the only sign is its start banner, which arrives as unsolicited bytes (Q-05).
+**A restart of the adapter.** An adapter that restarts is back on its defaults: timing mode,
+protocol and custom init commands are gone. The sign is its start banner, a line that starts
+with `ELM327` and a version, or the line `LV RESET`.
 
-- **What counts.** Only an unsolicited line that starts with `ELM327` and a version. All other
-  unsolicited bytes are discarded as before. Two banners do not count:
-  - one that arrives before step 10 of the initialisation sequence (4.2) is done. It belongs to
-    the reset in step 2, or the adapter sent it on connect (Q-16);
-  - the late answer to an `ATZ`, `ATWS` or `ATI` that timed out or was cancelled.
+A start banner does not count in two cases:
+
+- it arrives before step 10 of the initialisation sequence (4.2) is done, custom init commands
+  (step 9) included. It belongs to the reset in step 2, or the adapter sent it on connect (Q-16);
+- it answers an `ATZ`, `ATWS` or `ATI`, in time or late. This holds for commands sent raw (C14)
+  too.
+
+*While a request is under way* the banner ends that request as **adapter reset**, whatever else
+the reply contains, and the layer re-runs the initialisation sequence at once, as after
+`LV RESET`. After a raw or addressing command it does so before the next request. If the banner
+comes after the app-side timeout, the sequence runs before the request is resent.
+
+*Between two requests* the banner or `LV RESET` arrives as unsolicited bytes (Q-05). All other
+unsolicited bytes, `ACT ALERT` and `LP ALERT` among them, are discarded as before.
+
 - **What happens.** The layer looks for the banner before it sends the next request, and runs the
   initialisation sequence first. The state changes show the run. The request is then sent.
 - **When the request is not sent.** It returns **adapter reset**, as after `LV RESET`, if:
   - one ECU was selected or headers were on. The restart ended both (4.5), and the request must
     not go to all ECUs instead;
   - the sequence did not end in VEHICLE_CONNECTED.
+
+*No loop.* One reset gives one new run of the sequence. If the adapter resets a second time with
+no good reply in between, the sequence does not run again: the request returns **adapter reset**
+and the link counts as lost (LINK_LOST). A good reply is any request, raw or addressing command
+of the app that the adapter completed, also with a word such as `NO DATA`. Replies within the new
+run do not count, because they succeed in every round of a loop.
 
 ## 10. Link states
 
@@ -774,7 +791,7 @@ The app needs these observable states. The names are this spec's own.
 | ECU_SELECTED | (optional) one ECU chosen for physical addressing | same as above, filtered |
 | NO_VEHICLE_DATA | adapter OK but no ECU answers | retry banner |
 | STOPPED | user stopped polling; link kept open | — |
-| LINK_LOST | transport error | auto-reconnect (user setting) |
+| LINK_LOST | transport error; 3 timeouts or 2 adapter resets in a row (section 9) | auto-reconnect (user setting) |
 
 Transitions are delivered on a background thread. UI code must post to the main thread.
 

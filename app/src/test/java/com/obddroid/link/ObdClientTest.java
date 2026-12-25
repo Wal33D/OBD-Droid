@@ -886,6 +886,126 @@ public class ObdClientTest {
         assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
     }
 
+    /** Spec 9: the adapter restarts while a request is under way; its banner ends that request. */
+    @Test
+    public void startBannerInAReplyRunsInitAgain() {
+        ObdClient client = connectedCan(t);
+        t.expect("010C", "\r\rELM327 v1.5\r\r>");
+        expectAdapterInit(t, "ATAT1", "AT@1", null);
+        expectCanVehicleAgain(t);
+        assertEquals(ObdError.ADAPTER_RESET, client.readCurrent(0x0C).error());
+        assertEquals("at once, not before the next request", 0, t.remainingExpectations());
+        assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
+
+        t.expect("010C", "41 0C 1A F8\r\r>");
+        assertTrue("one reset, one initialisation", client.readCurrent(0x0C).isOk());
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    /** The adapter takes longer to start than the app waits: init runs before the request is resent. */
+    @Test
+    public void startBannerAfterTheTimeoutRunsInitBeforeTheResend() {
+        ObdClient client = connectedCan(t);
+        t.expect("010C", "\r\rELM327 v1.5\r"); // no prompt in time
+        expectAdapterInit(t, "ATAT1", "AT@1", null);
+        expectCanVehicleAgain(t);
+        t.expect("010C", "41 0C 1A F8\r\r>");
+        assertTrue(client.readCurrent(0x0C).isOk());
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    @Test
+    public void unsolicitedLvResetRunsInitBeforeTheNextRequest() {
+        ObdClient client = connectedCan(t);
+        t.unsolicited("LV RESET\r\r>");
+        expectAdapterInit(t, "ATAT1", "AT@1", null);
+        expectCanVehicleAgain(t);
+        t.expect("010C", "41 0C 1A F8\r\r>");
+        assertTrue(client.readCurrent(0x0C).isOk());
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    /** ATI, ATZ and ATWS sent raw answer with the banner; to any other raw command it is a restart. */
+    @Test
+    public void startBannerInAReplyToARawCommand() {
+        ObdClient client = connectedCan(t);
+        for (String command : new String[] {"ATI", "ATWS", "ATZ"}) {
+            t.expect(command, "ELM327 v1.5\r\r>");
+            assertTrue(command, client.raw(command, 1_000).isOk());
+        }
+        t.expect("ATRV", "ELM327 v1.5\r\r>");
+        assertEquals(ElmStatus.ADAPTER_RESET, client.raw("ATRV", 1_000).status());
+        assertEquals(0, t.remainingExpectations());
+
+        expectAdapterInit(t, "ATAT1", "AT@1", null);
+        expectCanVehicleAgain(t);
+        t.expect("ATRV", "12.6V\r\r>");
+        assertEquals("12.6V", client.raw("ATRV", 1_000).firstLine());
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    /** Q-16 and custom commands: a banner in the reply to an init step changes nothing. */
+    @Test
+    public void startBannerInAReplyToACustomInitCommandIsNoReset() {
+        expectInitWithSettings("AT@1", "?\r\r>", "ELM327 v1.5\r\r>");
+        expectCanVehicle(t);
+        ObdClient client = client(t, LinkOptions.builder().readVinAtInit(false)
+                .preferredProtocol(ElmProtocol.ISO_15765_4_CAN_11_500).customInitCommand("ATSTFF").build());
+        assertTrue(client.initialize().vehicleConnected());
+        t.expect("0105", "41 05 7B\r\r>");
+        assertTrue(client.readCurrent(0x05).isOk());
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    /** No loop: the second reset with no good reply in between ends the link. */
+    @Test
+    public void secondResetInARowGivesUpTheLink() {
+        for (String reset : new String[] {"\r\rELM327 v1.5\r\r>", "LV RESET\r\r>"}) {
+            ScriptedTransport s = TestSupport.transport();
+            ObdClient client = connectedCan(s);
+            s.expect("010C", reset);
+            expectAdapterInit(s, "ATAT1", "AT@1", null);
+            expectCanVehicleAgain(s);
+            s.expect("010C", reset);
+            assertEquals(ObdError.ADAPTER_RESET, client.readCurrent(0x0C).error());
+            assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
+            assertEquals(ObdError.ADAPTER_RESET, client.readCurrent(0x0C).error());
+            assertEquals("no other initialisation", 0, s.remainingExpectations());
+            assertEquals(LinkState.LINK_LOST, client.state());
+            assertTrue(s.isClosed());
+            assertEquals(ObdError.LINK_LOST, client.readCurrent(0x0C).error());
+        }
+    }
+
+    /** NO DATA is a good reply here: the adapter completed the request. */
+    @Test
+    public void resetsWithAGoodReplyInBetweenAreNotInARow() {
+        ObdClient client = connectedCan(t);
+        for (String reply : new String[] {"41 0C 1A F8\r\r>", "NO DATA\r\r>", "41 0C 1A F8\r\r>"}) {
+            t.expect("010C", "ELM327 v1.5\r\r>");
+            expectAdapterInit(t, "ATAT1", "AT@1", null);
+            expectCanVehicleAgain(t);
+            assertEquals(ObdError.ADAPTER_RESET, client.readCurrent(0x0C).error());
+            t.expect("010C", reply);
+            client.readCurrent(0x0C);
+            assertEquals(0, t.remainingExpectations());
+            assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
+        }
+    }
+
+    /** The adapter resets again while the vehicle is detected again: that is the second in a row. */
+    @Test
+    public void resetDuringTheNewInitGivesUpTheLinkBeforeTheNextRequest() {
+        ObdClient client = connectedCan(t);
+        t.unsolicited("ELM327 v1.5\r\r>");
+        expectAdapterInit(t, "ATAT1", "AT@1", null);
+        t.expect("0100", "ELM327 v1.5\r\r>");
+        assertEquals(ObdError.ADAPTER_RESET, client.readCurrent(0x0C).error());
+        assertEquals(0, t.remainingExpectations());
+        assertEquals(LinkState.LINK_LOST, client.state());
+        assertTrue(t.isClosed());
+    }
+
     /** Spec 9: the start banner between two requests; the settings are back before the next one. */
     @Test
     public void adapterRestartWhileIdleRunsInitBeforeTheNextRequest() {
@@ -912,10 +1032,15 @@ public class ObdClientTest {
 
     /** Steps 2-10 with a preferred protocol and one custom init command. */
     private void expectInitWithSettings(String optional, String reply) {
+        expectInitWithSettings(optional, reply, "OK\r\r>");
+    }
+
+    private void expectInitWithSettings(String optional, String reply, String customReply) {
         t.expect("ATZ", "ATZ\r\r\rELM327 v1.5\r\r>").expect("ATE0", "ATE0\rOK\r\r>");
-        for (String command : new String[] {"ATL0", "ATS1", "ATH0", "ATAT1", "ATSP6", "ATSTFF"}) {
+        for (String command : new String[] {"ATL0", "ATS1", "ATH0", "ATAT1", "ATSP6"}) {
             t.expect(command, "OK\r\r>");
         }
+        t.expect("ATSTFF", customReply);
         t.expect("ATI", "ELM327 v1.5\r\r>");
         if (reply != null) {
             t.expect(optional, reply);

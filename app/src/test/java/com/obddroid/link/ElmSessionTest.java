@@ -263,10 +263,61 @@ public class ElmSessionTest {
         }
     }
 
+    /** Spec section 9: the supply dipped while nothing was asked. */
+    @Test
+    public void q05_unsolicitedLvResetIsARestart() {
+        for (String text : new String[] {"LV RESET\r\r>", "\rlvreset\r"}) {
+            t.unsolicited(text);
+            assertTrue(text, session.restartSeen());
+            session.forgetRestart();
+            assertFalse(text, session.restartSeen());
+        }
+    }
+
+    /** Spec section 9: the adapter restarts instead of answering, or half-way through the answer. */
+    @Test
+    public void startBannerInAReplyIsAnAdapterReset() {
+        for (String reply : new String[] {"\r\rELM327 v1.5\r\r>", "41 0C 1A F8\r\rELM327 v2.1\r\r>",
+                "STOPPED\r\rELM327 v1.5\r\r>", "NO DATA\rLV RESET\r\r>"}) {
+            assertEquals(reply, ElmStatus.ADAPTER_RESET, run("010C", reply).status());
+            assertTrue(reply, session.restartSeen());
+            session.forgetRestart();
+        }
+        assertEquals(ElmStatus.ADAPTER_RESET, run("ATRV", "ELM327 v1.5\r\r>").status());
+    }
+
+    @Test
+    public void startBannerThatWasAskedForIsNoReset() {
+        for (String command : new String[] {"ATZ", "ATWS", "AT I", "ati"}) {
+            ElmReply r = run(command, "ELM327 v1.5\r\r>");
+            assertEquals(command, ElmStatus.OK, r.status());
+            assertEquals(command, "ELM327 v1.5", r.firstLine());
+            assertFalse(command, session.restartSeen());
+        }
+    }
+
+    /** Q-16: during the initialisation the banner belongs to the reset or to the connect. */
+    @Test
+    public void startBannerInAReplyDuringInitIsNoReset() {
+        session.expectBanner();
+        assertEquals(ElmStatus.OK, run("ATE0", "ELM327 v1.5\r\r>").status());
+        session.forgetRestart();
+        assertFalse(session.restartSeen());
+        assertEquals(ElmStatus.ADAPTER_RESET, run("0105", "ELM327 v1.5\r\r>").status());
+    }
+
+    /** The banner arrives in the reply, its prompt does not. */
+    @Test
+    public void startBannerWithoutAPromptIsRememberedAfterTheTimeout() {
+        assertEquals(ElmStatus.TIMEOUT, run("010C", "\r\rELM327 v1.5\r").status());
+        assertTrue(session.restartSeen());
+    }
+
     @Test
     public void otherUnsolicitedLinesAreNoRestart() {
         for (String text : new String[] {"41 0C 00 00\r", "OK\r\r>", "ELM327\r\r>", "ELM\r", "12.6V\r\r>",
-                "OBDII v1.5\r\r>", "MY ELM327 v1.5\r\r>", "NO DATA\r\r>", "\u00FE\u0000\r"}) {
+                "OBDII v1.5\r\r>", "MY ELM327 v1.5\r\r>", "NO DATA\r\r>", "ACT ALERT\r\r>",
+                "LP ALERT\r\r>", "\u00FE\u0000\r"}) {
             t.unsolicited(text);
             assertFalse(text, session.restartSeen());
         }

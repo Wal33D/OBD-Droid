@@ -23,7 +23,10 @@ public enum ElmStatus {
     BUFFER_FULL,
     /** {@code STOPPED}: request interrupted. */
     STOPPED,
-    /** {@code LV RESET}, {@code ACT ALERT}, {@code LP ALERT}: the adapter reset itself. */
+    /**
+     * {@code LV RESET}, {@code ACT ALERT}, {@code LP ALERT}, or a start banner that the command did
+     * not ask for: the adapter reset itself.
+     */
     ADAPTER_RESET,
     /** No prompt within the app-side timeout. */
     TIMEOUT,

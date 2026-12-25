@@ -99,12 +99,15 @@ public final class FaultCodeStage implements ScanStage {
             if (!scan.notRead().isEmpty()) {
                 data.put("notRead", scan.notReadText());
             }
+            if (!scan.partlyReadText().isEmpty()) {
+                data.put("partlyRead", scan.partlyReadText());
+            }
 
             // Store for other stages to use
             context.putSharedData(SHARED_SCAN, scan);
             context.putSharedData("dtcCount", codes.size());
-            // With a list missing and no code in the others, nobody knows: leave the key out
-            if (!codes.isEmpty() || scan.notRead().isEmpty()) {
+            // With a list missing, or part of one, and no code in the rest, nobody knows: leave the key out
+            if (!codes.isEmpty() || scan.isComplete()) {
                 context.putSharedData("hasDtcs", !codes.isEmpty());
             }
             context.putSharedData("faultCodesAll", new ArrayList<>(codes));
@@ -120,8 +123,8 @@ public final class FaultCodeStage implements ScanStage {
                     codes.size(), scan.countsText());
             } else {
                 message = scan.confirmsNoCodes() ? "No fault codes found" : FaultCodeScan.NOT_FULLY_READ;
-                if (!scan.notRead().isEmpty()) {
-                    message += "; " + scan.notReadText();
+                if (!scan.isComplete()) {
+                    message += "; " + scan.missingText();
                 }
             }
 

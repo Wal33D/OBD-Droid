@@ -103,6 +103,7 @@ public class FaultCodeReportExporter {
         root.put("pending", notRead.contains(FaultCodeService.CodeType.PENDING) ? JSONObject.NULL : summary.pending);
         root.put("permanent", notRead.contains(FaultCodeService.CodeType.PERMANENT) ? JSONObject.NULL : summary.permanent);
         root.put("notRead", scan.notReadText());
+        root.put("partlyRead", scan.partlyReadText());
 
         JSONArray codesArray = new JSONArray();
         if (codes != null) {
@@ -158,7 +159,7 @@ public class FaultCodeReportExporter {
         );
     }
 
-    /** The counts of the lists that were read; a list that was not read is named instead. */
+    /** The counts of the lists that were read; one not read, or only in part, is marked. */
     static String buildSummaryLine(FaultCodeScan scan, String subtitle) {
         StringBuilder sb = new StringBuilder();
         sb.append("Confirmed: ").append(countText(scan, FaultCodeService.CodeType.CONFIRMED))
@@ -171,7 +172,10 @@ public class FaultCodeReportExporter {
     }
 
     private static String countText(FaultCodeScan scan, FaultCodeService.CodeType type) {
-        return scan.notRead().contains(type) ? "not read" : String.valueOf(scan.count(type));
+        if (scan.notRead().contains(type)) {
+            return "not read";
+        }
+        return scan.count(type) + (scan.unreadPart(type) != null ? " (partly read)" : "");
     }
 
     private static String buildFilename(String vin, String extension) {

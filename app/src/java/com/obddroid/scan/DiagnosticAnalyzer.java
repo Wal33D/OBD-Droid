@@ -89,6 +89,9 @@ public class DiagnosticAnalyzer {
                     // Without this the counts above would say 0 for a list nobody could read
                     sb.append("\nLists that could not be read (unknown, not empty): ").append(data.getString("notRead"));
                 }
+                if (data.has("partlyRead")) {
+                    sb.append("\nLists read only in part (there may be more codes): ").append(data.getString("partlyRead"));
+                }
 
                 // Add actual codes if available
                 if (data.has("codes")) {

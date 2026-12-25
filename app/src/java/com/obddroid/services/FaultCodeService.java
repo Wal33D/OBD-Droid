@@ -151,7 +151,8 @@ public class FaultCodeService {
     /**
      * Scan for confirmed, pending and permanent codes in one go. The scan fails if the confirmed
      * codes cannot be read. If only another list cannot be read, the result has the codes that were
-     * read and names the missing list ({@link FaultCodeScan#notRead()}).
+     * read and names the missing list ({@link FaultCodeScan#notRead()}). A list that only some
+     * control units gave in full keeps its codes and is named too ({@link FaultCodeScan#unreadPart}).
      */
     public CompletableFuture<FaultCodeScan> scanAllCodes() {
         return startScan(EnumSet.allOf(CodeType.class));
@@ -205,11 +206,22 @@ public class FaultCodeService {
         log.info("Starting fault code scan for " + types);
         List<FaultCodeInfo> results = new ArrayList<>();
         Map<CodeType, ObdError> errors = new EnumMap<>(CodeType.class);
+        Map<CodeType, String> unreadParts = new EnumMap<>(CodeType.class);
         ObdError gone = null;
         for (CodeType type : types) {
             ObdResult<List<Dtc>> r = gone != null ? ObdResult.failure(gone) : read(type);
+            String unread = LinkRequests.unreadParts(r);
+            // Also when one unit has no such list and the reply of another could not be read
+            boolean partlyRead = !unread.isEmpty() && (r.isOk() || LinkRequests.vehicleDeclined(r.error()));
+            if (partlyRead) {
+                log.info(type + " partly read: " + unread);
+                unreadParts.put(type, unread);
+            }
             if (!r.isOk()) {
                 log.info(type + ": " + r.error());
+                if (partlyRead) {
+                    continue;
+                }
                 // Without the first list (the stored codes, in a full scan) there is no result
                 if (type == types.iterator().next() && !LinkRequests.vehicleDeclined(r.error())) {
                     throw new CompletionException(new IllegalStateException(
@@ -234,7 +246,7 @@ public class FaultCodeService {
         results.sort(Comparator
             .comparing((FaultCodeInfo code) -> getTypePriority(code.type))
             .thenComparing(code -> code.code));
-        FaultCodeScan scan = new FaultCodeScan(results, types, errors);
+        FaultCodeScan scan = new FaultCodeScan(results, types, errors, unreadParts);
         log.info("Scan complete: " + scan.countsText());
         return scan;
     }

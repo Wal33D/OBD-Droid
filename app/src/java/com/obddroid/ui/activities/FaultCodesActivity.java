@@ -170,7 +170,7 @@ public class FaultCodesActivity extends AppCompatActivity {
         showScan(scan);
     }
 
-    /** Shows what the scan found, and which lists it could not read. */
+    /** Shows what the scan found, and which lists it could not read, or not in full. */
     private void showScan(FaultCodeScan scan) {
         currentCodes = new ArrayList<>(scan.codes());
         if (!currentCodes.isEmpty()) {
@@ -187,7 +187,7 @@ public class FaultCodesActivity extends AppCompatActivity {
         hideProgress();
 
         String message = verificationMessage(scan);
-        if (scan.confirmsNoCodes() && scan.notRead().isEmpty()) {
+        if (scan.confirmsNoCodes() && scan.isComplete()) {
             SnackbarHelper.showSuccess(this, message, SnackbarHelper.Duration.LONG);
         } else {
             SnackbarHelper.showWarning(this, message, SnackbarHelper.Duration.LONG);
@@ -203,7 +203,7 @@ public class FaultCodesActivity extends AppCompatActivity {
         int permanentCount = scan.count(FaultCodeService.CodeType.PERMANENT);
         String message;
         if (scan.confirmsNoCodes()) {
-            message = scan.notRead().isEmpty()
+            message = scan.isComplete()
                 ? "✓ All fault codes cleared successfully!"
                 : "Confirmed and pending codes cleared";
         } else if (count == 0) {
@@ -214,7 +214,7 @@ public class FaultCodesActivity extends AppCompatActivity {
         } else {
             message = count + " code" + (count > 1 ? "s" : "") + " still present after clearing";
         }
-        return scan.notRead().isEmpty() ? message : message + "; " + scan.notReadText();
+        return scan.isComplete() ? message : message + "; " + scan.missingText();
     }
 
     private void handleScanError(Throwable error) {
@@ -334,7 +334,7 @@ public class FaultCodesActivity extends AppCompatActivity {
             }
         }
         int confirmed = count - pending;
-        milStatusSubtitle.setText(scan.notRead().isEmpty()
+        milStatusSubtitle.setText(scan.isComplete()
                 ? getResources().getQuantityString(
                         R.plurals.fault_codes_status_summary, confirmed, confirmed, pending)
                 : scan.countsText());
@@ -345,12 +345,12 @@ public class FaultCodesActivity extends AppCompatActivity {
 
     private void showNoCodesState(FaultCodeScan scan) {
         showStatusOnly(scan, R.color.fault_success, getString(R.string.fault_codes_no_codes),
-                scan.notRead().isEmpty() ? getString(R.string.fault_codes_engine_ok) : scan.notReadText());
+                scan.isComplete() ? getString(R.string.fault_codes_engine_ok) : scan.missingText());
     }
 
-    /** No code was found, but a list is missing, so this is not "no fault codes". */
+    /** No code was found, but a list or part of one is missing, so this is not "no fault codes". */
     private void showNotFullyReadState(FaultCodeScan scan) {
-        showStatusOnly(scan, R.color.fault_warning, FaultCodeScan.NOT_FULLY_READ, scan.notReadText());
+        showStatusOnly(scan, R.color.fault_warning, FaultCodeScan.NOT_FULLY_READ, scan.missingText());
     }
 
     private void showStatusOnly(FaultCodeScan scan, int cardColorId, String text, String subtitle) {

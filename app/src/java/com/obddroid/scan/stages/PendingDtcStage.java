@@ -68,11 +68,21 @@ public final class PendingDtcStage implements ScanStage {
             data.put("pendingCount", pendingCodes.size());
             data.put("codes", codesArray);
 
+            String unread = StageValues.unreadPart(context, FaultCodeService.CodeType.PENDING);
+            if (unread != null) {
+                data.put("partlyRead", unread);
+            }
+
             String message;
             if (pendingCodes.isEmpty()) {
-                message = "No pending (Mode 07) codes detected";
+                message = unread == null
+                    ? "No pending (Mode 07) codes detected"
+                    : "Pending (Mode 07) codes only partly read: " + unread;
             } else {
                 message = String.format(Locale.US, "Captured %d pending DTC(s)", pendingCodes.size());
+                if (unread != null) {
+                    message += "; partly read (" + unread + ")";
+                }
             }
 
             return StageResult.success(message, data);

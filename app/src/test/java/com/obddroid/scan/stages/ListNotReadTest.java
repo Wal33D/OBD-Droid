@@ -13,9 +13,11 @@ import android.content.ContextWrapper;
 
 import com.obddroid.link.ObdError;
 import com.obddroid.link.ObdResult;
+import com.obddroid.link.decode.Dtc;
 import com.obddroid.scan.ScanContext;
 import com.obddroid.scan.StageResult;
 import com.obddroid.services.FakeDtcLink;
+import com.obddroid.services.ScriptedVehicle;
 
 import org.junit.Rule;
 import org.junit.Test;
@@ -25,7 +27,10 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 
-/** obd-qu5: the scan report never says "none" about something the scan could not read. */
+/**
+ * obd-qu5: the scan report never says "none" about something the scan could not read, nor about
+ * something only some control units gave in full (obd-2dwj).
+ */
 public class ListNotReadTest {
 
     @Rule
@@ -133,6 +138,64 @@ public class ListNotReadTest {
 
         assertTrue(new MonitorTestStage().execute(context()).isSuccess());
         assertEquals(4, link.sent.size());
+    }
+
+    @Test
+    public void aListReadInPartIsNamedAndKeepsItsCodes() throws Exception {
+        ScanContext context = context();
+        StageResult result = faultCodes(context,
+            ScriptedVehicle.dtcs(Dtc.Kind.STORED, "7E8 02 43 00", "7E9 10 0A 43 04 01 33 03 00"),
+            ScriptedVehicle.dtcs(Dtc.Kind.PENDING, "7E8 02 47 00", "7E9 10 0A 47 04 01 33 03 00"),
+            ScriptedVehicle.dtcs(Dtc.Kind.PERMANENT, "7E8 04 4A 01 04 20", "7E9 10 0A 4A 04 01 33 03 00"));
+
+        String unit = "control unit 7E9: MALFORMED_RESPONSE";
+        assertEquals("Found 1 fault code(s): 0 confirmed (partly read, " + unit + "), 0 pending (partly read, "
+            + unit + "), 1 permanent (partly read, " + unit + ")", result.getMessage());
+        assertFalse(result.getData().has("notRead"));
+        assertTrue(result.getData().getString("partlyRead").startsWith("confirmed partly read (" + unit + "), "));
+        assertEquals("Pending (Mode 07) codes only partly read: " + unit,
+            new PendingDtcStage().execute(context).getMessage());
+        assertEquals("Captured 1 permanent DTC(s); partly read (" + unit + ")",
+            new PermanentDtcStage().execute(context).getMessage());
+    }
+
+    @Test
+    public void noCodeInAListReadInPartIsNotNoFaultCodes() throws Exception {
+        ScanContext context = context();
+        StageResult result = faultCodes(context,
+            ScriptedVehicle.dtcs(Dtc.Kind.STORED, "7E8 02 43 00", "7E9 10 0A 43 04 01 33 03 00"), NONE, NONE);
+
+        assertEquals("Fault codes not fully read; confirmed partly read (control unit 7E9: MALFORMED_RESPONSE)",
+            result.getMessage());
+        assertNull(context.getSharedData("hasDtcs", Boolean.class));
+    }
+
+    @Test
+    public void aFreezeFrameReadInPartIsNamed() throws Exception {
+        // P0301 stored the frame; PID 05 comes from one unit, and a second reply to it is cut off
+        ScriptedVehicle vehicle = new ScriptedVehicle().on("020200", "42 02 00 03 01")
+            .on("020000", "42 00 00 08 00 00 00").on("020500", "42 05 00 7B", "1: 00 00");
+        link.on("freezeFrame", vehicle.client().snapshotFreezeFrame(0));
+
+        assertEquals("Captured 1 freeze frame snapshot(s); "
+            + "frame 0 partly read (unidentified control unit: MALFORMED_RESPONSE)",
+            new FreezeFrameStage().execute(context()).getMessage());
+    }
+
+    @Test
+    public void theMonitorTestsThatFailedAreNamedAndTheOthersKept() throws Exception {
+        // MIDs 01, 02 and 03: a result, nothing to report, a failed request
+        ScriptedVehicle vehicle = new ScriptedVehicle().on("0600", "46 00 E0 00 00 00")
+            .on("0601", "7E8 10 0A 46 01 05 10 00 64", "7E8 21 00 00 00 96")
+            .on("0602", "NO DATA").on("0603", "BUS ERROR");
+        link.on("readCurrent", error(ObdError.NO_DATA))
+            .on("allMonitorTests", vehicle.client().readAllMonitorTests(true));
+
+        StageResult result = new MonitorTestStage().execute(context());
+
+        assertEquals(1, result.getData().getInt("monitorTestCount"));
+        assertEquals("Mode 06 tests partly read (06 03: BUS_ERROR)", result.getData().getString("notRead"));
+        assertTrue(result.getMessage(), result.getMessage().endsWith("Mode 06 tests partly read (06 03: BUS_ERROR)"));
     }
 
     private StageResult faultCodes(ScanContext context, ObdResult<?> stored, ObdResult<?> pending,

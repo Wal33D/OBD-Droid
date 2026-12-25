@@ -16,7 +16,8 @@ import java.util.Set;
 
 /**
  * What a fault code scan read, list by list. A list that could not be read is unknown, not empty,
- * so the screens and the reports name it instead of counting no codes in it (obd-qu5).
+ * so the screens and the reports name it instead of counting no codes in it (obd-qu5). The same
+ * goes for a list that one control unit answered and another did not give in full (obd-2dwj).
  */
 public final class FaultCodeScan {
 
@@ -26,18 +27,25 @@ public final class FaultCodeScan {
     private final List<FaultCodeInfo> codes;
     private final Set<CodeType> requested;
     private final Map<CodeType, ObdError> errors;
+    private final Map<CodeType, String> unreadParts;
 
     /**
      * @param codes     the codes of all lists that were read, in display order
      * @param requested the lists the scan asked for
      * @param errors    the lists that gave no answer, with the reason
+     * @param unreadParts the lists that were answered only in part, with what is missing
+     *                    ({@link LinkRequests#unreadParts})
      */
-    public FaultCodeScan(List<FaultCodeInfo> codes, Set<CodeType> requested, Map<CodeType, ObdError> errors) {
+    public FaultCodeScan(List<FaultCodeInfo> codes, Set<CodeType> requested, Map<CodeType, ObdError> errors,
+                         Map<CodeType, String> unreadParts) {
         this.codes = Collections.unmodifiableList(new ArrayList<>(codes));
         this.requested = Collections.unmodifiableSet(EnumSet.copyOf(requested));
         Map<CodeType, ObdError> copy = new EnumMap<>(CodeType.class);
         copy.putAll(errors);
         this.errors = Collections.unmodifiableMap(copy);
+        Map<CodeType, String> parts = new EnumMap<>(CodeType.class);
+        parts.putAll(unreadParts);
+        this.unreadParts = Collections.unmodifiableMap(parts);
     }
 
     /** The codes found, permanent first, then confirmed, then pending. */
@@ -64,13 +72,23 @@ public final class FaultCodeScan {
         return out;
     }
 
-    /** True only if the vehicle answered both the stored and the pending list, and with no code. */
+    /** What is missing from a list that was answered only in part, or null if nothing is. */
+    public String unreadPart(CodeType type) {
+        return unreadParts.get(type);
+    }
+
+    /** True if there is nothing to tell the user about: no list is missing, in whole or in part. */
+    public boolean isComplete() {
+        return unreadParts.isEmpty() && notRead().isEmpty();
+    }
+
+    /** True only if the vehicle answered both the stored and the pending list in full, and with no code. */
     public boolean confirmsNoCodes() {
         return codes.isEmpty() && answered(CodeType.CONFIRMED) && answered(CodeType.PENDING);
     }
 
     private boolean answered(CodeType type) {
-        return requested.contains(type) && !errors.containsKey(type);
+        return requested.contains(type) && !errors.containsKey(type) && !unreadParts.containsKey(type);
     }
 
     public int count(CodeType type) {
@@ -83,12 +101,20 @@ public final class FaultCodeScan {
         return n;
     }
 
-    /** One part per list: "1 confirmed, pending not read (BUS_ERROR), 0 permanent". */
+    /**
+     * One part per list: "1 confirmed, pending not read (BUS_ERROR), 0 permanent". A count that may
+     * be too low says so: "1 confirmed (partly read, control unit 7E9: MALFORMED_RESPONSE)".
+     */
     public String countsText() {
         List<CodeType> notRead = notRead();
         List<String> parts = new ArrayList<>();
         for (CodeType type : requested) {
-            parts.add(notRead.contains(type) ? notReadText(type) : count(type) + " " + label(type));
+            if (notRead.contains(type)) {
+                parts.add(notReadText(type));
+            } else {
+                String unread = unreadPart(type);
+                parts.add(count(type) + " " + label(type) + (unread == null ? "" : " (partly read, " + unread + ")"));
+            }
         }
         return String.join(", ", parts);
     }
@@ -100,6 +126,22 @@ public final class FaultCodeScan {
             parts.add(notReadText(type));
         }
         return String.join(", ", parts);
+    }
+
+    /** The lists read in part: "pending partly read (control unit 7E9: MALFORMED_RESPONSE)", or empty. */
+    public String partlyReadText() {
+        List<String> parts = new ArrayList<>();
+        for (Map.Entry<CodeType, String> e : unreadParts.entrySet()) {
+            parts.add(label(e.getKey()) + " partly read (" + e.getValue() + ")");
+        }
+        return String.join(", ", parts);
+    }
+
+    /** {@link #notReadText} and {@link #partlyReadText} together; empty if the scan is complete. */
+    public String missingText() {
+        String notRead = notReadText();
+        String partlyRead = partlyReadText();
+        return notRead + (notRead.isEmpty() || partlyRead.isEmpty() ? "" : ", ") + partlyRead;
     }
 
     private String notReadText(CodeType type) {

@@ -66,11 +66,21 @@ public final class PermanentDtcStage implements ScanStage {
             data.put("permanentCount", permanentCodes.size());
             data.put("codes", codesArray);
 
+            String unread = StageValues.unreadPart(context, FaultCodeService.CodeType.PERMANENT);
+            if (unread != null) {
+                data.put("partlyRead", unread);
+            }
+
             String message;
             if (permanentCodes.isEmpty()) {
-                message = "No permanent (Mode 0A) codes detected";
+                message = unread == null
+                    ? "No permanent (Mode 0A) codes detected"
+                    : "Permanent (Mode 0A) codes only partly read: " + unread;
             } else {
                 message = String.format(Locale.US, "Captured %d permanent DTC(s)", permanentCodes.size());
+                if (unread != null) {
+                    message += "; partly read (" + unread + ")";
+                }
             }
 
             return StageResult.success(message, data);

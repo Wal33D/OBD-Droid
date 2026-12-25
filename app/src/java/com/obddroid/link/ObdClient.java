@@ -97,6 +97,8 @@ public final class ObdClient {
     private int consecutiveErrors;
     private int consecutiveNoBus;
     private boolean reinitializing;
+    /** The connect call itself is running ({@link #initialize}), a re-initialisation inside it included. */
+    private boolean connectCall;
     /** What the last re-initialisation ended in, another object after each one; null before the first. */
     private InitResult reinitResult;
     private boolean pollingSlowed;
@@ -289,6 +291,16 @@ public final class ObdClient {
      * calls {@link #selectEcu} again if it still wants one ECU.
      */
     public synchronized InitResult initialize() {
+        connectCall = true;
+        try {
+            return runInitialization();
+        } finally {
+            connectCall = false;
+        }
+    }
+
+    /** The sequence itself, for {@link #initialize} and {@link #reinitialize}. */
+    private InitResult runInitialization() {
         adapterReady = false;
         // The reset below (or the adapter's own, spec 9) clears the header and the filter in the adapter.
         selectedEcu = EcuMessage.UNKNOWN_ECU;
@@ -386,15 +398,17 @@ public final class ObdClient {
         session.forgetRestart();
         adapterReady = true;
         setState(LinkState.ADAPTER_READY);
-        return connectVehicle(!reinitializing, false);
+        return connectVehicle(connectCall, false);
     }
 
     /**
      * Steps 11–13 of spec 4.2: detect the vehicle protocol with {@code 0100}, read it back with
      * {@code ATDPN}, walk the supported-PID ranges and read the VIN. Partial results allowed.
      *
-     * <p>If the first detection of a vehicle is cancelled, the vehicle still counts as not
-     * reached: the state is {@link LinkState#NO_VEHICLE_DATA} and the next attempt starts over.
+     * <p>If it is cancelled, the state is {@link LinkState#NO_VEHICLE_DATA}, nothing it read is
+     * kept, and the next attempt starts over; the first detection of a connection leaves the
+     * vehicle not reached. Only a re-initialisation (spec 9) on the way is finished all the same,
+     * and its result stands.
      */
     public synchronized InitResult connectVehicle() {
         return connectVehicle(false, false);
@@ -416,7 +430,8 @@ public final class ObdClient {
         if (isLinkGone()) {
             return linkLostResult();
         }
-        if (first.error == ObdError.ADAPTER_RESET && state == LinkState.VEHICLE_CONNECTED) {
+        if ((first.error == ObdError.ADAPTER_RESET || first.error == ObdError.CANCELLED)
+                && state == LinkState.VEHICLE_CONNECTED) {
             // The initialisation that the reset started (spec 9) ran these steps and found the vehicle.
             return new InitResult(LinkState.VEHICLE_CONNECTED, null, adapterInfo(), supported01,
                     options.readVinAtInit() ? vin : null);
@@ -426,6 +441,8 @@ public final class ObdClient {
             return new InitResult(LinkState.NO_VEHICLE_DATA, first.error, adapterInfo(), null, null);
         }
         InitResult reinitBefore = reinitResult;
+        SupportedPids supportedBefore = supported01;
+        boolean askedBefore = ecuAddressesAsked;
         SupportedPids sp = new SupportedPids();
         addBitmaps(sp, first.positives, 0x01, 0x00);
         List<VehicleInfo> vinInfo = null;
@@ -461,8 +478,8 @@ public final class ObdClient {
                 pidCache.store(cacheKey, protocol, sp);
             }
         }
-        if (firstDetectionCancelled(connecting)) {
-            return notReachedResult(); // the walk may have been cut short: keep none of it
+        if (!connecting && cancelled()) {
+            return cancelledDetectionResult(); // the walk may have been cut short: keep none of it
         }
         setSupported01(sp);
         if (complete) {
@@ -487,9 +504,10 @@ public final class ObdClient {
         if (isLinkGone()) {
             return linkLostResult();
         }
-        if (firstDetectionCancelled(connecting)) {
-            ecuAddressesAsked = false; // that request may be the one cut short
-            return notReachedResult();
+        if (!connecting && cancelled()) {
+            supported01 = supportedBefore;
+            ecuAddressesAsked = askedBefore; // that request may be the one cut short
+            return cancelledDetectionResult();
         }
         vehicleReached = true;
         setState(LinkState.VEHICLE_CONNECTED);
@@ -517,12 +535,8 @@ public final class ObdClient {
         return reinitResult;
     }
 
-    /** A detection on an open link was cancelled, and no vehicle was reached before it. */
-    private boolean firstDetectionCancelled(boolean connecting) {
-        return !connecting && !vehicleReached && Thread.currentThread().isInterrupted();
-    }
-
-    private InitResult notReachedResult() {
+    /** A detection on an open link was cancelled: the link stays open, the vehicle is asked again later. */
+    private InitResult cancelledDetectionResult() {
         setState(LinkState.NO_VEHICLE_DATA);
         return new InitResult(LinkState.NO_VEHICLE_DATA, ObdError.CANCELLED, adapterInfo(), null, null);
     }
@@ -714,7 +728,7 @@ public final class ObdClient {
         ObdResponse r = exchange(request.toString(), normalTimeout(), true);
         Classified c = classify(r, 0x01);
         if (c.error != null) {
-            countOutcome(c.error);
+            countFailure(c);
             return ObdResult.failure(c.error, c.nrc, c.failures);
         }
         List<DecodedValue> values = new ArrayList<>();
@@ -785,6 +799,9 @@ public final class ObdClient {
             if (!found.vehicleConnected()) {
                 return ObdResult.failure(found.error());
             }
+            if (cancelled()) { // a re-initialisation on the way found the vehicle all the same
+                return ObdResult.failure(ObdError.CANCELLED);
+            }
             if (service == 0x01) {
                 return ObdResult.ok(found.supportedPids()); // the detection just asked for them
             }
@@ -796,12 +813,15 @@ public final class ObdClient {
         Classified c = classify(r, service);
         failures.addAll(c.failures);
         if (c.error != null) {
-            countOutcome(c.error);
+            countFailure(c);
             return ObdResult.failure(c.error, c.nrc, failures);
         }
         addBitmaps(sp, c.positives, service, 0x00);
         InitResult reinitBefore = reinitResult;
         walk(service, frame, sp, 0x00, failures);
+        if (cancelled()) {
+            return ObdResult.failure(ObdError.CANCELLED, -1, failures); // not all ranges were read
+        }
         if (sp.isEmpty()) {
             return ObdResult.failure(ObdError.MALFORMED_RESPONSE, -1, failures);
         }
@@ -928,7 +948,7 @@ public final class ObdClient {
         ObdResponse r = exchange("02" + Hex.byteHex(pid) + Hex.byteHex(frame), normalTimeout(), true);
         Classified c = classify(r, 0x02);
         if (c.error != null) {
-            countOutcome(c.error);
+            countFailure(c);
             return ObdResult.failure(c.error, c.nrc, c.failures);
         }
         List<DecodedValue> values = new ArrayList<>();
@@ -1016,7 +1036,7 @@ public final class ObdClient {
         ObdResponse r = identifyEcus ? withHeaders(request) : exchange(request, normalTimeout(), true);
         Classified c = classify(r, kind.service());
         if (c.error != null) {
-            countOutcome(c.error);
+            countFailure(c);
             return ObdResult.failure(c.error, c.nrc, c.failures);
         }
         List<Dtc> dtcs = new ArrayList<>();
@@ -1048,7 +1068,7 @@ public final class ObdClient {
         ObdResponse r = exchange("04", normalTimeout(), false);
         Classified c = classify(r, 0x04);
         if (c.positives.isEmpty()) {
-            countOutcome(c.error);
+            countFailure(c);
             if (c.error == ObdError.NEGATIVE_RESPONSE) {
                 return new ClearResult(ClearResult.Outcome.REFUSED, c.nrc, null, null, null);
             }
@@ -1098,7 +1118,7 @@ public final class ObdClient {
         ObdResponse r = identifyEcus ? withHeaders(request) : exchange(request, normalTimeout(), true);
         Classified c = classify(r, 0x06);
         if (c.error != null) {
-            countOutcome(c.error);
+            countFailure(c);
             return ObdResult.failure(c.error, c.nrc, c.failures);
         }
         Boolean can = protocol == null ? null : protocol.isCan();
@@ -1202,7 +1222,7 @@ public final class ObdClient {
         ObdResponse r = identifyEcus ? withHeaders(request) : exchange(request, normalTimeout(), true);
         Classified c = classify(r, 0x09);
         if (c.error != null) {
-            countOutcome(c.error);
+            countFailure(c);
             return ObdResult.failure(c.error, c.nrc, c.failures);
         }
         List<VehicleInfo> infos = VehicleInfoDecoder.decode(infoType, c.positives,
@@ -1232,7 +1252,7 @@ public final class ObdClient {
      */
     public synchronized ObdResult<Integer> selectEcu(int ecu) {
         if (!readyAfterRestart()) {
-            return ObdResult.failure(ObdError.ADAPTER_RESET);
+            return ObdResult.failure(errorOf(restartedStatus()));
         }
         if (protocol == null || !protocol.isCan()) {
             return ObdResult.failure(ObdError.NOT_SUPPORTED);
@@ -1280,7 +1300,7 @@ public final class ObdClient {
      */
     public synchronized ObdResult<Integer> selectAllEcus() {
         if (!readyAfterRestart()) {
-            return ObdResult.failure(ObdError.ADAPTER_RESET);
+            return ObdResult.failure(errorOf(restartedStatus()));
         }
         if (protocol == null || !protocol.isCan()) {
             return ObdResult.failure(ObdError.NOT_SUPPORTED);
@@ -1341,7 +1361,7 @@ public final class ObdClient {
      */
     public synchronized ElmReply raw(String command, long timeoutMillis) {
         if (!readyAfterRestart()) {
-            return ElmReply.synthetic(command, ElmStatus.ADAPTER_RESET);
+            return ElmReply.synthetic(command, restartedStatus());
         }
         ElmReply reply = send(command, timeoutMillis);
         noteCompleted(reply.status());
@@ -1458,7 +1478,7 @@ public final class ObdClient {
         if (isLinkGone()) {
             return new ObdResponse(ObdError.LINK_LOST, ElmStatus.LINK_LOST, Collections.<EcuMessage>emptyList(), null);
         }
-        if (Thread.currentThread().isInterrupted()) {
+        if (cancelled()) {
             // The call was cancelled (spec C20): nothing more goes out for it, and a pending
             // ATST value stays pending for the next request.
             return new ObdResponse(ObdError.CANCELLED, ElmStatus.CANCELLED, Collections.<EcuMessage>emptyList(), null);
@@ -1492,7 +1512,7 @@ public final class ObdClient {
         }
         if (status == ElmStatus.ADAPTER_RESET && !reinitializing) {
             recoverFromReset();
-            return new ObdResponse(ObdError.ADAPTER_RESET, status, Collections.<EcuMessage>emptyList(), reply);
+            return restartedResponse(request);
         }
         if (status == ElmStatus.CAN_ERROR && redetectOnCanError && !reinitializing) {
             log.debug("CAN ERROR on " + request + ": detecting the protocol again");
@@ -1500,6 +1520,10 @@ public final class ObdClient {
             Classified again = detect();
             if (again.error == null) {
                 return exchange(request, timeoutMillis, false);
+            }
+            if (again.error == ObdError.CANCELLED) {
+                return new ObdResponse(ObdError.CANCELLED, ElmStatus.CANCELLED, Collections.<EcuMessage>emptyList(),
+                        reply);
             }
             if (leavesBusUnreachable(again.error)) {
                 consecutiveNoBus = noBus; // the detection may have counted itself: one request counts once
@@ -1617,6 +1641,16 @@ public final class ObdClient {
         return adapter + APP_MARGIN_MILLIS;
     }
 
+    /** {@link #countOutcome} for a failed request, which ends as cancelled if it was during the re-init. */
+    private void countFailure(Classified c) {
+        InitResult before = reinitResult;
+        countOutcome(c.error);
+        if (reinitResult != before && cancelled()) {
+            c.error = ObdError.CANCELLED;
+            c.nrc = -1;
+        }
+    }
+
     /** Setting {@code elm_reset_on_nrc}: re-init after that many bus errors, timeouts or refusals in a row. */
     private void countOutcome(ObdError error) {
         int limit = options.resetOnErrorCount();
@@ -1640,18 +1674,18 @@ public final class ObdClient {
      *
      * @return false when the request must not be sent after that, because it was meant for what the
      *     restart ended (one selected ECU, headers on), or because no vehicle is connected now, or
-     *     the link was given up
+     *     the link was given up, or the call was cancelled meanwhile
      */
     private boolean readyAfterRestart() {
-        if (reinitializing || isLinkGone() || Thread.currentThread().isInterrupted() || !session.restartSeen()) {
+        if (reinitializing || isLinkGone() || cancelled() || !session.restartSeen()) {
             return true;
         }
         boolean settingsNeeded = selectedEcu != EcuMessage.UNKNOWN_ECU || session.headersOn();
         do {
             recoverFromReset();
             // Seen again: it also reset itself during steps 11-13 of the new initialisation.
-        } while (!isLinkGone() && !Thread.currentThread().isInterrupted() && session.restartSeen());
-        return !settingsNeeded && state == LinkState.VEHICLE_CONNECTED;
+        } while (!isLinkGone() && !cancelled() && session.restartSeen());
+        return !settingsNeeded && state == LinkState.VEHICLE_CONNECTED && !cancelled();
     }
 
     /**
@@ -1684,30 +1718,48 @@ public final class ObdClient {
         }
     }
 
-    /** The answer to a request that was not sent because of {@link #readyAfterRestart}. */
-    private static ObdResponse restartedResponse(String request) {
-        return new ObdResponse(ObdError.ADAPTER_RESET, ElmStatus.ADAPTER_RESET, Collections.<EcuMessage>emptyList(),
-                ElmReply.synthetic(request, ElmStatus.ADAPTER_RESET));
+    /** The answer to a request that the adapter's restart ended, or kept from being sent. */
+    private ObdResponse restartedResponse(String request) {
+        ElmStatus status = restartedStatus();
+        return new ObdResponse(errorOf(status), status, Collections.<EcuMessage>emptyList(),
+                ElmReply.synthetic(request, status));
     }
 
+    /** How such a request ends: cancelled, if it was cancelled while the adapter was initialised again. */
+    private ElmStatus restartedStatus() {
+        return cancelled() ? ElmStatus.CANCELLED : ElmStatus.ADAPTER_RESET;
+    }
+
+    /**
+     * Runs the initialisation inside another request on an open link. Cancelling that request does
+     * not stop it halfway, which would leave the adapter reset but without its settings: the
+     * interrupt is held back and is on the thread again afterwards (spec 12). Only a cancelled
+     * connect call ends it, together with the connection.
+     */
     private void reinitialize() {
         if (isLinkGone()) {
             return;
         }
         reinitializing = true;
+        if (!connectCall) {
+            session.holdInterrupts();
+        }
         try {
-            reinitResult = initialize();
+            reinitResult = runInitialization();
         } finally {
             reinitializing = false;
+            session.releaseInterrupts();
         }
     }
 
-    /**
-     * True when the call that is connecting was cancelled (spec 12): its thread is interrupted.
-     * Never during a re-initialisation, which runs inside another request on an open link.
-     */
+    /** True when the running call was cancelled and is to stop now; not while {@link #reinitialize} holds that back. */
+    private boolean cancelled() {
+        return (connectCall || !reinitializing) && Thread.currentThread().isInterrupted();
+    }
+
+    /** True when the call that is connecting was cancelled (spec 12): its thread is interrupted. */
     private boolean connectCancelled() {
-        return !reinitializing && Thread.currentThread().isInterrupted();
+        return connectCall && cancelled();
     }
 
     /** A cancelled connection ends as after {@link #close()}: transport closed, nothing more sent. */

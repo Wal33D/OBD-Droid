@@ -54,6 +54,11 @@ Blame needs history. In a shallow clone every line older than the shallow bounda
 blamed on the boundary commit, so the gate cannot tell where it came from: such lines
 are reported as unverifiable and the gate exits 2. Run ``git fetch --unshallow`` first.
 
+``--jobs N`` (1 to 4, default 4) sets how many ``git blame`` processes run at once
+(obd-51z). It changes only when they run: the lines are judged and printed one file at a
+time, in path order, so every value gives the same output. ``--jobs 1`` blames each file
+just before it is judged, with no threads.
+
 Exit codes: 0 pass, 1 a line traces to derived code, 2 the gate could not run.
 """
 
@@ -62,7 +67,9 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-from typing import Dict, List, Optional, Sequence, Set, Tuple
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from typing import Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -71,6 +78,9 @@ import path_check  # noqa: E402
 import provenance_common as pc  # noqa: E402
 
 FORBIDDEN_COMMITS = ("f104466", "e094e2a")
+
+# git blame processes at once: the default, and the most --jobs accepts (obd-51z).
+MAX_JOBS = 4
 
 
 def derived_history(repo: str, rev: str) -> Tuple[List[str], Set[str]]:
@@ -122,6 +132,28 @@ def blame_file(repo: str, rev: str, path: str) -> List[Dict[str, object]]:
         elif key == "boundary":
             cur["boundary"] = True
     return records
+
+
+def blame_files(
+    repo: str, rev: str, paths: Sequence[str], jobs: int
+) -> Iterator[Tuple[str, List[Dict[str, object]]]]:
+    """Yield (path, blame_file records) in the order of ``paths``, ``jobs`` blames at a time.
+
+    An error is raised at the file it belongs to, after the files before it, as in a
+    serial run; closing the generator drops the blames that have not started.
+    """
+    if jobs == 1:
+        for path in paths:
+            yield path, blame_file(repo, rev, path)
+        return
+    pool = ThreadPoolExecutor(max_workers=jobs)
+    try:
+        pending = deque((path, pool.submit(blame_file, repo, rev, path)) for path in paths)
+        while pending:
+            path, future = pending.popleft()  # popped, so its records are freed once judged
+            yield path, future.result()
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)
 
 
 def counts(text: str, allow: Set[str]) -> bool:
@@ -218,6 +250,17 @@ class VocabularyRule:
         return pc.is_api_vocabulary(norm, self._vocab_for(commit, origin), path)
 
 
+def add_jobs_argument(ap: argparse.ArgumentParser) -> None:
+    """--jobs, shared with land_gate.py, which passes it on."""
+    ap.add_argument(
+        "--jobs",
+        type=int,
+        choices=range(1, MAX_JOBS + 1),
+        default=MAX_JOBS,
+        help="git blame processes at once (default %d, the most allowed; 1 is serial); the output is the same" % MAX_JOBS,
+    )
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--repo", default=".", help="repository to check (default: current directory)")
@@ -232,6 +275,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--count-vocabulary", action="store_true", help="also count Java and Kotlin lines that trace to a derived path and name only API vocabulary (obd-2d1)")
     ap.add_argument("--cache", help="AndrOBD mirror for the vocabulary (default as overlap_check.py; read only if present)")
     ap.add_argument("--no-upstream", action="store_true", help="build the vocabulary without AndrOBD's declarations and lines")
+    add_jobs_argument(ap)
     path_check.add_extra_arguments(ap)
     args = ap.parse_args(argv)
 
@@ -275,9 +319,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         unverifiable: Dict[str, int] = {}
         skipped = 0
         skipped_xml = 0
-        for path in files:
+        for path, records in blame_files(repo, rev_sha, files, args.jobs):
             xml = vocab is not None and pc.is_res_xml(path)
-            records = blame_file(repo, rev_sha, path)
             code_lines: Optional[Dict[int, str]] = None
             for lineno, rec in enumerate(records, 1):
                 text = str(rec.get("text", ""))

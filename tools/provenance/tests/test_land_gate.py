@@ -125,6 +125,14 @@ class LandGateTest(GateTestCase):
         for gate in ("path: PASS", "overlap: PASS", "blame: PASS", "land: PASS (path, overlap, blame)"):
             self.assertIn(gate, out)
 
+    def test_jobs_is_passed_to_the_blame_gate_only(self):
+        write(self.repo, "app/src/java/com/obddroid/link/Clean.java", CLEAN_SRC)
+        commit(self.repo, "clean")
+        code, out = self.land("--role", "clean", "--jobs", "1")
+        self.assertEqual(code, pc.EXIT_PASS, out)
+        self.assertIn("blame_check.py --base main --jobs 1\n", out)
+        self.assertEqual(out.count("--jobs"), 1, out)
+
     def test_planted_match_is_fix_first(self):
         write(self.repo, "app/src/java/com/obddroid/link/Planted.java", PLANTED_SRC)
         commit(self.repo, "planted")
@@ -257,7 +265,7 @@ class LandGateTest(GateTestCase):
             out,
         )
         self.assertIn("overlap_check.py --base main --no-upstream --changed-only\n", out)
-        self.assertIn("blame_check.py --base main\n", out)
+        self.assertIn("blame_check.py --base main --jobs 4\n", out)
         self.assertNotIn("--integrator", out)
         self.assertNotIn("overlap, blame: skipped", out)
         self.assertIn("land: PASS (path, overlap, blame)", out)

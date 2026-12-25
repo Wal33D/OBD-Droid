@@ -104,6 +104,9 @@ public class LegacyBridgeConsumersTest {
     public void anEcuNameFromTheOldEngineNamesAnEcu() {
         EcuManager manager = EcuManager.getInstance();
         manager.clear();
+        java.util.Map<Integer, com.obddroid.services.EcuDiscoveryService.EcuDiscoveryInfo> oneNamelessEcu =
+                java.util.Collections.singletonMap(0x7E8, new com.obddroid.services.EcuDiscoveryService.EcuDiscoveryInfo(0x7E8));
+        manager.updateFromDiscoveryData(oneNamelessEcu);
         manager.startListening();
         try {
             EcuDataPv name = new EcuDataPv();
@@ -118,9 +121,12 @@ public class LegacyBridgeConsumersTest {
 
             manager.stopListening();
             manager.clear();
+            manager.updateFromDiscoveryData(oneNamelessEcu);
             LinkService.get().values().put(DecodedValue.computed(0x09, 0x0A, "value", "ECU name", "", 0,
                     Double.NaN, "TCM"));
-            assertEquals("not listening any more", 0, manager.getEcuList().size());
+            ecus = manager.getEcuList();
+            assertEquals(1, ecus.size());
+            assertEquals("not listening any more", null, ecus.get(0).getName());
         } finally {
             manager.stopListening();
             manager.clear();

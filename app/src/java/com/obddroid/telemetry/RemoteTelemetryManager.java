@@ -15,23 +15,14 @@ import com.hivemq.client.mqtt.mqtt3.Mqtt3BlockingClient;
 import com.hivemq.client.mqtt.mqtt3.message.connect.Mqtt3ConnectBuilder;
 import com.obddroid.R;
 import com.obddroid.connection.LinkService;
-import com.obddroid.connection.LiveValues;
-import com.obddroid.link.decode.DecodedValue;
-import com.obddroid.link.value.ValueDefinition;
-import com.obddroid.link.value.ValueKey;
-import com.obddroid.link.value.ValueStore;
 import com.obddroid.utils.SecurePreferences;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -71,20 +62,6 @@ public class RemoteTelemetryManager {
     private final SharedPreferences preferences;
     private final SecurePreferences securePreferences;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-
-    private final ConcurrentMap<String, String> valueMap = new ConcurrentHashMap<>();
-
-    /** Receives every Service 01 value the app's value store takes while sharing runs. */
-    private final ValueStore.Observer valueObserver = new ValueStore.Observer() {
-        @Override
-        public void onValue(ValueKey key, DecodedValue value, long atMillis) {
-            if (active) {
-                handleValueUpdate(key, value);
-            }
-        }
-    };
-
-    private ValueStore.Subscription subscription;
 
     private ScheduledExecutorService executor;
     private ScheduledFuture<?> publishTask;
@@ -144,14 +121,10 @@ public class RemoteTelemetryManager {
             return thread;
         });
 
-        ValueStore store = LinkService.get().values();
-        for (DecodedValue value : store.values(LiveValues.SERVICE_01, ValueStore.ANY)) {
-            handleValueUpdate(ValueKey.of(value), value);
-        }
-        subscription = store.observe(LiveValues.SERVICE_01, ValueStore.ANY, valueObserver);
-
+        RemoteTelemetryTopics topics =
+                new RemoteTelemetryTopics(LinkService.get().values(), topicPrefix, selectedMnemonics);
         publishTask = executor.scheduleWithFixedDelay(
-            this::publishSnapshotSafely,
+            () -> publishSnapshotSafely(topics),
             publishPeriodSeconds,
             publishPeriodSeconds,
             TimeUnit.SECONDS
@@ -175,12 +148,6 @@ public class RemoteTelemetryManager {
             executor.shutdownNow();
             executor = null;
         }
-
-        if (subscription != null) {
-            subscription.cancel();
-            subscription = null;
-        }
-        valueMap.clear();
 
         recordStatus(STATUS_STOPPED, appContext.getString(R.string.remote_telemetry_status_stopped));
         active = false;
@@ -239,17 +206,18 @@ public class RemoteTelemetryManager {
         return true;
     }
 
-    private void publishSnapshotSafely() {
+    private void publishSnapshotSafely(RemoteTelemetryTopics topics) {
         if (!active) {
             return;
         }
-        Map<String, String> snapshot = new HashMap<>(valueMap);
-        if (snapshot.isEmpty()) {
-            return;
-        }
-
         try {
-            boolean success = publishSnapshot(snapshot);
+            Map<String, String> readings = topics.readings();
+            Set<String> gone = topics.toClear(readings);
+            if (readings.isEmpty() && gone.isEmpty()) {
+                return;
+            }
+
+            boolean success = publishSnapshot(topics, readings, gone);
             if (success) {
                 recordStatus(STATUS_SUCCESS, appContext.getString(R.string.remote_telemetry_status_publish_success));
             }
@@ -259,7 +227,8 @@ public class RemoteTelemetryManager {
         }
     }
 
-    private boolean publishSnapshot(Map<String, String> snapshot) {
+    /** Sends the readings, and an empty retained message to each topic whose value went away. */
+    private boolean publishSnapshot(RemoteTelemetryTopics topics, Map<String, String> readings, Set<String> gone) {
         Mqtt3BlockingClient client = buildClient();
         if (client == null) {
             recordStatus(STATUS_FAILURE, appContext.getString(R.string.remote_telemetry_status_error_client));
@@ -281,21 +250,21 @@ public class RemoteTelemetryManager {
             connected = true;
 
             MqttQos mqttQos = MqttQos.fromCode(qos);
-            snapshot.forEach((mnemonic, value) -> {
-                try {
-                    String topic = topicPrefix + sanitizeTopic(mnemonic);
-                    client.publishWith()
-                        .topic(topic)
-                        .payload(value.getBytes(StandardCharsets.UTF_8))
-                        .qos(mqttQos)
-                        .retain(retainMessages)
-                        .send();
-                } catch (Exception publishException) {
-                    Log.e(TAG, "Failed to publish Remote Telemetry topic", publishException);
-                    recordStatus(STATUS_FAILURE, summarizeException(publishException));
+            readings.forEach((topic, value) -> {
+                if (retainMessages) {
+                    topics.retaining(topic);
+                }
+                if (!send(client, topic, value.getBytes(StandardCharsets.UTF_8), mqttQos, retainMessages)) {
                     hadFailure[0] = true;
                 }
             });
+            for (String topic : gone) {
+                if (send(client, topic, new byte[0], mqttQos, true)) {
+                    topics.cleared(topic);
+                } else {
+                    hadFailure[0] = true;
+                }
+            }
         } catch (Exception ex) {
             Log.e(TAG, "Remote Telemetry publish failed", ex);
             recordStatus(STATUS_FAILURE, summarizeException(ex));
@@ -316,6 +285,23 @@ public class RemoteTelemetryManager {
         return true;
     }
 
+    /** Publishes one message; a failure is recorded as the status and returned as false. */
+    private boolean send(Mqtt3BlockingClient client, String topic, byte[] payload, MqttQos mqttQos, boolean retain) {
+        try {
+            client.publishWith()
+                .topic(topic)
+                .payload(payload)
+                .qos(mqttQos)
+                .retain(retain)
+                .send();
+            return true;
+        } catch (Exception publishException) {
+            Log.e(TAG, "Failed to publish Remote Telemetry topic", publishException);
+            recordStatus(STATUS_FAILURE, summarizeException(publishException));
+            return false;
+        }
+    }
+
     private Mqtt3BlockingClient buildClient() {
         try {
             MqttClientBuilder baseBuilder = MqttClient.builder()
@@ -330,38 +316,6 @@ public class RemoteTelemetryManager {
             recordStatus(STATUS_FAILURE, summarizeException(ex));
             return null;
         }
-    }
-
-    /**
-     * Keeps the value's latest reading under its mnemonic: the value definition's, else the field
-     * name, if {@link RemoteTelemetrySelection} shares it.
-     */
-    private void handleValueUpdate(ValueKey key, DecodedValue value) {
-        if (value.supportedPids() != null || (!value.hasNumber() && value.text() == null)) {
-            return;
-        }
-        ValueDefinition definition =
-                LinkService.get().values().definition(key.service(), key.pid(), key.field());
-        String mnemonic = definition != null ? definition.mnemonic() : null;
-        if (mnemonic == null || mnemonic.isEmpty()) {
-            mnemonic = key.field();
-        }
-
-        if (!RemoteTelemetrySelection.isShared(selectedMnemonics, mnemonic, key)) {
-            return;
-        }
-
-        String formattedValue = value.hasNumber() ? String.valueOf(value.value()) : value.text();
-        valueMap.put(mnemonic, formattedValue);
-    }
-
-    private String sanitizeTopic(String mnemonic) {
-        String sanitized = mnemonic.replaceAll("[\\s]+", "_")
-            .replaceAll("[^A-Za-z0-9_\\-]", "").toLowerCase(Locale.US);
-        if (sanitized.isEmpty()) {
-            sanitized = mnemonic.replace(' ', '_');
-        }
-        return sanitized;
     }
 
     private boolean isEmpty(String value) {

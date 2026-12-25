@@ -441,7 +441,8 @@ public final class NewEngineLink extends AbstractObdLink {
      * says (docs/protocol-spec.md 11). They hold for this start, and for the next vehicle if the
      * connection is lost meanwhile; the next start or stop drops them.
      *
-     * <p>If no vehicle answers now, live data starts when one does, unless it is stopped first.
+     * <p>If no vehicle answers now, live data starts when one does, unless it is stopped first. If
+     * the adapter resets itself instead of answering, the vehicle is asked once more.
      */
     @Override
     public void startLiveData(Set<Integer> neededPids) {
@@ -457,9 +458,19 @@ public final class NewEngineLink extends AbstractObdLink {
             discovery = link.discoverSupported(SERVICE_01);
             starting = discovery;
         }
+        finishWhenDone(discovery, chosen, needs, true);
+    }
+
+    /** @param mayAskAgain ask once more if the adapter reset itself during this discovery */
+    private void finishWhenDone(LinkCall<ObdResult<SupportedPids>> discovery, LiveSelection chosen,
+            Set<Integer> needs, boolean mayAskAgain) {
         discovery.whenDone(new LinkCall.Callback<ObdResult<SupportedPids>>() {
             @Override
             public void onResult(ObdResult<SupportedPids> result) {
+                if (mayAskAgain && result != null && result.error() == ObdError.ADAPTER_RESET
+                        && askAgain(discovery, chosen, needs)) {
+                    return;
+                }
                 finishStart(discovery, livePlan(result, chosen, needs), chosen);
             }
 
@@ -469,6 +480,34 @@ public final class NewEngineLink extends AbstractObdLink {
                 finishStart(discovery, null, chosen);
             }
         });
+    }
+
+    /**
+     * The adapter reset itself during a start's discovery and was initialised again. If that found
+     * the vehicle, it was reported while the start was still pending, so {@link #resumeLiveData} did
+     * nothing and no later event starts live data: the start goes on with a new discovery. Only one
+     * per start, so an adapter that keeps resetting is not asked over and over.
+     *
+     * @return false if the start was stopped or replaced meanwhile, or no vehicle is connected (the
+     *     next one to answer starts live data)
+     */
+    private boolean askAgain(LinkCall<ObdResult<SupportedPids>> discovery, LiveSelection chosen, Set<Integer> needs) {
+        LinkCall<ObdResult<SupportedPids>> again;
+        synchronized (liveDataLock) {
+            if (starting != discovery || !isVehicleConnected(link.state())) {
+                return false;
+            }
+            again = link.discoverSupported(SERVICE_01);
+            starting = again;
+        }
+        finishWhenDone(again, chosen, needs, false);
+        return true;
+    }
+
+    /** STOPPED is how the engine reports a connected vehicle after live data was stopped. */
+    private static boolean isVehicleConnected(LinkState state) {
+        return state == LinkState.VEHICLE_CONNECTED || state == LinkState.ECU_SELECTED
+                || state == LinkState.STOPPED;
     }
 
     /** Polls the plan (null for nothing to poll), unless the start was stopped or replaced meanwhile. */

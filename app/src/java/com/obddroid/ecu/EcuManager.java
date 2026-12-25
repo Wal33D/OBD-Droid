@@ -51,6 +51,47 @@ public class EcuManager {
     private boolean isListening = false;
     private ValueStore.Subscription mode9Subscription;
 
+    /** The Mode 9 items kept for each ECU. */
+    private enum Mode9Item {
+        NAME {
+            @Override
+            String get(EcuInfo ecu) {
+                return ecu.getName();
+            }
+
+            @Override
+            void set(EcuInfo ecu, String text) {
+                ecu.setName(text);
+            }
+        },
+        CALIBRATION_ID {
+            @Override
+            String get(EcuInfo ecu) {
+                return ecu.getCalibrationId();
+            }
+
+            @Override
+            void set(EcuInfo ecu, String text) {
+                ecu.setCalibrationId(text);
+            }
+        },
+        CVN {
+            @Override
+            String get(EcuInfo ecu) {
+                return ecu.getCalibrationVerification();
+            }
+
+            @Override
+            void set(EcuInfo ecu, String text) {
+                ecu.setCalibrationVerification(text);
+            }
+        };
+
+        abstract String get(EcuInfo ecu);
+
+        abstract void set(EcuInfo ecu, String text);
+    }
+
     /**
      * Listener interface for ECU discovery updates
      */
@@ -197,7 +238,7 @@ public class EcuManager {
     /**
      * Process a single Mode 9 value
      */
-    private void processMode9Data(DecodedValue value) {
+    void processMode9Data(DecodedValue value) {
         try {
             String description = value.name();
             String valueText = value.hasNumber() ? String.valueOf(value.value()) : value.text();
@@ -214,15 +255,15 @@ public class EcuManager {
 
             // ECU Name (PID 0x0A)
             if (descLower.contains("ecu name") || descLower.contains("electronic control")) {
-                updateEcuName(valueStr);
+                updateEcu(value.ecu(), Mode9Item.NAME, sanitizeEcuName(valueStr));
             }
             // Calibration ID (PID 0x04)
             else if (descLower.contains("calibration id") || descLower.contains("calib. id")) {
-                updateEcuCalibrationId(valueStr);
+                updateEcu(value.ecu(), Mode9Item.CALIBRATION_ID, valueStr);
             }
             // Calibration Verification (PID 0x06)
             else if (descLower.contains("calibration verification") || descLower.contains("cvn")) {
-                updateEcuCalibrationVerification(valueStr);
+                updateEcu(value.ecu(), Mode9Item.CVN, valueStr);
             }
         } catch (Exception e) {
             log.warning("EcuManager: Error processing Mode 9 item: " + e.getMessage());
@@ -255,86 +296,53 @@ public class EcuManager {
     }
 
     /**
-     * Update ECU name - try to match to known ECU or create new one
+     * Gives a Mode 9 value to the ECU that sent it, and lists that ECU if it is new. A value
+     * without an address never lists an ECU: it goes to the only listed ECU while that one has
+     * no name and lacks this item, and is dropped otherwise.
      */
-    private synchronized void updateEcuName(String name) {
-        if (name == null || name.trim().isEmpty()) {
+    private synchronized void updateEcu(int address, Mode9Item item, String text) {
+        if (text == null || text.isEmpty()) {
             return;
         }
 
-        // Sanitize the ECU name first
-        String sanitized = sanitizeEcuName(name);
-        if (sanitized == null || sanitized.isEmpty()) {
-            log.warning("EcuManager: ECU name sanitization resulted in empty string: " + name);
-            return;
-        }
-
-        log.info("EcuManager: Found ECU name: " + sanitized);
-
-        // Try to find an ECU without a name and assign it
-        for (EcuInfo ecu : ecuMap.values()) {
-            if (ecu.getName() == null) {
-                ecu.setName(sanitized);
-                ecu.incrementResponseCount();
-                log.info("EcuManager: Assigned name '" + sanitized + "' to ECU " + ecu.getAddressHex());
-                notifyEcuUpdated(ecu);
+        EcuInfo ecu;
+        boolean isNew = false;
+        if (address == EcuMessage.UNKNOWN_ECU) {
+            ecu = loneUnnamedEcu();
+            if (ecu == null || item.get(ecu) != null) {
+                // Never the value itself: calibration IDs and CVNs stay out of the log
+                log.fine("EcuManager: Dropped a Mode 9 value without an ECU address: " + item);
                 return;
+            }
+        } else {
+            ecu = ecuMap.get(address);
+            isNew = (ecu == null);
+            if (isNew) {
+                ecu = new EcuInfo(address);
+                ecuMap.put(address, ecu);
             }
         }
 
-        // If no ECU found, create a new one with unknown address
-        // Use a placeholder address (0xFF + index)
-        int newAddress = 0xFF00 + ecuMap.size();
-        EcuInfo ecu = new EcuInfo(newAddress);
-        ecu.setName(sanitized);
+        if (text.equals(item.get(ecu))) {
+            return;
+        }
+        item.set(ecu, text);
         ecu.incrementResponseCount();
-        ecuMap.put(newAddress, ecu);
-        log.info("EcuManager: Created new ECU with name: " + sanitized);
-        notifyEcuDiscovered(ecu);
-    }
-
-    /**
-     * Update ECU calibration ID
-     */
-    private synchronized void updateEcuCalibrationId(String calId) {
-        if (calId == null || calId.trim().isEmpty()) {
-            return;
-        }
-
-        log.info("EcuManager: Found Calibration ID: " + calId);
-
-        // Assign to first ECU without calibration ID
-        for (EcuInfo ecu : ecuMap.values()) {
-            if (ecu.getCalibrationId() == null) {
-                ecu.setCalibrationId(calId);
-                ecu.incrementResponseCount();
-                log.info("EcuManager: Assigned Calibration ID to ECU " + ecu.getAddressHex());
-                notifyEcuUpdated(ecu);
-                return;
-            }
+        log.info("EcuManager: Set " + item + " of ECU " + ecu.getAddressHex());
+        if (isNew) {
+            notifyEcuDiscovered(ecu);
+        } else {
+            notifyEcuUpdated(ecu);
         }
     }
 
-    /**
-     * Update ECU calibration verification
-     */
-    private synchronized void updateEcuCalibrationVerification(String cvn) {
-        if (cvn == null || cvn.trim().isEmpty()) {
-            return;
+    /** The listed ECU if there is exactly one and it has no name yet, else null. */
+    private EcuInfo loneUnnamedEcu() {
+        if (ecuMap.size() != 1) {
+            return null;
         }
-
-        log.info("EcuManager: Found Calibration Verification: " + cvn);
-
-        // Assign to first ECU without CVN
-        for (EcuInfo ecu : ecuMap.values()) {
-            if (ecu.getCalibrationVerification() == null) {
-                ecu.setCalibrationVerification(cvn);
-                ecu.incrementResponseCount();
-                log.info("EcuManager: Assigned CVN to ECU " + ecu.getAddressHex());
-                notifyEcuUpdated(ecu);
-                return;
-            }
-        }
+        EcuInfo ecu = ecuMap.values().iterator().next();
+        return ecu.getName() == null ? ecu : null;
     }
 
     /**
@@ -391,7 +399,7 @@ public class EcuManager {
                 if (!info.calibrationId.equals(ecu.getCalibrationId())) {
                     ecu.setCalibrationId(info.calibrationId);
                     updated = true;
-                    log.info(String.format("EcuManager: Set ECU %s cal ID: %s", ecu.getAddressHex(), info.calibrationId));
+                    log.info("EcuManager: Set calibration ID of ECU " + ecu.getAddressHex());
                 }
             }
 
@@ -400,7 +408,7 @@ public class EcuManager {
                 if (!info.calibrationId2.equals(ecu.getCalibrationId2())) {
                     ecu.setCalibrationId2(info.calibrationId2);
                     updated = true;
-                    log.info(String.format("EcuManager: Set ECU %s cal ID 2: %s", ecu.getAddressHex(), info.calibrationId2));
+                    log.info("EcuManager: Set calibration ID 2 of ECU " + ecu.getAddressHex());
                 }
             }
 
@@ -409,7 +417,7 @@ public class EcuManager {
                 if (!info.cvn.equals(ecu.getCalibrationVerification())) {
                     ecu.setCalibrationVerification(info.cvn);
                     updated = true;
-                    log.info(String.format("EcuManager: Set ECU %s CVN: %s", ecu.getAddressHex(), info.cvn));
+                    log.info("EcuManager: Set CVN of ECU " + ecu.getAddressHex());
                 }
             }
 

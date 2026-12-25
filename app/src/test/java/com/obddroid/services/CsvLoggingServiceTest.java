@@ -1,6 +1,9 @@
 package com.obddroid.services;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertTrue;
 
 import com.obddroid.connection.LinkService;
 import com.obddroid.link.decode.DecodedValue;
@@ -11,24 +14,31 @@ import com.obddroid.services.CsvLoggingService.CsvLoggingState;
 
 import org.junit.After;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
 /**
- * What a row of the CSV log holds once a value went away (obd-ytan). The service's own observer
- * runs on the app's value store; no file is written.
+ * What a row of the CSV log holds once a value went away (obd-ytan), and which file a value that
+ * arrives late goes to (obd-obo5). The service's own observer runs on the app's value store.
  */
 public class CsvLoggingServiceTest {
 
     private static final int BOOST = 0xF180;
     private static final int GPS = 0xF101;
+
+    @Rule
+    public final TemporaryFolder folder = new TemporaryFolder();
 
     private final ValueStore store = LinkService.get().values();
     private final CsvLoggingService service = new CsvLoggingService();
@@ -120,13 +130,95 @@ public class CsvLoggingServiceTest {
     public void theNextSegmentOfTheFileForgetsTheValueToo() throws IOException {
         put(0x0C, 1726);
         put(0x0D, 60);
-        service.segment.saveRow();
-        service.segment = new CsvLoggingService.CsvData(service.segment);
+        nextSegment();
 
         store.markUnavailable(0x01, 0x0D);
         put(0x0C, 1800);
 
         assertEquals("1800,", lastRow());
+    }
+
+    @Test
+    public void aValueThatFirstArrivesInALaterSegmentIsANewColumn() {
+        put(0x0C, 1726);
+        nextSegment();
+
+        put(0x0C, 1800);
+        assertFalse(service.segment.hasNewColumns());
+
+        put(0x05, 83);
+        assertTrue(service.segment.hasNewColumns());
+
+        put(0x0C, 1810);
+        assertTrue("until the segment is written", service.segment.hasNewColumns());
+
+        nextSegment();
+        put(0x05, 84);
+        assertFalse(service.segment.hasNewColumns());
+    }
+
+    @Test
+    public void aNewColumnStartsANewFileWithItsOwnHeader() throws IOException {
+        CsvLoggingService.CsvWriterThread writer = new CsvLoggingService.CsvWriterThread(folder.getRoot());
+        put(0x0C, 1726);
+        put(0x0D, 60);
+        writer.writeOut(nextSegment());
+        put(0x0C, 1800);
+        writer.writeOut(nextSegment());
+        assertEquals("the same columns stay in one file", 1, writer.files().size());
+
+        store.clearVehicleValues();
+        put(0x05, 83);
+        writer.writeOut(nextSegment());
+        put(0x05, 84);
+        writer.writeOut(nextSegment());
+        writer.closeNow();
+
+        // Both files start within a second or so: the second must not have replaced the first.
+        List<File> files = writer.files();
+        assertEquals(2, files.size());
+        assertNotEquals(files.get(0), files.get(1));
+        assertEquals("timestamp,0C_VALUE,0D_VALUE", linesOf(files.get(0)).get(0));
+        assertEquals("timestamp,0C_VALUE,0D_VALUE,05_VALUE", linesOf(files.get(1)).get(0));
+        for (File file : files) {
+            List<String> lines = linesOf(file);
+            assertTrue(lines.size() > 2);
+            for (String line : lines) {
+                assertEquals(line, cells(lines.get(0)), cells(line));
+            }
+        }
+    }
+
+    @Test
+    public void afterTheStoreWasClearedTheColumnsStartANewFile() throws IOException {
+        CsvLoggingService.CsvWriterThread writer = new CsvLoggingService.CsvWriterThread(folder.getRoot());
+        put(0x0C, 1726);
+        put(0x0D, 60);
+        writer.writeOut(nextSegment());
+
+        store.clear(ValueStore.ANY);
+        put(0x0D, 61);
+        writer.writeOut(nextSegment());
+        writer.closeNow();
+
+        assertEquals(2, writer.files().size());
+        assertEquals("timestamp,0D_VALUE", linesOf(writer.files().get(1)).get(0));
+    }
+
+    /** Ends the segment as the service does when it hands it to the writer, and returns it. */
+    private CsvLoggingService.CsvData nextSegment() {
+        CsvLoggingService.CsvData ended = service.segment;
+        ended.saveRow();
+        service.segment = new CsvLoggingService.CsvData(ended);
+        return ended;
+    }
+
+    private static List<String> linesOf(File file) throws IOException {
+        return Files.readAllLines(file.toPath(), StandardCharsets.UTF_8);
+    }
+
+    private static int cells(String line) {
+        return line.split(",", -1).length;
     }
 
     private void put(int pid, double value) {

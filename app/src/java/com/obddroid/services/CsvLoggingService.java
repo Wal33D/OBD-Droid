@@ -16,6 +16,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.Looper;
+import android.text.TextUtils;
 import android.util.Log;
 
 import androidx.annotation.Nullable;
@@ -51,6 +52,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /**
@@ -69,6 +71,7 @@ public class CsvLoggingService extends Service {
     public static final String ACTION_STOP = "com.obddroid.action.CSV_LOGGING_STOP";
     public static final String ACTION_STATUS_BROADCAST = "com.obddroid.action.CSV_LOGGING_STATUS";
     public static final String EXTRA_STATUS = "status";
+    /** The file of the recording that ended; every file, comma-separated, when it filled several. */
     public static final String EXTRA_FILE_NAME = "file_name";
 
     public static final int STATUS_STARTED = 1;
@@ -233,8 +236,6 @@ public class CsvLoggingService extends Service {
 
     private void stopRecordingInternal(boolean dueToInactivity) {
         CsvWriterThread writerToClose;
-        String fileName = null;
-        File outputFile = null;
 
         synchronized (lock) {
             if (!CsvLoggingState.isRecording()) {
@@ -263,29 +264,37 @@ public class CsvLoggingService extends Service {
             CsvLoggingState.setRecording(false);
         }
 
-        if (writerToClose != null) {
-            outputFile = writerToClose.getOutputFile();
-            if (outputFile != null) {
-                fileName = outputFile.getName();
-                CsvLoggingState.setLastFileName(fileName);
-            }
-            writerToClose.closeAsync();
-            writerToClose.quitSafely();
-        }
-
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
 
-        if (outputFile != null && outputFile.exists()) {
-            showFinishedNotification(outputFile, dueToInactivity);
-        }
-
-        if (dueToInactivity) {
-            sendStatusBroadcast(STATUS_AUTO_PAUSED, fileName);
+        if (writerToClose != null) {
+            // The last rows may open one more file, so the files are known once they are written.
+            writerToClose.finish(files -> handler.post(() -> announceFinished(files, dueToInactivity)));
         } else {
-            sendStatusBroadcast(STATUS_STOPPED, fileName);
+            announceFinished(new ArrayList<>(), dueToInactivity);
         }
 
         stopSelf();
+    }
+
+    private void announceFinished(List<File> files, boolean dueToInactivity) {
+        if (CsvLoggingState.isRecording()) {
+            return; // Started again meanwhile: the notification and the status are the new recording's.
+        }
+        String fileNames = null;
+        if (!files.isEmpty()) {
+            CsvLoggingState.setLastFileName(files.get(files.size() - 1).getName());
+            fileNames = joinNames(files, ", ");
+            showFinishedNotification(files, dueToInactivity);
+        }
+        sendStatusBroadcast(dueToInactivity ? STATUS_AUTO_PAUSED : STATUS_STOPPED, fileNames);
+    }
+
+    private static String joinNames(List<File> files, String separator) {
+        List<String> names = new ArrayList<>();
+        for (File file : files) {
+            names.add(file.getName());
+        }
+        return TextUtils.join(separator, names);
     }
 
     private static ValueStore values() {
@@ -453,7 +462,7 @@ public class CsvLoggingService extends Service {
         showNotification(notification);
     }
 
-    private void showFinishedNotification(File file, boolean dueToInactivity) {
+    private void showFinishedNotification(List<File> files, boolean dueToInactivity) {
         Intent openIntent = new Intent(this, MainActivity.class);
         openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent contentIntent = PendingIntent.getActivity(
@@ -463,15 +472,18 @@ public class CsvLoggingService extends Service {
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
 
-        Uri uri = FileProvider.getUriForFile(
-            this,
-            getPackageName() + ".provider",
-            file
-        );
-        Intent shareIntent = new Intent(Intent.ACTION_SEND)
+        ArrayList<Uri> uris = new ArrayList<>();
+        for (File file : files) {
+            uris.add(FileProvider.getUriForFile(this, getPackageName() + ".provider", file));
+        }
+        Intent shareIntent = new Intent(uris.size() == 1 ? Intent.ACTION_SEND : Intent.ACTION_SEND_MULTIPLE)
             .setType("text/csv")
-            .putExtra(Intent.EXTRA_STREAM, uri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        if (uris.size() == 1) {
+            shareIntent.putExtra(Intent.EXTRA_STREAM, uris.get(0));
+        } else {
+            shareIntent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+        }
         PendingIntent sharePendingIntent = PendingIntent.getActivity(
             this,
             201,
@@ -479,14 +491,23 @@ public class CsvLoggingService extends Service {
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
 
-        String contentText = getString(R.string.csv_logging_finished_text, file.getName());
-        if (dueToInactivity) {
-            contentText = getString(R.string.csv_logging_auto_paused, file.getName());
+        String contentText;
+        String expandedText;
+        if (files.size() == 1) {
+            contentText = getString(dueToInactivity
+                    ? R.string.csv_logging_auto_paused : R.string.csv_logging_finished_text, files.get(0).getName());
+            expandedText = contentText;
+        } else {
+            contentText = getResources().getQuantityString(dueToInactivity
+                    ? R.plurals.csv_logging_auto_paused_files : R.plurals.csv_logging_finished_files,
+                    files.size(), files.size(), files.get(0).getParent());
+            expandedText = contentText + "\n" + joinNames(files, "\n");
         }
 
         Notification notification = new NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(getString(R.string.csv_logging_notification_title))
             .setContentText(contentText)
+            .setStyle(new NotificationCompat.BigTextStyle().bigText(expandedText))
             .setSmallIcon(R.drawable.ic_csv_24)
             .setContentIntent(contentIntent)
             .setAutoCancel(true)
@@ -553,12 +574,14 @@ public class CsvLoggingService extends Service {
         }
 
         void setColumns(List<String> columns) {
+            if (!this.columns.containsAll(columns)) {
+                hasNewColumns = true;
+            }
             this.columns = new ArrayList<>(columns);
             this.columnInstances = new HashMap<>(this.columns.size());
             for (String key : this.columns) {
                 this.columnInstances.put(key, key);
             }
-            this.hasNewColumns = false;
         }
 
         void setData(String key, ValueKey source, String value) {
@@ -615,6 +638,7 @@ public class CsvLoggingService extends Service {
             return rows.size();
         }
 
+        /** Whether this segment has a column that the one before it did not have, and so needs a header of its own. */
         boolean hasNewColumns() {
             return hasNewColumns;
         }
@@ -720,7 +744,8 @@ public class CsvLoggingService extends Service {
     }
 
     /**
-     * Serialises {@link CsvData} segments to disk on a background thread.
+     * Serialises {@link CsvData} segments to disk on a background thread. A segment with new columns
+     * starts a new file, so that no row has more cells than the header of its file.
      */
     static final class CsvWriterThread extends HandlerThread {
 
@@ -729,7 +754,8 @@ public class CsvLoggingService extends Service {
         private final List<CsvData> queue;
         private Handler handler;
         private final File path;
-        private File outputFile;
+        /** The files of this recording, oldest first. Only the writer thread uses it. */
+        private final List<File> files = new ArrayList<>();
         private final SimpleDateFormat timestampFormatter;
         private OutputStreamWriter writer;
         private boolean alreadyLoggedError;
@@ -771,7 +797,7 @@ public class CsvLoggingService extends Service {
                 queue.add(data);
             }
             if (handler != null) {
-                handler.post(this::writeOut);
+                handler.post(this::writeQueued);
             }
         }
 
@@ -780,50 +806,49 @@ public class CsvLoggingService extends Service {
                 throw new IOException("No storage directory available");
             }
             Date timestamp = new Date(segment.getStartTime());
-            String filename = "obddroid_" + timestampFormatter.format(timestamp) + ".csv";
-            File destination = new File(path, filename);
-            this.outputFile = destination;
-            return new OutputStreamWriter(new BufferedOutputStream(new FileOutputStream(destination)));
+            String name = "obddroid_" + timestampFormatter.format(timestamp);
+            File destination = new File(path, name + ".csv");
+            // The name has whole seconds; a second file of the same second must not replace the first.
+            for (int number = 2; destination.exists(); number++) {
+                destination = new File(path, name + "_" + number + ".csv");
+            }
+            OutputStreamWriter opened =
+                    new OutputStreamWriter(new BufferedOutputStream(new FileOutputStream(destination)));
+            files.add(destination);
+            return opened;
         }
 
-        String getFilename() {
-            return outputFile != null ? outputFile.getName() : null;
-        }
-
-        File getOutputFile() {
-            return outputFile;
+        /** Package-private for tests. */
+        List<File> files() {
+            return new ArrayList<>(files);
         }
 
         boolean isOpen() {
             return writer != null;
         }
 
-        private void writeOut() {
-            CsvData segment;
-            synchronized (queue) {
-                if (queue.isEmpty()) {
-                    return;
-                }
-                segment = queue.remove(0);
-            }
-
-            if (segment != null && segment.size() > 0) {
-                writeOut(segment);
-
+        private void writeQueued() {
+            while (true) {
+                CsvData segment;
                 synchronized (queue) {
-                    if (!queue.isEmpty() && handler != null) {
-                        handler.removeCallbacks(this::writeOut);
-                        handler.post(this::writeOut);
+                    if (queue.isEmpty()) {
+                        return;
                     }
+                    segment = queue.remove(0);
+                }
+                if (segment.size() > 0) {
+                    writeOut(segment);
                 }
             }
         }
 
-        private void writeOut(CsvData segment) {
+        /** Package-private for tests. */
+        void writeOut(CsvData segment) {
             try {
                 if (writer != null && segment.hasNewColumns()) {
-                    writer.close();
+                    OutputStreamWriter finished = writer;
                     writer = null;
+                    finished.close();
                 }
 
                 if (writer == null) {
@@ -843,25 +868,18 @@ public class CsvLoggingService extends Service {
             }
         }
 
-        void closeAsync() {
-            if (handler != null) {
-                handler.post(this::attemptClose);
-            }
-        }
-
-        private void attemptClose() {
-            boolean isEmpty;
-            synchronized (queue) {
-                isEmpty = queue.isEmpty();
-            }
-            if (isEmpty) {
+        /** Writes what is queued, closes the file, hands over the recording's files and ends the thread. */
+        void finish(Consumer<List<File>> whenDone) {
+            new Handler(getLooper()).post(() -> {
+                writeQueued();
                 closeNow();
-            } else if (handler != null) {
-                handler.post(this::attemptClose);
-            }
+                whenDone.accept(files());
+            });
+            quitSafely();
         }
 
-        private void closeNow() {
+        /** Package-private for tests. */
+        void closeNow() {
             if (writer != null) {
                 try {
                     writer.close();
@@ -869,7 +887,6 @@ public class CsvLoggingService extends Service {
                     Log.w(TAG, "Error while finishing writing csv data", e);
                 }
                 writer = null;
-                outputFile = null;
             }
         }
     }

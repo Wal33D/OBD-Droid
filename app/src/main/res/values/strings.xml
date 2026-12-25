@@ -359,6 +359,14 @@
     </plurals>
     <string name="csv_logging_finished_text">Log saved as %1$s</string>
     <string name="csv_logging_auto_paused">Logging paused after inactivity. Latest file: %1$s</string>
+    <plurals name="csv_logging_finished_files">
+        <item quantity="one">Log saved as %1$d file in %2$s</item>
+        <item quantity="other">Log saved as %1$d files in %2$s</item>
+    </plurals>
+    <plurals name="csv_logging_auto_paused_files">
+        <item quantity="one">Logging paused after inactivity. Log saved as %1$d file in %2$s</item>
+        <item quantity="other">Logging paused after inactivity. Log saved as %1$d files in %2$s</item>
+    </plurals>
     <string name="csv_logging_share">Share log</string>
     <string name="csv_logging_started">CSV logging started</string>
     <string name="csv_logging_stopped">CSV logging stopped</string>

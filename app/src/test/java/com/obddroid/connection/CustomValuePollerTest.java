@@ -27,6 +27,7 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -484,8 +485,10 @@ public class CustomValuePollerTest {
 
     /** How often the vehicle was asked 0100 after the first {@code command}; 0 before that one. */
     private int vehicleChecksSince(String command) {
-        int first = received.indexOf(command);
-        return first < 0 ? 0 : Collections.frequency(received.subList(first, received.size()), "0100");
+        // A copy: the vehicle's thread is still adding, and a sub-list of the live list then throws.
+        List<String> soFar = new ArrayList<>(received);
+        int first = soFar.indexOf(command);
+        return first < 0 ? 0 : Collections.frequency(soFar.subList(first, soFar.size()), "0100");
     }
 
     private int count(String command) {

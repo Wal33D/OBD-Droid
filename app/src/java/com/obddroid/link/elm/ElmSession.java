@@ -23,7 +23,8 @@ import java.util.regex.Pattern;
  *   <li>NUL, other control bytes and non-ASCII bytes dropped before line parsing (Q-04, Q-08);</li>
  *   <li>echo lines equal to the command dropped, even after {@code ATE0} (Q-02, ELM-02);</li>
  *   <li>bytes left over after the prompt, or sent with no command outstanding, discarded as
- *       unsolicited before the next command (Q-05);</li>
+ *       unsolicited before the next command (Q-05); a start banner among them is remembered as a
+ *       restart of the adapter ({@link #restartSeen()}, section 9);</li>
  *   <li>{@code SEARCHING...} extends the wait to 15 s (spec 4.2 step 11, section 9);</li>
  *   <li>response-pending lines {@code 7F xx 78} restart the wait; after 5 in a row the wait is
  *       no longer extended (spec 4.4, NRC-01, Q-14);</li>
@@ -47,6 +48,8 @@ public final class ElmSession {
 
     private static final Charset ASCII = Charset.forName("US-ASCII");
     private static final int MAX_DRAIN_READS = 256;
+    /** The line an adapter sends when it starts: {@code ELM327 v1.5}. */
+    private static final Pattern START_BANNER = Pattern.compile("ELM327\\s*v\\d.*", Pattern.CASE_INSENSITIVE);
     private static final Pattern PENDING_PLAIN = Pattern.compile("7F[0-9A-F]{2}78");
     private static final Pattern PENDING_CAN_HEADER =
             Pattern.compile("(?:[0-9A-F]{3}|[0-9A-F]{8})037F[0-9A-F]{2}78(?:[0-9A-F]{2})*");
@@ -70,6 +73,12 @@ public final class ElmSession {
     private long owedDeadline;
     /** The command that owes the prompt was a quiet one: its late reply is not shown either. */
     private boolean owedQuiet;
+    /** The command that owes the prompt answers with the banner line itself. */
+    private boolean owedBanner;
+    /** An unsolicited line whose end has not arrived yet. */
+    private final StringBuilder unsolicitedLine = new StringBuilder();
+    /** An unsolicited start banner arrived: the adapter is back on its defaults. */
+    private boolean restarted;
     /** An interrupt taken off the thread by an uninterrupted command, to be put back. */
     private boolean heldInterrupt;
 
@@ -119,6 +128,23 @@ public final class ElmSession {
     }
 
     /**
+     * Whether the adapter has restarted by itself since {@link #forgetRestart()}: it sent its start
+     * banner, {@code ELM327} and a version, with no command to answer (spec section 9). What is
+     * waiting to be read is looked at first and discarded as unsolicited (Q-05). The late answer to
+     * an {@code ATZ}, {@code ATWS} or {@code ATI} that timed out or was cancelled does not count.
+     *
+     * @return false as well when the link is lost or the calling thread is interrupted
+     */
+    public synchronized boolean restartSeen() {
+        return !linkLost && awaitOwedPrompt(false) == null && discardUnsolicited() && restarted;
+    }
+
+    /** The adapter has its settings (again): only a banner that arrives from now on is a restart. */
+    public synchronized void forgetRestart() {
+        restarted = false;
+    }
+
+    /**
      * Reads and discards input until {@code silenceMillis} pass with no byte, or
      * {@code maxMillis} in all (spec 4.2 step 1).
      *
@@ -131,6 +157,7 @@ public final class ElmSession {
         int discarded = leftover.length - leftoverPos;
         leftover = new byte[0];
         leftoverPos = 0;
+        unsolicitedLine.setLength(0);
         promptOwed = false;
         long end = clock.nowMillis() + maxMillis;
         try {
@@ -219,6 +246,7 @@ public final class ElmSession {
         }
         promptOwed = true;
         owedQuiet = quiet;
+        owedBanner = answersWithBanner(Hex.compact(command));
         try {
             while (!c.prompt) {
                 if (cancelRequested(uninterrupted)) {
@@ -307,18 +335,15 @@ public final class ElmSession {
                     return ElmStatus.LINK_LOST;
                 }
                 if (n > 0) {
-                    String text = new String(buffer, 0, n, ASCII);
-                    if (!owedQuiet) {
-                        notifyUnsolicited(text);
-                    }
-                    if (text.indexOf('>') >= 0) {
-                        promptOwed = false;
-                    }
+                    unsolicited(new String(buffer, 0, n, ASCII), owedQuiet);
                 }
             }
         } catch (IOException e) {
             linkLost = true;
             return ElmStatus.LINK_LOST;
+        }
+        if (promptOwed) {
+            endUnsolicitedLine(owedQuiet); // timed out: what is left of a quiet reply stays quiet
         }
         return null;
     }
@@ -332,11 +357,15 @@ public final class ElmSession {
         }
     }
 
+    private static boolean answersWithBanner(String command) {
+        return command.equals("ATZ") || command.equals("ATWS") || command.equals("ATI");
+    }
+
     /** Discards bytes left after the last prompt and anything already waiting (Q-05). */
     private boolean discardUnsolicited() {
         int discarded = leftover.length - leftoverPos;
         if (discarded > 0) {
-            notifyUnsolicited(new String(leftover, leftoverPos, discarded, ASCII));
+            unsolicited(new String(leftover, leftoverPos, discarded, ASCII), false);
         }
         leftover = new byte[0];
         leftoverPos = 0;
@@ -350,8 +379,9 @@ public final class ElmSession {
                 if (n == 0) {
                     break;
                 }
-                notifyUnsolicited(new String(buffer, 0, n, ASCII));
+                unsolicited(new String(buffer, 0, n, ASCII), false);
             }
+            endUnsolicitedLine(false);
         } catch (IOException e) {
             linkLost = true;
             return false;
@@ -359,14 +389,34 @@ public final class ElmSession {
         return true;
     }
 
-    private void notifyUnsolicited(String text) {
-        for (String line : text.split("[\r\n>]")) {
-            String t = clean(line);
-            if (!t.isEmpty()) {
-                log.debug("unsolicited, discarded: " + t);
-                for (RawLineListener l : rawListeners) {
-                    l.onLine(null, t);
+    /** Takes unsolicited text, which may be split anywhere (Q-15). A prompt in it is the one owed. */
+    private void unsolicited(String text, boolean quiet) {
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if (ch == '\r' || ch == '\n' || ch == '>') {
+                endUnsolicitedLine(quiet);
+                if (ch == '>') {
+                    promptOwed = false;
                 }
+            } else {
+                unsolicitedLine.append(ch);
+            }
+        }
+    }
+
+    private void endUnsolicitedLine(boolean quiet) {
+        String line = clean(unsolicitedLine.toString());
+        unsolicitedLine.setLength(0);
+        if (line.isEmpty()) {
+            return;
+        }
+        if (START_BANNER.matcher(line).matches() && !(promptOwed && owedBanner)) {
+            restarted = true;
+        }
+        if (!quiet) {
+            log.debug("unsolicited, discarded: " + line);
+            for (RawLineListener l : rawListeners) {
+                l.onLine(null, line);
             }
         }
     }

@@ -120,6 +120,24 @@ public class VehicleLinkTest {
         assertTrue(l.supportedPids().isSupported(0x0C));
     }
 
+    /** The adapter restarts while nothing is polled (spec 9): polling starts on a set-up adapter. */
+    @Test
+    public void adapterRestartWhileNothingIsPolled() throws Exception {
+        VehicleLink l = connected();
+        states.clear();
+        t.unsolicited("\r\rELM327 v1.5\r\r>");
+        expectAdapterInit(t, "ATAT1", "AT@1", null);
+        TestSupport.expectCanVehicleAgain(t);
+        t.on("010C", "41 0C 1A F8\r\r>");
+        CountDownLatch values = valuesOf(0x0C, 3);
+        l.poll(PollPlan.builder().add(0x0C, 100).build()).get(WAIT, TimeUnit.SECONDS);
+        assertTrue(values.await(WAIT, TimeUnit.SECONDS));
+        l.stopPolling().get(WAIT, TimeUnit.SECONDS);
+        assertEquals(0, t.remainingExpectations());
+        assertEquals(Arrays.asList("ADAPTER_INIT", "ADAPTER_READY", "SEARCHING", "VEHICLE_CONNECTED", "STOPPED"),
+                states);
+    }
+
     @Test
     public void failedOpenEndsDisconnected() throws Exception {
         VehicleLink l = link(null);

@@ -20,7 +20,10 @@ public enum ObdError {
     BUFFER_FULL,
     /** {@code STOPPED} twice: the request was interrupted. */
     STOPPED,
-    /** {@code LV RESET}, {@code ACT ALERT}, {@code LP ALERT}: the adapter reset and was initialised again. */
+    /**
+     * {@code LV RESET}, {@code ACT ALERT}, {@code LP ALERT}, or a start banner between two requests:
+     * the adapter reset and was initialised again.
+     */
     ADAPTER_RESET,
     /** {@code 7F sid nrc} from the ECU [ISO 14229-1]. */
     NEGATIVE_RESPONSE,

@@ -19,9 +19,11 @@ import com.obddroid.link.elm.FrameAssembler;
 import com.obddroid.link.elm.RawLineListener;
 import com.obddroid.link.transport.ScriptedTransport;
 import com.obddroid.link.transport.ScriptedTransport.Reply;
+import com.obddroid.link.transport.Transport;
 
 import org.junit.Test;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -230,6 +232,99 @@ public class ElmSessionTest {
         t.unsolicited("41 0C 00 00\r");
         assertNumber("83", firstValue(run("0105", "41 05 7B\r\r>")));
         assertEquals(lines("41 0C 00 00", "41 0C 00 00"), unsolicited);
+    }
+
+    /** The exception to Q-05 (spec section 9): a start banner with no command outstanding. */
+    @Test
+    public void q05_startBannerBetweenRequestsIsARestart() {
+        run("0105", "41 05 7B\r\r>");
+        assertFalse(session.restartSeen());
+        t.unsolicited("\r\rELM327 v1.5\r\r>");
+        assertTrue(session.restartSeen());
+        assertTrue("until it is dealt with", session.restartSeen());
+        session.forgetRestart();
+        assertFalse(session.restartSeen());
+        assertNumber("83", firstValue(run("0105", "41 05 7B\r\r>")));
+    }
+
+    @Test
+    public void startBannerRightAfterThePromptIsARestart() {
+        run("0105", "41 05 7B\r\r>\r\rELM327 v2.1\r\r>");
+        assertTrue(session.restartSeen());
+    }
+
+    @Test
+    public void startBannerInSmallPiecesIsARestart() { // Q-15
+        for (int chunk : new int[] {1, 3}) {
+            ScriptedTransport chunked = TestSupport.transport().chunkSize(chunk);
+            ElmSession s = new ElmSession(chunked, chunked.clock(), LinkLogger.NONE);
+            chunked.unsolicited("\r\rELM327 v1.5\r\r>");
+            assertTrue("chunk size " + chunk, s.restartSeen());
+        }
+    }
+
+    @Test
+    public void otherUnsolicitedLinesAreNoRestart() {
+        for (String text : new String[] {"41 0C 00 00\r", "OK\r\r>", "ELM327\r\r>", "ELM\r", "12.6V\r\r>",
+                "OBDII v1.5\r\r>", "MY ELM327 v1.5\r\r>", "NO DATA\r\r>", "\u00FE\u0000\r"}) {
+            t.unsolicited(text);
+            assertFalse(text, session.restartSeen());
+        }
+    }
+
+    /** A late reply to a command that asks for the version line is no restart; to any other it is. */
+    @Test
+    public void lateAnswerWithTheVersionLineIsNoRestart() {
+        for (String command : new String[] {"ATZ", "ATWS", "AT I"}) {
+            t.expect(command, Reply.silence());
+            assertEquals(ElmStatus.TIMEOUT, session.execute(command, TIMEOUT).status());
+            t.unsolicited("ELM327 v1.5\r\r>");
+            assertFalse(command, session.restartSeen());
+        }
+        t.unsolicited("ELM327 v1.5\r\r>");
+        assertTrue("the late answer had its prompt: this one is a restart", session.restartSeen());
+        session.forgetRestart();
+
+        t.expect("010C", Reply.silence());
+        assertEquals(ElmStatus.TIMEOUT, session.execute("010C", TIMEOUT).status());
+        t.unsolicited("ELM327 v1.5\r\r>");
+        assertTrue(session.restartSeen());
+    }
+
+    /** The unfinished late reply to a custom command stays out of the raw listeners. */
+    @Test
+    public void lateReplyToAQuietCommandStaysQuiet() {
+        final boolean[] cancel = {true};
+        ElmSession s = new ElmSession(new Transport() {
+            @Override
+            public void write(byte[] data) throws IOException {
+                t.write(data);
+            }
+
+            @Override
+            public int read(byte[] buffer, long timeoutMillis) throws IOException {
+                if (cancel[0] && timeoutMillis > 0) {
+                    cancel[0] = false;
+                    Thread.currentThread().interrupt();
+                    return 0;
+                }
+                return t.read(buffer, timeoutMillis);
+            }
+
+            @Override
+            public void close() {
+                t.close();
+            }
+        }, t.clock(), LinkLogger.NONE);
+        final List<String> seen = new ArrayList<>();
+        s.addRawListener((command, line) -> seen.add(line));
+        t.expect("ATSTFF", Reply.silence().then(TIMEOUT - 10, "SECRET"));
+        ElmReply cut = s.execute("ATSTFF", TIMEOUT, true);
+        assertTrue(Thread.interrupted());
+        assertEquals(ElmStatus.CANCELLED, cut.status());
+        t.expect("0105", "41 05 7B\r\r>");
+        assertNumber("83", firstValue(s.execute("0105", TIMEOUT)));
+        assertEquals(lines("41 05 7B"), seen);
     }
 
     @Test

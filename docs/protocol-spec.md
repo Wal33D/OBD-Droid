@@ -313,17 +313,17 @@ name for display.
     one ECU addressed physically, as before the call, and never a functional header behind a
     filter for one ECU. `?` to `ATCRA` counts as a failure only while a filter is set.
   - **A selection ends with an adapter reset.** Every run of the initialisation sequence (4.2)
-    ends it, whether the app asked for the run or the layer started it after `LV RESET` or
-    the "reset adapter on errors" count (section 9). The reset puts the adapter back on its
-    default header with no filter, so from step 2 on requests go to all ECUs and no ECU is
-    selected. The run never ends in ECU_SELECTED (section 10), and a vehicle that was silent
+    ends it, whether the app asked for the run or the layer started it after `LV RESET`, a
+    restart between two requests or the "reset adapter on errors" count (section 9). The reset
+    puts the adapter back on its default header with no filter, so from step 2 on requests go
+    to all ECUs and no ECU is selected. The run never ends in ECU_SELECTED (section 10), and a vehicle that was silent
     during the run comes back as VEHICLE_CONNECTED. The layer does not send the selection
     again:
     - steps 11 and 13 must reach all ECUs;
     - the sequence has no step for it, and nobody is waiting for the result if it fails
       (the ECU may be the one that fell silent, or the bus found may not be CAN).
 
-    The state changes show the new run, and after `LV RESET` the request that met it returns
+    The state changes show the new run, and after an adapter reset the request that met it returns
     **adapter reset**. An app that still wants the one ECU selects it again.
 
 ### 4.6 Multi-frame replies [15765-2, ELM327]
@@ -361,7 +361,7 @@ pinned by its own transcript test. Q-xx vectors use the same notation as section
 | Q-02 | Echo continues after `ATE0` | Drop any reply line that equals the command just sent (ignoring spaces and case) | [field] | `010C` → `010C\r41 0C 1A F8\r\r>`: 1726.00 rpm |
 | Q-03 | Line ends are `\r\n`, `\n` or `\r\r` | Split on CR and LF; discard empty lines | [ELM327] (`ATL1` adds LF), [field] | `0105` → `41 05 7B\r\n\r\n>`: 83 °C |
 | Q-04 | NUL bytes (0x00) or other bytes below 0x20 (except CR and LF) in the stream, often right after connect or reset | Drop them before line parsing | [ELM327] notes stray characters after power-up and reset; [field] | bytes `00 00 34 31 20 30 35 20 37 42 0D 3E` → 83 °C |
-| Q-05 | Bytes arrive after the prompt, or with no command outstanding | Treat them as unsolicited: log at debug and discard them. Never match them to the next command | [field] | `>` then `41 0C 00 00\r` before the next send: discarded; the next `0105` decodes normally |
+| Q-05 | Bytes arrive after the prompt, or with no command outstanding | Treat them as unsolicited: log at debug and discard them. Never match them to the next command. One exception: a start banner means that the adapter restarted (section 9) | [field] | `>` then `41 0C 00 00\r` before the next send: discarded; the next `0105` decodes normally |
 | Q-06 | Status words with different spacing or case (`NO DATA`, `NODATA`, `No Data`) | Match status words ignoring spaces and case | [field] | `010C` → `NODATA\r\r>`: **no data** (same as ELM-10) |
 | Q-07 | K-line init progress shown before the data | `BUS INIT: ...OK` (or `BUS INIT: OK`) is informational: drop it and parse the following lines as data. `BUS INIT: ...ERROR` is **bus init failed** (ELM-12) | [ELM327] | `0100` → `BUS INIT: ...OK\r41 00 BE 3E B8 11\r\r>`: decode as M01-01 |
 | Q-08 | `ATZ` takes more than 1 s, or the first bytes after it are garbage at another baud rate | Wait up to 2 s for the banner (4.2 step 2); discard bytes that are not printable ASCII; if no banner, send `ATWS` once | [ELM327] (reset time), [field] | `ATZ` → `\xFE\xFE\r\rELM327 v1.5\r\r>`: identity ELM327 1.5 |
@@ -372,7 +372,7 @@ pinned by its own transcript test. Q-xx vectors use the same notation as section
 | Q-13 | Service 02 reply without the frame-number byte (the obdsim bench simulator does this) | Accept both layouts by length (5.3) | obdsim docs/MODE_02.md | SIM-07 to SIM-09 |
 | Q-14 | Service 04 takes seconds and may answer `7F 04 78` first | Keep waiting while `78` repeats (4.4); report the final answer | [14229], [field] | `04` → `7F 04 78\r\r` then `44\r\r>`: clear accepted |
 | Q-15 | BLE adapters split one reply over many notifications at arbitrary byte boundaries | Reassemble notifications into one stream before line parsing (3.2) | [BLE], [field] | ELM-08 delivered in chunks of 1, 3 and 20 bytes: same decode each time |
-| Q-16 | Wi-Fi adapters send nothing until the first command, or send a banner on connect | Do not wait for a banner after TCP connect; start with step 1 of 4.2 (drain) | [field] | TCP connect, no bytes, `ATZ` → `ELM327 v1.5\r\r>`: init proceeds |
+| Q-16 | Wi-Fi adapters send nothing until the first command, or send a banner on connect | Do not wait for a banner after TCP connect; start with step 1 of 4.2 (drain). A banner that arrives before step 10 is done is not a restart (section 9) | [field] | TCP connect, no bytes, `ATZ` → `ELM327 v1.5\r\r>`: init proceeds |
 | Q-17 | OBDLink and other STN-chip adapters answer `ATI` like an ELM327 and add their own `ST` commands | Treat them as ELM327; never require `ST` commands | [field] | `ATI` → `ELM327 v1.4b\r\r>`: identity ELM327 1.4b |
 
 Not supported, on purpose:
@@ -731,12 +731,29 @@ VIN validation [CFR565]:
 | `BUFFER FULL` | adapter overflow | slow polling (double periods); log |
 | `STOPPED` | request interrupted | resend once |
 | `LV RESET`, `ACT ALERT`, `LP ALERT` | low voltage / inactivity / low-power events | **adapter reset**: re-run init |
+| `ELM327` and a version (`ELM327 v1.5`), with no command outstanding | the adapter restarted between two requests, for example because its supply dipped while the engine was cranked | **adapter reset**: re-run init before the next request (below) |
 | `7F sid nrc` | ECU negative response [14229] | 11 service not supported; 12 sub-function not supported; 22 conditions not correct; 31 out of range (PID unsupported); 78 pending (4.4). Return **negative response(nrc)** |
 | PCI / length inconsistent, missing ISO-TP frame, bad K-line checksum | malformed | **malformed response** for that ECU; never throws out of the layer |
 
 "Reset adapter on errors" (`elm_reset_on_nrc`) is a count. After that many consecutive
 **bus error**, **timeout** or **negative response** results, the layer re-runs the init
 sequence (4.2). 0 = never.
+
+**A restart between two requests.** An adapter that restarts is back on its defaults: timing
+mode, protocol and custom init commands are gone. If that happens while no request is under
+way, the only sign is its start banner, which arrives as unsolicited bytes (Q-05).
+
+- **What counts.** Only an unsolicited line that starts with `ELM327` and a version. All other
+  unsolicited bytes are discarded as before. Two banners do not count:
+  - one that arrives before step 10 of the initialisation sequence (4.2) is done. It belongs to
+    the reset in step 2, or the adapter sent it on connect (Q-16);
+  - the late answer to an `ATZ`, `ATWS` or `ATI` that timed out or was cancelled.
+- **What happens.** The layer looks for the banner before it sends the next request, and runs the
+  initialisation sequence first. The state changes show the run. The request is then sent.
+- **When the request is not sent.** It returns **adapter reset**, as after `LV RESET`, if:
+  - one ECU was selected or headers were on. The restart ended both (4.5), and the request must
+    not go to all ECUs instead;
+  - the sequence did not end in VEHICLE_CONNECTED.
 
 ## 10. Link states
 

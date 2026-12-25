@@ -327,8 +327,9 @@ public final class ValueDisplayEditor {
     /**
      * An observer for the value's service and PID that runs {@code changed} when
      * {@link #currentText} may have a new answer: a reading of the value arrived, its PID stopped
-     * answering, or the store was cleared. {@code changed} runs on the thread that changed the
-     * store (ui-spec 2.7); the screen posts from it to its own.
+     * answering, the store was cleared, or the connection to the vehicle ended or was replaced.
+     * {@code changed} runs on the thread that changed the store (ui-spec 2.7); the screen posts
+     * from it to its own.
      */
     public ValueStore.Observer currentObserver(final Runnable changed) {
         return new ValueStore.Observer() {
@@ -346,6 +347,11 @@ public final class ValueDisplayEditor {
 
             @Override
             public void onCleared(int service) {
+                changed.run();
+            }
+
+            @Override
+            public void onVehicleValuesCleared() {
                 changed.run();
             }
         };

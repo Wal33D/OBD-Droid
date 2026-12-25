@@ -41,6 +41,14 @@
 - **Binary Compatibility:** Ship adapters that expose both legacy and new APIs until downstream modules confirm readiness.
 - **Testing Surface:** Expand JVM tests and targeted instrumentation cases to keep parity visible and auditable.
 
+## Remote Telemetry topics
+While sharing runs, each publish interval sends one MQTT message per shared value: the topic is the prefix followed by the value's mnemonic, the payload its newest reading in metric units. The readings come from the app's `ValueStore` at that moment, so only values the app still has are sent.
+
+- **A value that went away is no longer published.** That is a PID that stopped answering, a custom value that was deleted or edited, a phone sensor that was switched off, and every vehicle value once the connection ends or is replaced.
+- **Its retained topic is cleared.** With "Retain Messages" on, the next interval sends one empty retained message to the topic. The server then drops the reading it kept, and a client that subscribes later gets nothing instead of an old number. Clients that are subscribed at that moment receive the empty message: read it as "no value". A clear that could not be sent is tried again at the next interval.
+- **With "Retain Messages" off** the server keeps nothing, so no empty message is sent.
+- **Stopping sharing clears nothing.** Closing the app is the same. The last retained readings stay on the server, and a later run of sharing clears only topics it has published itself.
+
 ## Vehicle History Experience Refresh
 
 ### Phase Overview

@@ -64,6 +64,20 @@ public class CustomPidManagerTest {
         assertEquals(10, manager.saved.size());
     }
 
+    @Test
+    public void aRequestIsSavedInTheFormTheLinkSends() throws Exception {
+        manager.addPid(pid("22 16 34"));
+        manager.updatePid(pid(" 22 f1 90 "));
+        assertEquals(List.of("insert 221634", "update 22F190"), manager.saved);
+    }
+
+    @Test
+    public void aRequestOfFiveToSevenBytesIsSaved() throws Exception {
+        manager.addPid(pid("2216341635"));
+        manager.updatePid(pid("22 16 34 16 35 16 36"));
+        assertEquals(List.of("insert 2216341635", "update 22163416351636"), manager.saved);
+    }
+
     // ---- requests the link refuses -------------------------------------------------------------
 
     @Test
@@ -76,6 +90,12 @@ public class CustomPidManagerTest {
     public void oneByteIsRefused() {
         assertRefused("22");
         assertRefused("01");
+    }
+
+    @Test
+    public void eightBytesAreRefused() {
+        assertRefused("2216341635163616");
+        assertRefused("22 16 34 16 35 16 36 16");
     }
 
     @Test
@@ -97,13 +117,6 @@ public class CustomPidManagerTest {
         assertRefused("01F100");
         assertRefused("01F180");
         assertRefused("01F1FF");
-    }
-
-    /** The link would send these, but the app cannot read them yet (obd-c7s): still not saved. */
-    @Test
-    public void aRequestTheAppCannotReadIsRefused() {
-        assertRefused("22 16 34");
-        assertRefused("2216341635");
     }
 
     @Test

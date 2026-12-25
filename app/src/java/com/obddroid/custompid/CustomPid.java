@@ -86,17 +86,6 @@ public class CustomPid implements Serializable {
         this.updatedAt = System.currentTimeMillis();
     }
 
-    /**
-     * Get PID as integer value for OBD requests
-     */
-    public int getPidInt() {
-        try {
-            return Integer.parseInt(pidHex, 16);
-        } catch (NumberFormatException e) {
-            return -1;
-        }
-    }
-
     public String getFormula() {
         return formula;
     }

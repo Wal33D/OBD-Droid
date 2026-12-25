@@ -75,7 +75,10 @@ public class CustomPidManager {
         return update(pid) > 0;
     }
 
-    /** Checks the formula and the request before a PID is saved. */
+    /**
+     * Checks the formula and the request before a PID is saved, and puts the request in the form
+     * the link sends: upper case, no spaces.
+     */
     private static void validate(CustomPid pid) throws PidFormulaParser.FormulaException {
         // Validate formula
         if (!PidFormulaParser.isValidFormula(pid.getFormula())) {
@@ -87,12 +90,7 @@ public class CustomPidManager {
         if (refusal != null) {
             throw new PidFormulaParser.FormulaException(refusal);
         }
-
-        // The link would send it, but CustomPidAdapter cannot read it (obd-c7s)
-        if (!isValidHex(pid.getPidHex())) {
-            throw new PidFormulaParser.FormulaException("Invalid PID hex: " + pid.getPidHex()
-                    + " (at most 4 bytes, without spaces)");
-        }
+        pid.setPidHex(CustomPidRequest.wireRequest(pid.getPidHex()));
     }
 
     /** Saves a new PID; returns its row id. */
@@ -163,21 +161,6 @@ public class CustomPidManager {
             return String.format(Locale.getDefault(), "Result: %.2f", result);
         } catch (PidFormulaParser.FormulaException e) {
             return "Error: " + e.getMessage();
-        }
-    }
-
-    /**
-     * Validate PID hex string
-     */
-    private static boolean isValidHex(String hex) {
-        if (hex == null || hex.isEmpty()) {
-            return false;
-        }
-        try {
-            Integer.parseInt(hex, 16);
-            return hex.length() >= 2 && hex.length() <= 8;
-        } catch (NumberFormatException e) {
-            return false;
         }
     }
 

@@ -7,8 +7,9 @@ import java.util.Locale;
 
 /**
  * The request of a custom PID, as the user typed it, and whether the link sends it. One rule for
- * the link (CustomValuePoller, which reads the custom values) and for the editor
- * (CustomPidManager), so the editor refuses what the link would refuse and can say why.
+ * the link (CustomValuePoller, which reads the custom values), for the editor (CustomPidManager)
+ * and for the conversion to a custom value (CustomPidAdapter), so the editor refuses what the
+ * link would refuse and can say why, and nothing the link sends is stopped earlier.
  *
  * <p>The link only sends read requests: 2 to 7 bytes in hex, service 01, 02, 09, 21 or 22, and
  * never a PID number that is reserved for custom and sensor values.

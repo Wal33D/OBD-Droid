@@ -54,10 +54,20 @@ Blame needs history. In a shallow clone every line older than the shallow bounda
 blamed on the boundary commit, so the gate cannot tell where it came from: such lines
 are reported as unverifiable and the gate exits 2. Run ``git fetch --unshallow`` first.
 
-``--jobs N`` (1 to 4, default 4) sets how many ``git blame`` processes run at once
+``--jobs N`` (1 to 4, default 2) sets how many ``git blame`` processes run at once
 (obd-51z). It changes only when they run: the lines are judged and printed one file at a
 time, in path order, so every value gives the same output. ``--jobs 1`` blames each file
 just before it is judged, with no threads.
+
+Only one run on the machine blames at a time (blame_lock.py; mayor, 2026-12-25), with git
+at nice 10. A run that finds another one blaming says so and waits; after 30 minutes it
+exits 2. A run that has no file to blame does not wait.
+
+A file that passed is not blamed again while its path, its blob, the last commit that
+touched it, the lists and the scripts stay the same (obd-f8y, blame_cache.py): what git
+said about it is read from a cache in the checkout's git directory, and its lines are
+judged again. The output says how many files were reused. The first run of the day in a
+checkout blames every file; so does ``--no-cache``, which a release needs.
 
 Exit codes: 0 pass, 1 a line traces to derived code, 2 the gate could not run.
 """
@@ -73,14 +83,19 @@ from typing import Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import blame_cache  # noqa: E402
+import blame_lock  # noqa: E402
 import overlap_check  # noqa: E402
 import path_check  # noqa: E402
 import provenance_common as pc  # noqa: E402
 
 FORBIDDEN_COMMITS = ("f104466", "e094e2a")
 
-# git blame processes at once: the default, and the most --jobs accepts (obd-51z).
+# git blame processes at once: the default, and the most --jobs accepts (obd-51z, obd-f8y).
+DEFAULT_JOBS = 2
 MAX_JOBS = 4
+# How far git blame's priority is lowered: the laptop is shared.
+BLAME_NICE = 10
 
 
 def derived_history(repo: str, rev: str) -> Tuple[List[str], Set[str]]:
@@ -111,7 +126,7 @@ def derived_history(repo: str, rev: str) -> Tuple[List[str], Set[str]]:
 
 def blame_file(repo: str, rev: str, path: str) -> List[Dict[str, object]]:
     """Return one record per line: commit, origin path, original line number, boundary, text."""
-    out = pc.git(repo, "blame", "-w", "-C", "-C", "-M", "--line-porcelain", rev, "--", path)
+    out = pc.git(repo, "blame", "-w", "-C", "-C", "-M", "--line-porcelain", rev, "--", path, nice=BLAME_NICE)
     records: List[Dict[str, object]] = []
     cur: Dict[str, object] = {}
     for line in out.split("\n"):
@@ -256,8 +271,18 @@ def add_jobs_argument(ap: argparse.ArgumentParser) -> None:
         "--jobs",
         type=int,
         choices=range(1, MAX_JOBS + 1),
-        default=MAX_JOBS,
-        help="git blame processes at once (default %d, the most allowed; 1 is serial); the output is the same" % MAX_JOBS,
+        default=DEFAULT_JOBS,
+        help="git blame processes at once (default %d, at most %d; 1 is serial); the output is the same"
+        % (DEFAULT_JOBS, MAX_JOBS),
+    )
+
+
+def add_cache_argument(ap: argparse.ArgumentParser) -> None:
+    """--no-cache, shared with land_gate.py, which passes it on."""
+    ap.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="blame every file again, reusing nothing, and start the cache again from the result (every release needs this)",
     )
 
 
@@ -276,9 +301,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--cache", help="AndrOBD mirror for the vocabulary (default as overlap_check.py; read only if present)")
     ap.add_argument("--no-upstream", action="store_true", help="build the vocabulary without AndrOBD's declarations and lines")
     add_jobs_argument(ap)
+    add_cache_argument(ap)
     path_check.add_extra_arguments(ap)
     args = ap.parse_args(argv)
 
+    lock = blame_lock.BlameLock()
     try:
         repo = pc.repo_root(args.repo)
         rev_sha = pc.resolve_commit(repo, args.rev)
@@ -319,7 +346,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         unverifiable: Dict[str, int] = {}
         skipped = 0
         skipped_xml = 0
-        for path, records in blame_files(repo, rev_sha, files, args.jobs):
+        cache = blame_cache.BlameCache(
+            repo, rev_sha, files, roots, args.allowlist, args.jobs, fresh=args.no_cache
+        )
+        cache_note = cache.describe()
+        to_blame = [p for p in files if p not in cache.reused]
+        if to_blame:
+            lock.acquire(repo)
+        for path, records in cache.in_order(files, blame_files(repo, rev_sha, to_blame, args.jobs)):
             xml = vocab is not None and pc.is_res_xml(path)
             code_lines: Optional[Dict[int, str]] = None
             for lineno, rec in enumerate(records, 1):
@@ -351,15 +385,23 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     unverifiable[path] = unverifiable.get(path, 0) + 1
                 if reason:
                     bad.setdefault(path, []).append((lineno, rec, reason))
+            if path in bad or path in unverifiable:
+                cache.failed(path)
+            else:
+                cache.passed(path, records)
+        cache.save()
     except pc.GateError as exc:
         pc.eprint("blame: ERROR: %s" % exc)
         return pc.EXIT_ERROR
+    finally:
+        lock.release()
 
     print(
         "blame: %d file(s) in the new packages or integrator-added (%d); %d derived path "
         "entries, %d earlier names; %d blank, import, boilerplate or idiom line(s) not counted"
         % (len(files), len(extra), len(entries), len(former), skipped)
     )
+    print("blame: %s" % cache_note)
     if vocab_note:
         print("blame: %s" % vocab_note)
     if skipped_xml:

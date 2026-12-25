@@ -24,6 +24,9 @@ no upstream cache offline). The land-bot treats 1 and 2 alike: FIX-FIRST.
 - `boilerplate-allowlist.txt`: generic Java, JUnit and Android lines the overlap and
   blame gates do not count. Keep it short; never add a line that is specific to OBD.
 - `provenance_common.py`: shared code (git access, path lists, normalisation).
+- `blame_lock.py`: lets one blame run at a time work on this machine.
+- `blame_cache.py`: what the blame gate keeps between runs (see
+  [Blame cache](#blame-cache)).
 - `clean_grep`: the search for clean implementers (see [Clean-room search](#clean-room-search)).
 - `tests/`: tests on synthetic repositories built in a temporary folder.
 
@@ -79,8 +82,14 @@ and the script exits non-zero: the MR does not land. Path-gate `REVIEW` lines pa
 printed as `REVIEW-FOR-MAYOR`, and with `--notify-mayor` are mailed to `mayor/` in one
 mail per run. The land-bot holds a merge request with such a line, `land: PASS`
 included, until the mayor's sign-off is on the bead. `--offline` and `--no-upstream`
-pass through to the overlap gate, `--jobs` to the blame gate; `--no-unshallow` skips the
-fetch.
+pass through to the overlap gate, `--jobs` and `--no-cache` to the blame gate;
+`--no-unshallow` skips the fetch.
+
+**Every release run uses `--no-cache`**, so that no release rests on a stored result:
+
+```bash
+python3 tools/provenance/land_gate.py --no-cache      # or blame_check.py --no-cache
+```
 
 ### Review lines on every merge request
 
@@ -299,9 +308,49 @@ python3 tools/provenance/blame_check.py   --base origin/main --integrator
 - **Shallow clones.** Blame cannot see past a shallow boundary. Lines blamed on it are
   reported as `UNVERIFIED` and the gate exits 2.
 - **Blame jobs** (obd-51z). `blame_check.py --jobs N` runs N `git blame` processes at
-  once: 1 to 4, default 4. It changes only when they run. Files are judged and printed
+  once, each at nice 10: 1 to 4, default 2. It changes only when they run. Files are judged and printed
   in the same order, so the output is the same for every N, and an error in one file
   still exits 2 and names it. `--jobs 1` is the serial run.
+- **One blame run at a time** (obd-f8y, mayor's rule 2026-12-25). `git blame` is heavy, and
+  two runs beside a build once stopped the beads database for everyone. A run takes a
+  lock before it blames (`blame_lock.py`: `flock` on
+  `~/.cache/obddroid-provenance/blame.lock`, one file for every checkout). The system
+  releases it when the process ends, also when it is killed; do not delete the file. A
+  second run prints `blame: waiting for another blame run on this machine (pid ...)`,
+  waits, and after 30 minutes stops with exit 2, never with a PASS. A run whose files are
+  all reused from the cache below blames nothing and does not wait.
+  `OBDDROID_BLAME_LOCK` names another lock file; it is for the tests.
+
+### Blame cache
+
+`git blame -C -C` over every new-package file is nearly all of a land gate's time, and few
+files change between two merge requests. So the blame gate does not blame a file again when
+it passed before and nothing it was blamed under has changed (obd-f8y, `blame_cache.py`).
+
+- **What is kept.** For each line of a file that passed: the commit, path and line number
+  git traced it to. No text, and no verdict: every line is judged again on every run, with
+  that run's lists, earlier names and vocabulary. This matters because a PASS can end
+  while the file stays the same, for example when a helper's only non-derived declaration
+  leaves main (the API vocabulary rule).
+- **When it is used.** The file's path, its blob and the last commit that touched it are
+  the same, and so are `derived-paths.txt`, `new-packages.txt`, everything in this folder
+  except this README and the tests, git's version and its `blame.*` and `diff.*` settings.
+  Otherwise, and when an entry is missing or damaged, the file is blamed again. A file
+  that failed is never kept.
+- **Full runs.** The first run of each day in a checkout blames every file, and so does
+  `--no-cache`. Both start the cache again from their own results.
+- **Never** in a shallow clone, or with replace refs or grafts: there a commit id does not
+  stand for its history.
+- **Where.** `provenance-blame-cache.json` in the checkout's own git directory (`git
+  rev-parse --absolute-git-dir`; each worktree has its own). It is never committed, and
+  deleting it is safe.
+- **What the output says**, on one line:
+
+  ```
+  blame: cache: reused the origins of 237 of 239 file(s), blamed 2
+  blame: full run (the first run today); all 239 file(s) blamed
+  blame: cache off (shallow clone); all 239 file(s) blamed
+  ```
 
 ## Clean-room search
 

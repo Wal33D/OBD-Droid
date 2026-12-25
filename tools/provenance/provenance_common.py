@@ -32,9 +32,12 @@ class GateError(Exception):
 # --------------------------------------------------------------------------- git
 
 
-def git(repo: str, *args: str, check: bool = True, input_bytes: Optional[bytes] = None) -> str:
+def git(
+    repo: str, *args: str, check: bool = True, input_bytes: Optional[bytes] = None, nice: int = 0
+) -> str:
+    """Run git and return its output. ``nice`` lowers its priority by that much."""
     proc = subprocess.run(
-        ["git", "-C", repo, *args],
+        (["nice", "-n", str(nice)] if nice else []) + ["git", "-C", repo, *args],
         input=input_bytes,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

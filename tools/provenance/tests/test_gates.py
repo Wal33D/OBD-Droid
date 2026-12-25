@@ -25,6 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
 import blame_check  # noqa: E402
+import blame_lock  # noqa: E402
 import overlap_check  # noqa: E402
 import path_check  # noqa: E402
 import provenance_common as pc  # noqa: E402
@@ -141,6 +142,10 @@ def call(main, *argv):
 class GateTestCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="provenance-test-")
+        # Never the machine's lock: a real gate may hold it.
+        env = mock.patch.dict(os.environ, {blame_lock.LOCK_ENV: os.path.join(self.tmp, "blame.lock")})
+        env.start()
+        self.addCleanup(env.stop)
         self.repo = os.path.join(self.tmp, "repo")
         os.makedirs(self.repo)
         run_git(self.repo, "init", "-q", "-b", "main")
@@ -1273,6 +1278,7 @@ class BlameJobsTest(GateTestCase):
         return call(blame_check.main, "--repo", repo or self.repo, "--base", "main", "--no-upstream", *extra)
 
     def same_for_every_jobs(self, *extra, repo=None):
+        extra = ("--no-cache",) + extra  # every run blames every file (test_blame_cache.py has the cache)
         serial = self.blame("--jobs", "1", *extra, repo=repo)
         for jobs in ("2", "3", "4"):
             self.assertEqual(self.blame("--jobs", jobs, *extra, repo=repo), serial)
@@ -1402,12 +1408,16 @@ class BlameJobsTest(GateTestCase):
         self.clean_files()
         self.copied_files()
         commit(self.repo, "copied")
-        cmd = [sys.executable, blame_check.__file__, "--repo", self.repo, "--base", "main", "--no-upstream"]
+        cmd = [
+            sys.executable, blame_check.__file__, "--repo", self.repo, "--base", "main", "--no-upstream", "--no-cache"
+        ]
         alone = subprocess.run(cmd + ["--jobs", "1"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         self.assertEqual(alone.returncode, pc.EXIT_FAIL, alone.stdout)
         gates = [subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) for _ in range(2)]
         for gate in gates:
             out, _ = gate.communicate()
+            # One of them may have waited for the other (BlameLockTest).
+            out = b"".join(line for line in out.splitlines(True) if b"wait" not in line)
             self.assertEqual((gate.returncode, out), (alone.returncode, alone.stdout))
 
     def test_jobs_outside_1_to_4_is_refused(self):

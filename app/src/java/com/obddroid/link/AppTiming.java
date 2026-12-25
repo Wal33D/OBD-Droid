@@ -9,6 +9,8 @@ package com.obddroid.link;
  *       {@code FF}) and sent before the next request.</li>
  *   <li>After every {@value #SAMPLES} answers it is lowered toward the slowest observed reply
  *       plus a margin, never below {@code 05} (20 ms).</li>
+ *   <li>A reset puts the adapter back on its default, but the car is still the same: a value
+ *       other than the default is sent again ({@link #onAdapterReset}).</li>
  * </ul>
  * The observed time includes the adapter's own wait after the last ECU frame, so in practice
  * it lowers the value only when the adapter answers faster than its current setting.
@@ -59,6 +61,11 @@ final class AppTiming {
             current = raised;
             pending = raised;
         }
+    }
+
+    /** The adapter is back on {@link #DEFAULT_ATST}: any other value has to be sent again. */
+    void onAdapterReset() {
+        pending = current == DEFAULT_ATST ? -1 : current;
     }
 
     /** The value to send before the next request, or -1; clears it. */

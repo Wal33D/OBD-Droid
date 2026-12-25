@@ -309,6 +309,7 @@ public final class ObdClient {
             return new InitResult(LinkState.DISCONNECTED, ObdError.ADAPTER_NOT_RESPONDING, null, null, null);
         }
         identity = banner(reset);
+        appTiming.onAdapterReset(); // sent before the first request, step 11 (spec 4.4)
         step(2, reset.command(), "ok");
 
         initStep(3, "ATE0");

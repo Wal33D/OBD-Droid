@@ -40,7 +40,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
  *       starts with neither, since it may be to another vehicle.</li>
  *   <li>When every polled PID is suspended the link asks whether the vehicle answers at all; if
  *       not, the state is {@link LinkState#NO_VEHICLE_DATA}. It then asks again now and then, less
- *       and less often; once the vehicle answers, the state and polling recover.</li>
+ *       and less often; once the vehicle answers, the state and polling recover. The same goes for
+ *       a connection that found no vehicle to begin with (ignition off): each attempt is then a
+ *       full detection.</li>
  * </ul>
  *
  * <p>Listeners and callbacks run on the I/O thread; UI code must post to the main thread.
@@ -144,6 +146,8 @@ public final class VehicleLink {
     private boolean pollingStopped;
     private boolean pollIdle;
     private boolean asleep;
+    /** The vehicle fell silent, or was never reached, and has not been connected since. */
+    private boolean silent;
     private long recheckDelay;
     private long recheckAt;
     private LinkState clientState = LinkState.DISCONNECTED;
@@ -163,9 +167,13 @@ public final class VehicleLink {
             }
             clientState = current;
             if (current == LinkState.NO_VEHICLE_DATA) {
-                recheckDelay = RECHECK_FIRST_MILLIS;
-                recheckAt = clock.nowMillis() + recheckDelay;
-            } else if (previous == LinkState.NO_VEHICLE_DATA && isVehicleConnected()) {
+                if (!silent) { // a detection that failed again does not make the rechecks more frequent
+                    silent = true;
+                    recheckDelay = RECHECK_FIRST_MILLIS;
+                    recheckAt = clock.nowMillis() + recheckDelay;
+                }
+            } else if (silent && isVehicleConnected()) {
+                silent = false;
                 resumePlannedPids(); // they were suspended because the vehicle was silent
                 pollingStopped = false; // report that the vehicle is back, polled or not
             } else if (current == LinkState.LINK_LOST || current == LinkState.DISCONNECTED) {
@@ -400,10 +408,10 @@ public final class VehicleLink {
             pollingStopped = false;
             asleep = false;
             if (client != null && clientState == LinkState.NO_VEHICLE_DATA) {
-                if (client.supportedPids() == null) {
-                    client.connectVehicle(); // never reached since connecting: detect it first
-                } else {
+                if (client.isVehicleReached()) {
                     client.checkVehicle();
+                } else {
+                    client.connectVehicle(); // never reached since connecting: detect it first
                 }
                 snapshot();
             }
@@ -532,7 +540,10 @@ public final class VehicleLink {
         return submitObd("vehicle info", c -> c.readVehicleInfo(infoType, identifyEcus));
     }
 
-    /** Supported PIDs, MIDs, TIDs or INFOTYPEs of a service (C5, C11). */
+    /**
+     * Supported PIDs, MIDs, TIDs or INFOTYPEs of a service (C5, C11). If this connection has not
+     * reached a vehicle yet, the vehicle is detected first (spec 10).
+     */
     public LinkCall<ObdResult<SupportedPids>> discoverSupported(int service) {
         return submitObd("discover", c -> c.discoverSupported(service));
     }
@@ -674,10 +685,9 @@ public final class VehicleLink {
                 && isVehicleConnected();
     }
 
-    /** Called with {@link #lock} held, on the I/O thread: a vehicle that answered before fell silent. */
+    /** Called with {@link #lock} held, on the I/O thread: the vehicle fell silent, or was never reached. */
     private boolean canRecheck() {
-        return !shutdown && !asleep && client != null && clientState == LinkState.NO_VEHICLE_DATA
-                && client.supportedPids() != null;
+        return !shutdown && !asleep && client != null && clientState == LinkState.NO_VEHICLE_DATA;
     }
 
     /** Asks a silent vehicle again when that is due; returns the wait until then, or {@link Poller#RAN}. */
@@ -687,8 +697,11 @@ public final class VehicleLink {
             return wait;
         }
         recheckDelay = Math.min(recheckDelay * 2, RECHECK_MAX_MILLIS);
-        recheckAt = clock.nowMillis() + recheckDelay;
-        client.checkVehicle();
+        try {
+            client.checkVehicle();
+        } finally {
+            recheckAt = clock.nowMillis() + recheckDelay; // from its end: a protocol search takes seconds
+        }
         return Poller.RAN;
     }
 
@@ -770,6 +783,7 @@ public final class VehicleLink {
             c.removeRawListener(rawForwarder);
             clientState = LinkState.DISCONNECTED;
         }
+        silent = false;
         adapterInfo = null;
         protocol = null;
         supportedPids = null;

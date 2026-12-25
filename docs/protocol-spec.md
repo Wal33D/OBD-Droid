@@ -754,6 +754,20 @@ The app needs these observable states. The names are this spec's own.
 
 Transitions are delivered on a background thread. UI code must post to the main thread.
 
+**A vehicle that was never reached.** A connection made with the ignition off ends in
+NO_VEHICLE_DATA with no protocol, supported PIDs or ECU addresses. Until a detection on that
+connection has succeeded, each of these runs steps 11–13 of 4.2 in full, not a lone `0100`:
+
+- starting to poll;
+- an explicit supported-number discovery (5.1);
+- the timed recheck of a silent vehicle. It keeps the same interval as for a vehicle that
+  answered before (5 s, doubling up to 60 s, none while asleep), a failed attempt does not
+  shorten it, and the state stays NO_VEHICLE_DATA, without SEARCHING, until a vehicle is
+  connected.
+
+A detection that is cancelled leaves the vehicle not reached: its partial results are dropped
+and the next attempt starts over.
+
 ## 11. Settings the layer honours
 
 | Key | Meaning |

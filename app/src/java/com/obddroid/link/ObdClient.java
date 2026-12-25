@@ -96,6 +96,8 @@ public final class ObdClient {
     private final Set<Integer> suspendedPids = new HashSet<>();
     private final Set<Integer> answeredPids = new HashSet<>();
     private SupportedPids supported01;
+    /** A protocol detection ({@link #connectVehicle}) ended with a vehicle connected; never unset. */
+    private boolean vehicleReached;
     /** The one request per connection that learns the ECU addresses was made (spec 4.5). */
     private boolean ecuAddressesAsked;
     private FreezeFrame lastFreezeFrame;
@@ -201,11 +203,31 @@ public final class ObdClient {
     }
 
     /**
-     * Asks whether any ECU still answers ({@code 0100}, which every OBD-II vehicle supports), and
-     * moves the state to or from {@link LinkState#NO_VEHICLE_DATA} accordingly (spec 10).
+     * True once a vehicle was detected on this connection. Until then its protocol, supported PIDs
+     * and ECUs are unknown, and only {@link #connectVehicle} finds them (spec 10).
+     */
+    public synchronized boolean isVehicleReached() {
+        return vehicleReached;
+    }
+
+    /**
+     * Asks whether any ECU answers ({@code 0100}, which every OBD-II vehicle supports), and
+     * moves the state to or from {@link LinkState#NO_VEHICLE_DATA} accordingly (spec 10). While no
+     * vehicle was reached on this connection this is the whole detection of
+     * {@link #connectVehicle}, without {@link LinkState#SEARCHING}: the state stays
+     * {@code NO_VEHICLE_DATA} until a vehicle is connected.
      */
     public synchronized void checkVehicle() {
-        askSupported01();
+        if (neverReached()) {
+            connectVehicle(false, true);
+        } else {
+            askSupported01();
+        }
+    }
+
+    /** The adapter is ready, but no detection on this connection has found a vehicle yet. */
+    private boolean neverReached() {
+        return state == LinkState.NO_VEHICLE_DATA && !vehicleReached;
     }
 
     /** The current {@code ATST} value when app-side timing is in effect. */
@@ -344,23 +366,29 @@ public final class ObdClient {
         }
         adapterReady = true;
         setState(LinkState.ADAPTER_READY);
-        return connectVehicle(!reinitializing);
+        return connectVehicle(!reinitializing, false);
     }
 
     /**
      * Steps 11–13 of spec 4.2: detect the vehicle protocol with {@code 0100}, read it back with
      * {@code ATDPN}, walk the supported-PID ranges and read the VIN. Partial results allowed.
+     *
+     * <p>If the first detection of a vehicle is cancelled, the vehicle still counts as not
+     * reached: the state is {@link LinkState#NO_VEHICLE_DATA} and the next attempt starts over.
      */
     public synchronized InitResult connectVehicle() {
-        return connectVehicle(false);
+        return connectVehicle(false, false);
     }
 
     /**
      * @param connecting these steps end the connect call itself ({@link #initialize}), so a
      *     cancelled call ends the connection; otherwise a cancelled call leaves the link open
+     * @param quiet do not report {@link LinkState#SEARCHING}: nobody asked for this attempt
      */
-    private InitResult connectVehicle(boolean connecting) {
-        setState(LinkState.SEARCHING);
+    private InitResult connectVehicle(boolean connecting, boolean quiet) {
+        if (!quiet) {
+            setState(LinkState.SEARCHING);
+        }
         Classified first = detect();
         if (connecting && connectCancelled()) {
             return cancelledResult();
@@ -399,6 +427,9 @@ public final class ObdClient {
                 pidCache.store(cacheKey, protocol, sp);
             }
         }
+        if (firstDetectionCancelled(connecting)) {
+            return notReachedResult(); // the walk may have been cut short: keep none of it
+        }
         setSupported01(sp);
         if (complete) {
             learnEcuAddresses(connecting);
@@ -415,8 +446,23 @@ public final class ObdClient {
         if (isLinkGone()) {
             return linkLostResult();
         }
+        if (firstDetectionCancelled(connecting)) {
+            ecuAddressesAsked = false; // that request may be the one cut short
+            return notReachedResult();
+        }
+        vehicleReached = true;
         setState(LinkState.VEHICLE_CONNECTED);
         return new InitResult(LinkState.VEHICLE_CONNECTED, null, adapterInfo(), sp, vinInfo);
+    }
+
+    /** A detection on an open link was cancelled, and no vehicle was reached before it. */
+    private boolean firstDetectionCancelled(boolean connecting) {
+        return !connecting && !vehicleReached && Thread.currentThread().isInterrupted();
+    }
+
+    private InitResult notReachedResult() {
+        setState(LinkState.NO_VEHICLE_DATA);
+        return new InitResult(LinkState.NO_VEHICLE_DATA, ObdError.CANCELLED, adapterInfo(), null, null);
     }
 
     /** A new discovery takes the place of the last one; the ECU addresses known by then stay known. */
@@ -656,7 +702,8 @@ public final class ObdClient {
 
     /**
      * Supported PIDs (Service 01), MIDs (06), TIDs (08) or INFOTYPEs (09), per ECU, walking the
-     * ranges 00, 20, ... E0 while the last bit of a range is set (spec 5.1).
+     * ranges 00, 20, ... E0 while the last bit of a range is set (spec 5.1). While no vehicle was
+     * reached on this connection the vehicle is detected first, as by {@link #connectVehicle}.
      */
     public synchronized ObdResult<SupportedPids> discoverSupported(int service) {
         if (service == 0x02) {
@@ -671,6 +718,15 @@ public final class ObdClient {
     }
 
     private ObdResult<SupportedPids> discover(int service, int frame) {
+        if (neverReached()) {
+            InitResult found = connectVehicle();
+            if (!found.vehicleConnected()) {
+                return ObdResult.failure(found.error());
+            }
+            if (service == 0x01) {
+                return ObdResult.ok(found.supportedPids()); // the detection just asked for them
+            }
+        }
         SupportedPids sp = new SupportedPids();
         List<EcuFailure> failures = new ArrayList<>();
         ObdResponse r = service == 0x01
@@ -712,7 +768,7 @@ public final class ObdClient {
     /** An ECU answered: a vehicle that was connected before and fell silent is back. */
     private void vehicleAnswered() {
         consecutiveNoBus = 0;
-        if (state == LinkState.NO_VEHICLE_DATA && supported01 != null) {
+        if (state == LinkState.NO_VEHICLE_DATA && vehicleReached) {
             setState(selectedEcu == EcuMessage.UNKNOWN_ECU ? LinkState.VEHICLE_CONNECTED : LinkState.ECU_SELECTED);
         }
     }

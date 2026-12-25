@@ -34,6 +34,9 @@ AndrOBD is mirrored into a cache outside the worktree ($OBDDROID_ANDROBD_CACHE, 
 memory only. The default output is file names and counts; --show prints the matching
 lines, for reviewers only.
 
+If the derived list is missing or empty at the merge base (a --base older than the commit
+that added it), there is nothing derived to compare with: the gate exits 2 (obd-96q).
+
 Exit codes: 0 pass, 1 overlap found, 2 the gate could not run.
 """
 
@@ -129,6 +132,15 @@ def upstream_reference(
                     declared |= pc.declared_identifiers(text, path, locals_too=True, skip_overrides=True)
                 count += 1
     return count
+
+
+def require_derived_list(repo: str, base_sha: str) -> None:
+    """Stop (exit 2) when the merge base has no derived list to compare with (obd-96q)."""
+    if not pc.derived_paths_at(repo, base_sha):
+        raise pc.GateError(
+            "%s is missing or empty at merge base %s, so there is nothing derived to compare "
+            "with; use a --base that has the list" % (pc.DERIVED_PATHS_FILE, base_sha[:10])
+        )
 
 
 def derived_texts(repo: str, base_sha: str) -> List[Tuple[str, str]]:
@@ -354,6 +366,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if rev_sha is None:
             raise pc.GateError("revision %r not found" % args.rev)
         base_sha = pc.merge_base(repo, rev_sha, args.base)
+        require_derived_list(repo, base_sha)
         roots = pc.new_package_roots(repo, rev_sha, args.roots)
 
         only: Optional[Dict[str, Optional[Set[int]]]] = None

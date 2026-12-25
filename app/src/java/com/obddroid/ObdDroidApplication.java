@@ -9,6 +9,7 @@ import androidx.annotation.Nullable;
 
 import com.obddroid.connection.LinkService;
 import com.obddroid.custompid.CustomPidLoader;
+import com.obddroid.services.VehicleManager;
 import com.obddroid.ui.activities.SettingsActivity;
 import com.obddroid.utils.EdgeToEdgeInsets;
 
@@ -24,6 +25,8 @@ public class ObdDroidApplication extends Application {
         EdgeToEdgeInsets.install(this);
         // The adapter connection lives here, not in an activity.
         LinkService.get().init(this);
+        // First of the link's listeners, so a new connection forgets the last vehicle before a screen hears of it.
+        VehicleManager.getInstance().followAdapter(LinkService.get());
         // The custom PIDs belong in the value store whichever screen opens first.
         CustomPidLoader.getInstance(this).reload();
         registerActivityLifecycleCallbacks(new SettingsCallbacks());

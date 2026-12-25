@@ -2,6 +2,9 @@ package com.obddroid.services;
 
 import android.content.Context;
 import android.util.Log;
+import com.obddroid.connection.ConnectionState;
+import com.obddroid.connection.LinkService;
+import com.obddroid.connection.ObdLink;
 import com.obddroid.connection.VehicleStatus;
 import com.obddroid.link.decode.VehicleInfo;
 import com.obddroid.utils.VINDecoder;
@@ -32,12 +35,20 @@ public class VehicleManager {
     private VehicleData currentVehicleData = null;
     private boolean isDecoding = false;
     private VehicleStatus ecuConnectionState = VehicleStatus.NONE;
+    private ConnectionState adapterState = ConnectionState.NONE;
     private boolean ecuSelected = false;
     private boolean vinRetrievalAttempted = false;
     private boolean vinRetrievalFailed = false;
 
     // Service 09 answers read on this connection, in arrival order
     private final List<VehicleInfo> vehicleInfo = new ArrayList<>();
+
+    private final ObdLink.Listener adapterListener = new ObdLink.Listener() {
+        @Override
+        public void onConnectionState(ConnectionState state) {
+            onAdapterState(state);
+        }
+    };
 
     // Listeners for vehicle changes
     private final List<VehicleChangeListener> listeners = new ArrayList<>();
@@ -98,6 +109,26 @@ public class VehicleManager {
             instance = new VehicleManager();
         }
         return instance;
+    }
+
+    /**
+     * Follows the adapter connection, which tells a new connection from an adapter that is only
+     * set up again. Called once from the Application, before any screen listens to the link: the
+     * last vehicle is then gone by the time a screen hears of the new connection.
+     */
+    public void followAdapter(LinkService links) {
+        links.addListener(adapterListener);
+    }
+
+    /**
+     * The adapter connection changed. A new connection may be to another car, so it forgets the
+     * last vehicle; until then the vehicle stays known, also after the connection ended.
+     */
+    public void onAdapterState(ConnectionState state) {
+        adapterState = state;
+        if (state == ConnectionState.CONNECTING) {
+            forgetLastVehicle();
+        }
     }
 
     /**
@@ -166,6 +197,7 @@ public class VehicleManager {
 
         DebugLog.d(TAG, "New VIN detected: " + vin);
         currentVIN = vin;
+        currentVehicleData = null; // of the car before this one
         isDecoding = true;
 
         // Notify listeners of VIN change
@@ -259,6 +291,20 @@ public class VehicleManager {
         }
     }
 
+    /**
+     * Clears the vehicle for a new connection. With nothing known there is nothing to announce:
+     * the listeners would take it for a lost connection while the new one is opening.
+     */
+    private void forgetLastVehicle() {
+        if (currentVIN != null || currentVehicleData != null || hasVehicleInfo()) {
+            clearVehicle();
+            return;
+        }
+        ecuSelected = false;
+        vinRetrievalAttempted = false;
+        vinRetrievalFailed = false;
+    }
+
     /** The Service 09 answers read on this connection (VIN, calibration IDs, counters...). */
     public synchronized List<VehicleInfo> getVehicleInfo() {
         return new ArrayList<>(vehicleInfo);
@@ -348,11 +394,12 @@ public class VehicleManager {
             vinRetrievalFailed = false;
         }
 
-        // If going from connected/initialized back to initializing, we're reconnecting
+        // The adapter is set up again. While its connection stays open that is a reset (LV RESET,
+        // or errors in a row) on the same car, which keeps its vehicle. Without an open adapter
+        // connection (the demo has none) it is a new session.
         if ((oldState == VehicleStatus.CONNECTED || oldState == VehicleStatus.ADAPTER_READY) &&
-            state == VehicleStatus.INITIALIZING) {
-            // Clear vehicle data for new connection
-            clearVehicle();
+            state == VehicleStatus.INITIALIZING && adapterState != ConnectionState.CONNECTED) {
+            forgetLastVehicle();
         }
     }
 

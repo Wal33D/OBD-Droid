@@ -21,9 +21,13 @@ public class CustomPidManagerTest {
     /** A manager that keeps what it saves in a list instead of the database. */
     private static final class ListManager extends CustomPidManager {
         final List<String> saved = new ArrayList<>();
+        boolean full;
 
         @Override
-        long insert(CustomPid pid) {
+        long insert(CustomPid pid) throws CustomPidNumbers.NoneLeftException {
+            if (full) {
+                throw new CustomPidNumbers.NoneLeftException();
+            }
             saved.add("insert " + pid.getPidHex());
             return saved.size();
         }
@@ -32,6 +36,33 @@ public class CustomPidManagerTest {
         int update(CustomPid pid) {
             saved.add("update " + pid.getPidHex());
             return 1;
+        }
+
+        @Override
+        void giveReservedPid(CustomPid pid) throws CustomPidNumbers.NoneLeftException {
+            if (full) {
+                throw new CustomPidNumbers.NoneLeftException();
+            }
+            pid.setReservedPid(0xF185);
+            saved.add("number");
+        }
+
+        @Override
+        public CustomPid getPid(long id) {
+            CustomPid pid = pid("221634");
+            pid.setReservedPid(id == 1 ? 0xF181 : CustomPid.NO_RESERVED_PID);
+            return pid;
+        }
+
+        @Override
+        int delete(long id) {
+            saved.add("delete " + id);
+            return id == 3 ? 0 : 1;
+        }
+
+        @Override
+        void removeSavedKeys(int reservedPid) {
+            saved.add("keys " + Integer.toHexString(reservedPid));
         }
     }
 
@@ -166,6 +197,57 @@ public class CustomPidManagerTest {
             assertTrue(expected.getMessage(), expected.getMessage().startsWith("Invalid formula"));
         }
         assertTrue(manager.saved.isEmpty());
+    }
+
+    // ---- reserved numbers (obd-zwm) ------------------------------------------------------------
+
+    @Test
+    public void aDeletedPidsSavedKeysGoWithIt() {
+        assertTrue(manager.deletePid(1));
+        assertEquals(List.of("delete 1", "keys f181"), manager.saved);
+    }
+
+    @Test
+    public void noKeysAreRemovedWithoutANumberOrWithoutADeletion() {
+        assertTrue(manager.deletePid(2));
+        assertFalse(manager.deletePid(3));
+        assertEquals(List.of("delete 2", "delete 3"), manager.saved);
+    }
+
+    @Test
+    public void aPidWithoutANumberGetsOneWhenItIsSwitchedOn() throws Exception {
+        CustomPid pid = pid("221634");
+        manager.updatePid(pid);
+        pid.setEnabled(true);
+        manager.updatePid(pid);
+        manager.updatePid(pid);
+        assertEquals(List.of("update 221634", "number", "update 221634", "update 221634"), manager.saved);
+    }
+
+    @Test
+    public void withoutRoomNothingIsSavedAndAnImportSaysWhyItStopped() {
+        manager.full = true;
+        assertTrue(addFailure("221634"), addFailure("221634").contains("Delete a custom PID first"));
+        CustomPid pid = pid("221634");
+        pid.setEnabled(true);
+        try {
+            manager.updatePid(pid);
+            fail("switched on");
+        } catch (PidFormulaParser.FormulaException expected) {
+            assertTrue(expected.getMessage(), expected.getMessage().contains("Delete a custom PID first"));
+        }
+        CustomPidManager.ImportResult result = manager.importFromCSV("header\nOil,221634,A,kPa,,,,\n");
+        assertEquals(0, result.imported);
+        assertTrue(result.stopReason, result.stopReason.contains("Delete a custom PID first"));
+        assertTrue(manager.saved.isEmpty());
+    }
+
+    @Test
+    public void anImportWithRoomSkipsABadLineAndGoesOn() {
+        CustomPidManager.ImportResult result = manager.importFromCSV(
+                "header\nBad,1A90,A,kPa,,,,x\nOil,221634,A,kPa,,,,x\n");
+        assertEquals(1, result.imported);
+        assertNull(result.stopReason);
     }
 
     /** Neither addPid nor updatePid saves the request, and each gives a reason. */

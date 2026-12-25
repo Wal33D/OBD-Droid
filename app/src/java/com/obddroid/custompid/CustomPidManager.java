@@ -1,7 +1,12 @@
 package com.obddroid.custompid;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.util.Log;
+
+import androidx.preference.PreferenceManager;
+
+import com.obddroid.ui.model.DisplayPreferencesStore;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -18,6 +23,8 @@ public class CustomPidManager {
     private static final String TAG = "CustomPidManager";
 
     private final CustomPidDatabase database;
+    private final SharedPreferences settings;
+    private final DisplayPreferencesStore display;
     private static CustomPidManager instance;
 
     public static synchronized CustomPidManager getInstance(Context context) {
@@ -29,6 +36,8 @@ public class CustomPidManager {
 
     private CustomPidManager(Context context) {
         this.database = CustomPidDatabase.getInstance(context);
+        this.settings = PreferenceManager.getDefaultSharedPreferences(context);
+        this.display = DisplayPreferencesStore.shared(context);
 
         // Load sample PIDs if database is empty
         if (database.getPidCount() == 0) {
@@ -38,18 +47,21 @@ public class CustomPidManager {
     }
 
     /**
-     * For unit tests: a manager with no database behind it. The test overrides
-     * {@link #insert} and {@link #update}.
+     * For unit tests: a manager with no database behind it. The test overrides the methods that
+     * use the database or the settings.
      */
     CustomPidManager() {
         this.database = null;
+        this.settings = null;
+        this.display = null;
     }
 
     /**
      * Add a new custom PID
      *
      * @throws PidFormulaParser.FormulaException with the reason, if the formula is not valid or
-     *     the link would refuse the request ({@link CustomPidRequest})
+     *     the link would refuse the request ({@link CustomPidRequest}), or if there are as many
+     *     custom PIDs as there is room for
      */
     public long addPid(CustomPid pid) throws PidFormulaParser.FormulaException {
         validate(pid);
@@ -57,12 +69,15 @@ public class CustomPidManager {
     }
 
     /**
-     * Update an existing PID
+     * Update an existing PID. It keeps its reserved number.
      *
      * @throws PidFormulaParser.FormulaException as {@link #addPid}
      */
     public boolean updatePid(CustomPid pid) throws PidFormulaParser.FormulaException {
         validate(pid);
+        if (pid.isEnabled() && pid.getReservedPid() == CustomPid.NO_RESERVED_PID) {
+            giveReservedPid(pid);
+        }
         return update(pid) > 0;
     }
 
@@ -94,8 +109,13 @@ public class CustomPidManager {
     }
 
     /** Saves a new PID; returns its row id. */
-    long insert(CustomPid pid) {
+    long insert(CustomPid pid) throws CustomPidNumbers.NoneLeftException {
         return database.insertPid(pid);
+    }
+
+    /** Gives a saved PID that has no reserved number one. */
+    void giveReservedPid(CustomPid pid) throws CustomPidNumbers.NoneLeftException {
+        database.giveReservedPid(pid);
     }
 
     /** Saves a changed PID; returns the number of rows changed. */
@@ -104,10 +124,27 @@ public class CustomPidManager {
     }
 
     /**
-     * Delete a PID
+     * Delete a PID, and the choices saved for its value
      */
     public boolean deletePid(long id) {
-        return database.deletePid(id) > 0;
+        CustomPid pid = getPid(id);
+        if (delete(id) == 0) {
+            return false;
+        }
+        if (pid != null && pid.getReservedPid() != CustomPid.NO_RESERVED_PID) {
+            removeSavedKeys(pid.getReservedPid());
+        }
+        return true;
+    }
+
+    /** Deletes a saved PID; returns the number of rows deleted. */
+    int delete(long id) {
+        return database.deletePid(id);
+    }
+
+    /** Removes the choices saved under a reserved number. */
+    void removeSavedKeys(int reservedPid) {
+        CustomPidSavedKeys.remove(settings, display, reservedPid);
     }
 
     /**
@@ -297,11 +334,26 @@ public class CustomPidManager {
         return csv.toString();
     }
 
+    /** What an import did. */
+    public static final class ImportResult {
+        /** How many PIDs were added. */
+        public final int imported;
+        /** Why the import stopped before the end of the file, or null if it did not. */
+        public final String stopReason;
+
+        ImportResult(int imported, String stopReason) {
+            this.imported = imported;
+            this.stopReason = stopReason;
+        }
+    }
+
     /**
-     * Import PIDs from CSV format
+     * Import PIDs from CSV format. A line that cannot be added is skipped; the import stops when
+     * there is no room for another PID.
      */
-    public int importFromCSV(String csv) {
+    public ImportResult importFromCSV(String csv) {
         int imported = 0;
+        String stopReason = null;
         String[] lines = csv.split("\n");
 
         for (int i = 1; i < lines.length; i++) { // Skip header
@@ -317,13 +369,16 @@ public class CustomPidManager {
                     addPid(pid);
                     imported++;
                 }
+            } catch (CustomPidNumbers.NoneLeftException e) {
+                stopReason = e.getMessage();
+                break;
             } catch (Exception e) {
                 Log.w(TAG, "Failed to import line: " + lines[i], e);
             }
         }
 
         Log.i(TAG, "Imported " + imported + " PIDs from CSV");
-        return imported;
+        return new ImportResult(imported, stopReason);
     }
 
     /**

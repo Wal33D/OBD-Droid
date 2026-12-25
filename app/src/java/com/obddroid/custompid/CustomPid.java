@@ -10,8 +10,12 @@ import java.io.Serializable;
 public class CustomPid implements Serializable {
     private static final long serialVersionUID = 1L;
 
+    /** {@link #getReservedPid} of a custom PID that has no reserved number. */
+    public static final int NO_RESERVED_PID = 0;
+
     // Database fields
     private long id;
+    private int reservedPid = NO_RESERVED_PID;
     private String name;
     private String description;
     private String pidHex;              // e.g., "221234"
@@ -57,6 +61,18 @@ public class CustomPid implements Serializable {
 
     public void setId(long id) {
         this.id = id;
+    }
+
+    /**
+     * The number of this custom PID's value in the value store, 0xF180-0xF1FF. The database gives
+     * it out once, and it stays the same until the custom PID is deleted.
+     */
+    public int getReservedPid() {
+        return reservedPid;
+    }
+
+    void setReservedPid(int reservedPid) {
+        this.reservedPid = reservedPid;
     }
 
     public String getName() {

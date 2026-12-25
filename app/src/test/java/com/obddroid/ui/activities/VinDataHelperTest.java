@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import com.obddroid.connection.ConnectionState;
+import com.obddroid.link.ObdError;
 
 import org.junit.Test;
 
@@ -52,6 +53,21 @@ public class VinDataHelperTest {
     public void anAdapterEventHeardDuringTheDemoDoesNotEndTheDemosRequest() {
         for (ConnectionState event : ConnectionState.values()) {
             assertFalse(event.name(), VinDataHelper.endsRequest(event, true));
+        }
+    }
+
+    @Test
+    public void anAdapterResetIsAskedAboutOnceMore() {
+        assertTrue(VinDataHelper.shouldAskAgain(ObdError.ADAPTER_RESET, false));
+        assertFalse(VinDataHelper.shouldAskAgain(ObdError.ADAPTER_RESET, true));
+    }
+
+    @Test
+    public void anAnswerOrAnyOtherErrorIsNotAskedAboutAgain() {
+        assertFalse("answered", VinDataHelper.shouldAskAgain(null, false));
+        for (ObdError error : ObdError.values()) {
+            assertEquals(error.name(), error == ObdError.ADAPTER_RESET,
+                    VinDataHelper.shouldAskAgain(error, false));
         }
     }
 }

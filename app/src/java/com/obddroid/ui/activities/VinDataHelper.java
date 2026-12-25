@@ -6,6 +6,7 @@ import android.os.Looper;
 import com.obddroid.connection.ConnectionState;
 import com.obddroid.connection.LinkService;
 import com.obddroid.connection.ObdLink;
+import com.obddroid.link.ObdError;
 import com.obddroid.link.ObdResult;
 import com.obddroid.link.decode.SupportedPids;
 import com.obddroid.link.decode.VehicleInfo;
@@ -51,6 +52,8 @@ final class VinDataHelper
     {
         final Runnable send = () -> sendVinRequest(this);
         final Runnable timeout = () -> onVinTimeout(this);
+        /** The VIN was asked for a second time, after an adapter reset. */
+        boolean askedAgain = false;
     }
 
     private static final Handler handler = new Handler(Looper.getMainLooper());
@@ -95,6 +98,16 @@ final class VinDataHelper
     static boolean endsRequest(ConnectionState event, boolean demoRunning)
     {
         return !demoRunning && (event == ConnectionState.OFFLINE || event == ConnectionState.CONNECTING);
+    }
+
+    /**
+     * Whether to send the VIN request once more: the adapter reset itself instead of answering, so
+     * nothing is known about the vehicle yet. The engine has initialised the adapter again by the
+     * time it reports this. Only once, so an adapter that keeps resetting is not asked over and over.
+     */
+    static boolean shouldAskAgain(ObdError error, boolean askedAgain)
+    {
+        return error == ObdError.ADAPTER_RESET && !askedAgain;
     }
 
     private static boolean isDemoRunning()
@@ -151,8 +164,11 @@ final class VinDataHelper
             return;
         }
         VehicleManager.getInstance().clearVehicleInfo();
+        askForVin(request, LinkService.get().link());
+    }
 
-        ObdLink link = LinkService.get().link();
+    private static void askForVin(Request request, ObdLink link)
+    {
         log.info("Requesting VIN (Service 09 INFOTYPE 02)");
         // Before the request, so that an answer always finds the timeout to cancel
         handler.postDelayed(request.timeout, VIN_RETRIEVAL_TIMEOUT_MS);
@@ -180,6 +196,13 @@ final class VinDataHelper
         if (!isWanted(request))
         {
             log.info("VIN answer of an ended connection or replaced request dropped");
+            return;
+        }
+        if (shouldAskAgain(result.error(), request.askedAgain))
+        {
+            log.info("The adapter reset itself during the VIN request, asking once more");
+            request.askedAgain = true;
+            askForVin(request, link);
             return;
         }
         VehicleManager vm = VehicleManager.getInstance();

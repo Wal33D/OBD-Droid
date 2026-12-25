@@ -20,6 +20,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.obddroid.R;
+import com.obddroid.services.FaultCodeScan;
 import com.obddroid.services.FaultCodeService;
 import com.obddroid.ui.adapters.FaultCodeListAdapter;
 import com.obddroid.ui.components.VehicleInfoFooter;
@@ -66,7 +67,8 @@ public class FaultCodesActivity extends AppCompatActivity {
     // State
     private List<FaultCodeService.FaultCodeInfo> currentCodes = Collections.emptyList();
     private boolean isScanning;
-    private boolean hasScanResult = false;
+    /** The scan on screen, or null when there is none to report. */
+    private FaultCodeScan currentScan;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -100,6 +102,7 @@ public class FaultCodesActivity extends AppCompatActivity {
         milStatusIcon = findViewById(R.id.mil_status_icon);
         milStatusText = findViewById(R.id.mil_status_text);
         milStatusSubtitle = findViewById(R.id.mil_status_subtitle);
+        milStatusSubtitle.setSingleLine(false);  // it may name the lists that were not read
         faultCodesList = findViewById(R.id.fault_codes_list);
         progressBar = findViewById(R.id.progress_bar);
         scanButton = findViewById(R.id.scan_button);
@@ -148,11 +151,11 @@ public class FaultCodesActivity extends AppCompatActivity {
         }
 
         faultCodeService.scanAllCodes()
-            .thenAccept(codes -> runOnUiThread(() -> {
+            .thenAccept(scan -> runOnUiThread(() -> {
                 if (isVerificationScan) {
-                    handleVerificationComplete(codes);
+                    handleVerificationComplete(scan);
                 } else {
-                    handleScanComplete(codes);
+                    handleScanComplete(scan);
                 }
             }))
             .exceptionally(error -> {
@@ -161,58 +164,57 @@ public class FaultCodesActivity extends AppCompatActivity {
             });
     }
 
-    private void handleScanComplete(List<FaultCodeService.FaultCodeInfo> codes) {
+    private void handleScanComplete(FaultCodeScan scan) {
         isScanning = false;
-        currentCodes = codes != null ? new ArrayList<>(codes) : Collections.emptyList();
-
         hideProgress();
+        showScan(scan);
+    }
 
-        if (currentCodes.isEmpty()) {
-            showNoCodesState();
+    /** Shows what the scan found, and which lists it could not read. */
+    private void showScan(FaultCodeScan scan) {
+        currentCodes = new ArrayList<>(scan.codes());
+        if (!currentCodes.isEmpty()) {
+            showFaultCodes(scan);
+        } else if (scan.confirmsNoCodes()) {
+            showNoCodesState(scan);
         } else {
-            showFaultCodes(currentCodes);
+            showNotFullyReadState(scan);
         }
     }
 
-    private void handleVerificationComplete(List<FaultCodeService.FaultCodeInfo> codes) {
+    private void handleVerificationComplete(FaultCodeScan scan) {
         isScanning = false;
-        currentCodes = codes != null ? new ArrayList<>(codes) : Collections.emptyList();
         hideProgress();
-        hasScanResult = true;
 
-        // Reset scan button text
-        scanButton.setText(R.string.fault_codes_button_scan);
-
-        if (currentCodes.isEmpty()) {
-            // All codes successfully cleared!
-            SnackbarHelper.showSuccess(this,
-                "✓ All fault codes cleared successfully!",
-                SnackbarHelper.Duration.LONG);
-            showNoCodesState();
+        String message = verificationMessage(scan);
+        if (scan.confirmsNoCodes() && scan.notRead().isEmpty()) {
+            SnackbarHelper.showSuccess(this, message, SnackbarHelper.Duration.LONG);
         } else {
-            // Some codes remain (likely permanent codes)
-            int permanentCount = 0;
-            for (FaultCodeService.FaultCodeInfo code : currentCodes) {
-                if (code.type == FaultCodeService.CodeType.PERMANENT) {
-                    permanentCount++;
-                }
-            }
-
-            if (permanentCount > 0 && permanentCount == currentCodes.size()) {
-                SnackbarHelper.showWarning(this,
-                    permanentCount + " permanent code" + (permanentCount > 1 ? "s" : "") +
-                    " remain (can't be cleared with scan tool)",
-                    SnackbarHelper.Duration.LONG);
-            } else {
-                SnackbarHelper.showWarning(this,
-                    currentCodes.size() + " code" + (currentCodes.size() > 1 ? "s" : "") +
-                    " still present after clearing",
-                    SnackbarHelper.Duration.LONG);
-            }
-            showFaultCodes(currentCodes);
+            SnackbarHelper.showWarning(this, message, SnackbarHelper.Duration.LONG);
         }
+        showScan(scan);
 
         log.info("Verification complete. " + currentCodes.size() + " codes remain");
+    }
+
+    /** What the scan after a clear proves. "All cleared" needs an answer for every list it covers. */
+    static String verificationMessage(FaultCodeScan scan) {
+        int count = scan.codes().size();
+        int permanentCount = scan.count(FaultCodeService.CodeType.PERMANENT);
+        String message;
+        if (scan.confirmsNoCodes()) {
+            message = scan.notRead().isEmpty()
+                ? "✓ All fault codes cleared successfully!"
+                : "Confirmed and pending codes cleared";
+        } else if (count == 0) {
+            message = "Could not check that all codes are cleared";
+        } else if (permanentCount == count) {
+            message = permanentCount + " permanent code" + (permanentCount > 1 ? "s" : "")
+                + " remain (can't be cleared with scan tool)";
+        } else {
+            message = count + " code" + (count > 1 ? "s" : "") + " still present after clearing";
+        }
+        return scan.notRead().isEmpty() ? message : message + "; " + scan.notReadText();
     }
 
     private void handleScanError(Throwable error) {
@@ -265,13 +267,10 @@ public class FaultCodesActivity extends AppCompatActivity {
                         getString(R.string.fault_codes_clear_success),
                         SnackbarHelper.Duration.SHORT);
 
-                    // Update progress text to show we're waiting
-                    hideProgress();
-
-                    // Clear the current display immediately
-                    currentCodes.clear();
-                    adapter.setFaultCodes(currentCodes);
-                    showNoCodesState();  // Show cleared state
+                    // Take the old codes away. Whether none is left is known after the rescan
+                    currentCodes = Collections.emptyList();
+                    showEmptyState();
+                    showProgress();
 
                     // Show "waiting to rescan" message
                     scanButton.postDelayed(() -> {
@@ -306,11 +305,12 @@ public class FaultCodesActivity extends AppCompatActivity {
             });
     }
 
-    private void showFaultCodes(List<FaultCodeService.FaultCodeInfo> codes) {
+    private void showFaultCodes(FaultCodeScan scan) {
+        List<FaultCodeService.FaultCodeInfo> codes = scan.codes();
+        currentScan = scan;
         emptyView.setVisibility(View.GONE);
         faultCodesList.setVisibility(View.VISIBLE);
         milStatusCard.setVisibility(View.VISIBLE);
-        hasScanResult = true;
 
         int cardColor = ContextCompat.getColor(this, R.color.fault_error);
         int iconColor = ContextCompat.getColor(this, R.color.text_primary_dark);
@@ -328,26 +328,38 @@ public class FaultCodesActivity extends AppCompatActivity {
             }
         }
         int confirmed = count - pending;
-        milStatusSubtitle.setText(getResources().getQuantityString(
-                R.plurals.fault_codes_status_summary, confirmed, confirmed, pending));
+        milStatusSubtitle.setText(scan.notRead().isEmpty()
+                ? getResources().getQuantityString(
+                        R.plurals.fault_codes_status_summary, confirmed, confirmed, pending)
+                : scan.countsText());
 
         adapter.setFaultCodes(codes);
         scanButton.setText(R.string.fault_codes_button_rescan);
     }
 
-    private void showNoCodesState() {
+    private void showNoCodesState(FaultCodeScan scan) {
+        showStatusOnly(scan, R.color.fault_success, getString(R.string.fault_codes_no_codes),
+                scan.notRead().isEmpty() ? getString(R.string.fault_codes_engine_ok) : scan.notReadText());
+    }
+
+    /** No code was found, but a list is missing, so this is not "no fault codes". */
+    private void showNotFullyReadState(FaultCodeScan scan) {
+        showStatusOnly(scan, R.color.fault_warning, FaultCodeScan.NOT_FULLY_READ, scan.notReadText());
+    }
+
+    private void showStatusOnly(FaultCodeScan scan, int cardColorId, String text, String subtitle) {
+        currentScan = scan;
         emptyView.setVisibility(View.GONE);
         faultCodesList.setVisibility(View.GONE);
         milStatusCard.setVisibility(View.VISIBLE);
-        hasScanResult = true;
 
-        int cardColor = ContextCompat.getColor(this, R.color.fault_success);
+        int cardColor = ContextCompat.getColor(this, cardColorId);
         int iconColor = ContextCompat.getColor(this, R.color.text_primary_dark);
         milStatusCard.setCardBackgroundColor(cardColor);
         milStatusIcon.setColorFilter(iconColor);
 
-        milStatusText.setText(R.string.fault_codes_no_codes);
-        milStatusSubtitle.setText(R.string.fault_codes_engine_ok);
+        milStatusText.setText(text);
+        milStatusSubtitle.setText(subtitle);
 
         adapter.setFaultCodes(Collections.emptyList());
         scanButton.setText(R.string.fault_codes_button_rescan);
@@ -357,7 +369,7 @@ public class FaultCodesActivity extends AppCompatActivity {
         emptyView.setVisibility(View.VISIBLE);
         faultCodesList.setVisibility(View.GONE);
         milStatusCard.setVisibility(View.GONE);
-        hasScanResult = false;
+        currentScan = null;
 
         adapter.setFaultCodes(Collections.emptyList());
         scanButton.setText(R.string.fault_codes_button_scan);
@@ -416,7 +428,7 @@ public class FaultCodesActivity extends AppCompatActivity {
     }
 
     private void showSaveReportDialog() {
-        if (!hasScanResult) {
+        if (currentScan == null) {
             SnackbarHelper.showInfo(this, "Scan fault codes before saving a report.");
             return;
         }
@@ -459,7 +471,7 @@ public class FaultCodesActivity extends AppCompatActivity {
         try {
             String header = milStatusText != null ? milStatusText.getText().toString() : null;
             String subtitle = milStatusSubtitle != null ? milStatusSubtitle.getText().toString() : null;
-            String location = reportExporter.exportToCsv(currentCodes, header, subtitle);
+            String location = reportExporter.exportToCsv(currentScan, header, subtitle);
             SnackbarHelper.showSuccess(this, "Fault code report saved: " + location, SnackbarHelper.Duration.LONG);
         } catch (IOException e) {
             SnackbarHelper.showError(this, "Failed to export fault code report: " + e.getMessage(), SnackbarHelper.Duration.LONG);
@@ -471,7 +483,7 @@ public class FaultCodesActivity extends AppCompatActivity {
         try {
             String header = milStatusText != null ? milStatusText.getText().toString() : null;
             String subtitle = milStatusSubtitle != null ? milStatusSubtitle.getText().toString() : null;
-            String location = reportExporter.exportToJson(currentCodes, header, subtitle);
+            String location = reportExporter.exportToJson(currentScan, header, subtitle);
             SnackbarHelper.showSuccess(this, "Fault code report saved: " + location, SnackbarHelper.Duration.LONG);
         } catch (IOException | JSONException e) {
             SnackbarHelper.showError(this, "Failed to export fault code report: " + e.getMessage(), SnackbarHelper.Duration.LONG);

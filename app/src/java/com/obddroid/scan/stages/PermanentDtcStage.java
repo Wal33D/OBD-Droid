@@ -40,6 +40,11 @@ public final class PermanentDtcStage implements ScanStage {
     public StageResult execute(ScanContext context) throws InterruptedException {
         context.checkCancelled();
 
+        StageResult notRead = StageValues.listNotRead(context, FaultCodeService.CodeType.PERMANENT, "permanent (Mode 0A)");
+        if (notRead != null) {
+            return notRead;
+        }
+
         List<FaultCodeService.FaultCodeInfo> permanentCodes =
             context.getSharedData(SHARED_KEY, List.class);
 

@@ -41,6 +41,11 @@ public final class PendingDtcStage implements ScanStage {
     public StageResult execute(ScanContext context) throws InterruptedException {
         context.checkCancelled();
 
+        StageResult notRead = StageValues.listNotRead(context, FaultCodeService.CodeType.PENDING, "pending (Mode 07)");
+        if (notRead != null) {
+            return notRead;
+        }
+
         List<FaultCodeService.FaultCodeInfo> pendingCodes =
             context.getSharedData(SHARED_KEY, List.class);
 

@@ -14,6 +14,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
@@ -63,25 +64,40 @@ public final class MonitorTestStage implements ScanStage {
         ObdLink link = context.getLink();
 
         MonitorSnapshot snapshot = new MonitorSnapshot();
+        List<String> notRead = new ArrayList<>();
         ObdResult<List<DecodedValue>> status =
-            LinkRequests.awaitResult(cb -> link.readCurrent(new int[] {PID_MONITOR_STATUS}, cb));
+            LinkRequests.awaitResultAcrossReset(cb -> link.readCurrent(new int[] {PID_MONITOR_STATUS}, cb));
         if (status.isOk() && status.value() != null) {
             snapshot.populateReadiness(status.value());
         } else {
             log.info("SCAN: PID 01 monitor status unavailable: " + StageValues.errorText(status));
+            if (!StageValues.vehicleDeclined(status)) {
+                notRead.add("monitor readiness not read (" + StageValues.errorText(status) + ")");
+            }
         }
 
         context.checkCancelled();
-        ObdResult<List<MonitorTest>> tests = LinkRequests.awaitResult(link::allMonitorTests);
+        ObdResult<List<MonitorTest>> tests = LinkRequests.awaitResultAcrossReset(link::allMonitorTests);
         if (tests.isOk() && tests.value() != null) {
             snapshot.tests = tests.value();
         } else {
             log.info("SCAN: Mode 06 monitor tests unavailable: " + StageValues.errorText(tests));
+            if (!StageValues.vehicleDeclined(tests)) {
+                notRead.add("Mode 06 tests not read (" + StageValues.errorText(tests) + ")");
+            }
         }
+        String notReadText = String.join(", ", notRead);
 
         snapshot.computeOverall();
+        if (!notRead.isEmpty() && snapshot.availableCount == 0 && snapshot.tests.isEmpty()) {
+            return StageResult.failed("Failed to read emissions monitors: " + notReadText,
+                new IllegalStateException(notReadText));
+        }
         try {
             JSONObject data = snapshot.toJson();
+            if (!notRead.isEmpty()) {
+                data.put("notRead", notReadText);
+            }
 
             String message;
             if (snapshot.availableCount == 0) {
@@ -97,6 +113,9 @@ public final class MonitorTestStage implements ScanStage {
             if (!snapshot.tests.isEmpty()) {
                 message += String.format(Locale.US, " • %d Mode 06 test(s), %d failed",
                     snapshot.tests.size(), snapshot.failedTestCount);
+            }
+            if (!notRead.isEmpty()) {
+                message += " • " + notReadText;
             }
 
             // Share summary for downstream stages if needed

@@ -1,8 +1,13 @@
 package com.obddroid.scan.stages;
 
+import com.obddroid.connection.LinkRequests;
 import com.obddroid.link.ObdError;
 import com.obddroid.link.ObdResult;
 import com.obddroid.link.decode.DecodedValue;
+import com.obddroid.scan.ScanContext;
+import com.obddroid.scan.StageResult;
+import com.obddroid.services.FaultCodeScan;
+import com.obddroid.services.FaultCodeService;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -46,9 +51,29 @@ final class StageValues {
         return result.error() != null ? result.error().name() : "unknown error";
     }
 
+    /**
+     * The result of a stage that shows one list of the fault code scan, if that list was not read;
+     * null if it was, or if the vehicle has no such list and that is normal.
+     */
+    static StageResult listNotRead(ScanContext context, FaultCodeService.CodeType type, String name) {
+        FaultCodeScan scan = context.getSharedData(FaultCodeStage.SHARED_SCAN, FaultCodeScan.class);
+        if (scan == null) {
+            String message = "No " + name + " codes read: the fault code scan failed";
+            return StageResult.failed(message, new IllegalStateException(message));
+        }
+        if (!scan.notRead().contains(type)) {
+            return null;
+        }
+        ObdError error = scan.error(type);
+        if (LinkRequests.vehicleDeclined(error)) {
+            return StageResult.skipped("The vehicle did not report its " + name + " codes: " + error);
+        }
+        return StageResult.failed("Failed to read " + name + " codes: " + error,
+            new IllegalStateException(error.name()));
+    }
+
     /** True when a failed request means the vehicle has nothing to report, not a link fault. */
     static boolean vehicleDeclined(ObdResult<?> result) {
-        ObdError error = result.error();
-        return error == ObdError.NO_DATA || error == ObdError.NEGATIVE_RESPONSE || error == ObdError.NOT_SUPPORTED;
+        return LinkRequests.vehicleDeclined(result.error());
     }
 }

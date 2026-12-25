@@ -3,6 +3,7 @@ package com.obddroid.features.faultcodes.data;
 import android.content.Context;
 import android.text.TextUtils;
 
+import com.obddroid.services.FaultCodeScan;
 import com.obddroid.services.FaultCodeService;
 import com.obddroid.services.VehicleManager;
 import com.obddroid.utils.ReportFileWriter;
@@ -31,9 +32,10 @@ public class FaultCodeReportExporter {
         this.context = context.getApplicationContext();
     }
 
-    public String exportToCsv(List<FaultCodeService.FaultCodeInfo> codes,
+    public String exportToCsv(FaultCodeScan scan,
                               String milHeader,
                               String milSubtitle) throws IOException {
+        List<FaultCodeService.FaultCodeInfo> codes = scan.codes();
         FaultCodeSummary summary = buildSummary(codes);
         String filename = buildFilename(summary.vin, "csv");
 
@@ -56,7 +58,7 @@ public class FaultCodeReportExporter {
             writer.newLine();
 
             writer.write("Summary,");
-            writer.write(csvEscape(buildSummaryLine(summary, milSubtitle)));
+            writer.write(csvEscape(buildSummaryLine(scan, milSubtitle)));
             writer.newLine();
             writer.newLine();
 
@@ -82,9 +84,10 @@ public class FaultCodeReportExporter {
         });
     }
 
-    public String exportToJson(List<FaultCodeService.FaultCodeInfo> codes,
+    public String exportToJson(FaultCodeScan scan,
                                String milHeader,
                                String milSubtitle) throws IOException, JSONException {
+        List<FaultCodeService.FaultCodeInfo> codes = scan.codes();
         FaultCodeSummary summary = buildSummary(codes);
         String filename = buildFilename(summary.vin, "json");
 
@@ -95,9 +98,11 @@ public class FaultCodeReportExporter {
         root.put("milStatus", firstNonEmpty(milHeader, "N/A"));
         root.put("statusDetails", firstNonEmpty(milSubtitle, "N/A"));
         root.put("totalCodes", summary.total);
-        root.put("confirmed", summary.confirmed);
-        root.put("pending", summary.pending);
-        root.put("permanent", summary.permanent);
+        List<FaultCodeService.CodeType> notRead = scan.notRead();
+        root.put("confirmed", notRead.contains(FaultCodeService.CodeType.CONFIRMED) ? JSONObject.NULL : summary.confirmed);
+        root.put("pending", notRead.contains(FaultCodeService.CodeType.PENDING) ? JSONObject.NULL : summary.pending);
+        root.put("permanent", notRead.contains(FaultCodeService.CodeType.PERMANENT) ? JSONObject.NULL : summary.permanent);
+        root.put("notRead", scan.notReadText());
 
         JSONArray codesArray = new JSONArray();
         if (codes != null) {
@@ -153,15 +158,20 @@ public class FaultCodeReportExporter {
         );
     }
 
-    private static String buildSummaryLine(FaultCodeSummary summary, String subtitle) {
+    /** The counts of the lists that were read; a list that was not read is named instead. */
+    static String buildSummaryLine(FaultCodeScan scan, String subtitle) {
         StringBuilder sb = new StringBuilder();
-        sb.append("Confirmed: ").append(summary.confirmed)
-          .append(" | Pending: ").append(summary.pending)
-          .append(" | Permanent: ").append(summary.permanent);
+        sb.append("Confirmed: ").append(countText(scan, FaultCodeService.CodeType.CONFIRMED))
+          .append(" | Pending: ").append(countText(scan, FaultCodeService.CodeType.PENDING))
+          .append(" | Permanent: ").append(countText(scan, FaultCodeService.CodeType.PERMANENT));
         if (!TextUtils.isEmpty(subtitle)) {
             sb.append(" | ").append(subtitle);
         }
         return sb.toString();
+    }
+
+    private static String countText(FaultCodeScan scan, FaultCodeService.CodeType type) {
+        return scan.notRead().contains(type) ? "not read" : String.valueOf(scan.count(type));
     }
 
     private static String buildFilename(String vin, String extension) {

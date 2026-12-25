@@ -142,7 +142,8 @@ public class ScanOrchestrator extends Service {
         });
     }
 
-    private void executeScan(ObdLink link, ScanConfiguration configuration) {
+    /** Runs the whole scan on the calling thread. */
+    void executeScan(ObdLink link, ScanConfiguration configuration) {
         String scanId = generateScanId();
         scanContext = new ScanContext(this, scanId, link, configuration);
 
@@ -199,6 +200,12 @@ public class ScanOrchestrator extends Service {
             }
         }
 
+        // A cancel during the last stage has no next stage to stop at
+        if (scanContext.isCancelled()) {
+            notifyProgress(listener -> listener.onScanCancelled());
+            return;
+        }
+
         // Build final report
         ScanReport report = new ScanReport(scanId, scanContext, results);
 
@@ -212,10 +219,20 @@ public class ScanOrchestrator extends Service {
 
         // The stages send one-shot link requests and leave no polling behind, so nothing to reset.
 
+        // Stored here, not by the screen, which may be closed by now (obd-e04). Stored before the
+        // screen is told: a screen that registers too late to be told finds the result stored.
+        scanResults().storeScanReport(report);
+
         notifyProgress(listener -> listener.onScanCompleted(report));
     }
 
-    private List<ScanStage> buildStageList() {
+    /** Where finished scans are stored; a test puts its own store here. */
+    ScanResultsManager scanResults() {
+        return ScanResultsManager.getInstance(this);
+    }
+
+    /** The stages of a full scan, in order; a test puts its own stages here. */
+    List<ScanStage> buildStageList() {
         List<ScanStage> stages = new ArrayList<>();
         // Use FRESH ECU discovery (queries vehicle directly, not cached data)
         stages.add(new FreshEcuDiscoveryStage());

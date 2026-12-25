@@ -8,13 +8,16 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import com.obddroid.connection.LinkRequests;
+import com.obddroid.link.EcuFailure;
 import com.obddroid.link.ObdError;
 import com.obddroid.link.ObdResult;
 import com.obddroid.link.decode.Dtc;
+import com.obddroid.link.elm.EcuMessage;
 import com.obddroid.services.FaultCodeService.CodeType;
 
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -104,6 +107,30 @@ public class PartlyReadListTest {
         assertEquals("unidentified control unit: MALFORMED_RESPONSE",
             LinkRequests.unreadParts(stored("7E8 02 43 00", "7E")));
         assertEquals("", LinkRequests.unreadParts(STORED));
+    }
+
+    /** obd-v1he: a range the vehicle announced is missing; one MID without results is not. */
+    @Test
+    public void aSilentRangeIsMissingAndASilentMidIsNot() throws Exception {
+        // MIDs 01, 02 and 20: a result, nothing to report, and an announced range without a reply
+        ObdResult<?> tests = new ScriptedVehicle().on("0600", "46 00 C0 00 00 01")
+            .on("0601", "7E8 10 0A 46 01 05 10 00 64", "7E8 21 00 00 00 96")
+            .on("0602", "NO DATA").on("0620", "NO DATA")
+            .client().readAllMonitorTests(true);
+
+        assertEquals("the engine reports both", 2, tests.ecuFailures().size());
+        assertEquals("06 20: NO_DATA", LinkRequests.unreadParts(tests));
+    }
+
+    @Test
+    public void onlyTheNumbersOfLaterRangesCountAsRanges() {
+        for (int number = 0; number <= 0xFF; number++) {
+            String detail = String.format("06 %02X: NO_DATA", number);
+            ObdResult<?> tests = ObdResult.ok(new ArrayList<>(), Collections.singletonList(
+                new EcuFailure(EcuMessage.UNKNOWN_ECU, ObdError.NO_DATA, 0x06, -1, detail)));
+            boolean range = number != 0 && number % 0x20 == 0;
+            assertEquals(range ? detail : "", LinkRequests.unreadParts(tests));
+        }
     }
 
     private static void assertComplete(ObdResult<List<Dtc>> stored) throws Exception {

@@ -63,6 +63,11 @@ public class CustomPidManagerTest {
         }
 
         @Override
+        public List<CustomPid> getAllPids() {
+            return new ArrayList<>();
+        }
+
+        @Override
         int delete(long id) {
             saved.add("delete " + id);
             return id == 3 ? 0 : 1;

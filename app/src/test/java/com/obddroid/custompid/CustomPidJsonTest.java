@@ -14,7 +14,7 @@ import java.util.List;
 public class CustomPidJsonTest {
 
     /** A manager that keeps its PIDs in a list instead of the database. */
-    private static final class ListManager extends CustomPidManager {
+    static final class ListManager extends CustomPidManager {
         final List<CustomPid> pids = new ArrayList<>();
         int room = 100;
 
@@ -42,17 +42,24 @@ public class CustomPidJsonTest {
         gauge.setVehicleModel("One, Two");
         gauge.setVehicleYears("2001-2002");
         gauge.setDescription("first line\nsecond line");
+        gauge.setMinValue(-20);
+        gauge.setMaxValue(300);
+        gauge.setUpdatePeriod(250);
+        gauge.setEnabled(true);
         from.addPid(gauge);
         from.addPid(new CustomPid("Oil", "2101", "A-48", "°C"));
     }
 
-    private static List<String> fields(ListManager manager) {
+    /** Everything a file keeps of each PID. */
+    static List<String> fields(ListManager manager) {
         List<String> all = new ArrayList<>();
         for (CustomPid pid : manager.pids) {
             for (String field : new String[] {pid.getName(), pid.getPidHex(), pid.getFormula(), pid.getUnits(),
                     pid.getVehicleMake(), pid.getVehicleModel(), pid.getVehicleYears(), pid.getDescription()}) {
                 all.add(field == null ? "" : field);
             }
+            all.add(pid.getMinValue() + " to " + pid.getMaxValue() + ", " + pid.getUpdatePeriod() + " ms, "
+                    + pid.isEnabled());
         }
         return all;
     }
@@ -101,8 +108,26 @@ public class CustomPidJsonTest {
                 + "{\"name\":\"Oil\",\"pid_hex\":\"22 16 34\",\"formula\":\"A\",\"units\":null}]");
         assertEquals(1, result.imported);
         assertNull(result.stopReason);
+        assertEquals(2, result.skipped.size());
+        assertTrue(result.skipped.get(0), result.skipped.get(0).startsWith("Entry 1 (Bad): service 1A"));
         assertEquals("221634", to.pids.get(0).getPidHex());
         assertEquals("", to.pids.get(0).getUnits());
+    }
+
+    @Test
+    public void aSecondImportAddsNone() throws Exception {
+        addTwo();
+        to.importFromJSON(from.exportToJSON());
+        CustomPidManager.ImportResult result = to.importFromJSON(from.exportToJSON());
+        assertEquals(0, result.imported);
+        assertEquals(2, result.alreadyThere);
+        assertEquals(2, to.pids.size());
+    }
+
+    @Test
+    public void aJsonFileWithoutSettingsGetsTheDefaults() {
+        to.importFromJSON("[{\"name\":\"Oil\",\"pid_hex\":\"2101\",\"formula\":\"A\"}]");
+        assertEquals("0 to 0, 1000 ms, false", fields(to).get(8));
     }
 
     @Test

@@ -27,8 +27,8 @@ public class LapTime implements Serializable, Comparable<LapTime> {
     private float maxSpeed; // km/h
     private float avgSpeed; // km/h
     private Float maxRpm; // null: no reading in this lap
-    private float maxGForce;
-    private float maxBraking; // Max deceleration
+    private Float maxGForce; // null: no reading in this lap
+    private Float maxBraking; // Max deceleration; null: no reading in this lap
     private Float maxThrottle; // Max throttle percentage; null: no reading in this lap
     private double totalDistance; // Lap distance in meters
 
@@ -80,10 +80,14 @@ public class LapTime implements Serializable, Comparable<LapTime> {
         // Update max values in real-time
         if (point.speed > maxSpeed) maxSpeed = point.speed;
         maxRpm = larger(maxRpm, point.rpm);
-        if (Math.abs(point.gForceLateral) > maxGForce) maxGForce = Math.abs(point.gForceLateral);
-        if (Math.abs(point.gForceLongitudinal) > maxGForce) maxGForce = Math.abs(point.gForceLongitudinal);
         maxThrottle = larger(maxThrottle, point.throttlePosition);
-        if (point.gForceLongitudinal < -maxBraking) maxBraking = -point.gForceLongitudinal;
+        if (point.gForceLateral != null) {
+            maxGForce = larger(maxGForce, Math.abs(point.gForceLateral));
+        }
+        if (point.gForceLongitudinal != null) {
+            maxGForce = larger(maxGForce, Math.abs(point.gForceLongitudinal));
+            maxBraking = larger(maxBraking, Math.max(0, -point.gForceLongitudinal));
+        }
     }
 
     /** The larger of two readings; null is no reading and never counts. */
@@ -196,10 +200,10 @@ public class LapTime implements Serializable, Comparable<LapTime> {
         public Float intakeTemp; // celsius
         public Integer gear; // calculated or from OBD
 
-        // Motion sensors
-        public float gForceLateral; // G
-        public float gForceLongitudinal; // G
-        public float gForceVertical; // G
+        // Motion sensors. A null G-force is no reading.
+        public Float gForceLateral; // G, positive to the right
+        public Float gForceLongitudinal; // G, positive forward
+        public Float gForceVertical; // G, positive up
         public float yaw; // degrees/sec
         public float pitch; // degrees
         public float roll; // degrees
@@ -265,11 +269,13 @@ public class LapTime implements Serializable, Comparable<LapTime> {
     public Float getMaxRpm() { return maxRpm; }
     public void setMaxRpm(Float maxRpm) { this.maxRpm = maxRpm; }
 
-    public float getMaxGForce() { return maxGForce; }
-    public void setMaxGForce(float maxGForce) { this.maxGForce = maxGForce; }
+    /** Null when the lap has no G-force reading. */
+    public Float getMaxGForce() { return maxGForce; }
+    public void setMaxGForce(Float maxGForce) { this.maxGForce = maxGForce; }
 
-    public float getMaxBraking() { return maxBraking; }
-    public void setMaxBraking(float maxBraking) { this.maxBraking = maxBraking; }
+    /** Null when the lap has no G-force reading. */
+    public Float getMaxBraking() { return maxBraking; }
+    public void setMaxBraking(Float maxBraking) { this.maxBraking = maxBraking; }
 
     /** Null when the lap has no throttle reading. */
     public Float getMaxThrottle() { return maxThrottle; }

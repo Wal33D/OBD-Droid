@@ -65,15 +65,16 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
     // Latest telemetry values
     private Location currentLocation;
     private volatile Float currentSpeed; // km/h; null: neither GPS nor the vehicle gives one
-    private float currentAccelX = 0; // m/s^2
-    private float currentAccelY = 0; // m/s^2
-    private float currentAccelZ = 0; // m/s^2
     private float currentGyroX = 0; // rad/s
     private float currentGyroY = 0; // rad/s
     private float currentGyroZ = 0; // rad/s
     private float currentAzimuth = 0; // degrees
     private float currentPitch = 0; // degrees
     private float currentRoll = 0; // degrees
+
+    // Null: the phone has no gravity sensor, or it has not reported yet
+    private volatile GForce gForce;
+    private float[] gravity;
 
     // OBD data; null: the vehicle gives no reading now
     private volatile Float currentRpm;
@@ -82,11 +83,6 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
     private Float currentCoolantTemp;
     private Float currentIntakeTemp;
     private volatile Integer currentGear;
-
-    // Calculated values
-    private float gForceLateral = 0;
-    private float gForceLongitudinal = 0;
-    private float gForceVertical = 0;
 
     public TelemetryRecorder(Context context, LapTimingManager lapTimingManager) {
         // The app knows no car's gear ratios yet
@@ -216,9 +212,12 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
         point.gear = currentGear;
 
         // Motion sensor data
-        point.gForceLateral = gForceLateral;
-        point.gForceLongitudinal = gForceLongitudinal;
-        point.gForceVertical = gForceVertical;
+        GForce g = gForce;
+        if (g != null) {
+            point.gForceLateral = g.lateral;
+            point.gForceLongitudinal = g.longitudinal;
+            point.gForceVertical = g.vertical;
+        }
         point.yaw = currentGyroZ * 57.2958f; // Convert rad/s to deg/s
         point.pitch = currentPitch;
         point.roll = currentRoll;
@@ -258,16 +257,6 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
         return number == null ? null : number.floatValue();
     }
 
-    /**
-     * Calculate G-forces from accelerometer
-     */
-    private void calculateGForces() {
-        // Convert m/s^2 to G (9.81 m/s^2 = 1G)
-        gForceLateral = currentAccelX / 9.81f;
-        gForceLongitudinal = currentAccelY / 9.81f;
-        gForceVertical = (currentAccelZ - 9.81f) / 9.81f; // Subtract gravity
-    }
-
     // LocationListener implementation
     @Override
     public void onLocationChanged(Location location) {
@@ -291,15 +280,18 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
     // SensorEventListener implementation
     @Override
     public void onSensorChanged(SensorEvent event) {
-        if (event.sensor.getType() == Sensor.TYPE_ACCELEROMETER) {
-            currentAccelX = event.values[0];
-            currentAccelY = event.values[1];
-            currentAccelZ = event.values[2];
-            calculateGForces();
-        } else if (event.sensor.getType() == Sensor.TYPE_GYROSCOPE) {
-            currentGyroX = event.values[0];
-            currentGyroY = event.values[1];
-            currentGyroZ = event.values[2];
+        onMotion(event.sensor.getType(), event.values);
+    }
+
+    void onMotion(int sensorType, float[] values) {
+        if (sensorType == Sensor.TYPE_GRAVITY) {
+            gravity = values.clone();
+        } else if (sensorType == Sensor.TYPE_ACCELEROMETER) {
+            gForce = GForce.of(values, gravity);
+        } else if (sensorType == Sensor.TYPE_GYROSCOPE) {
+            currentGyroX = values[0];
+            currentGyroY = values[1];
+            currentGyroZ = values[2];
         }
     }
 
@@ -312,22 +304,9 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
     public Float getCurrentSpeed() { return currentSpeed; }
     public Float getCurrentRpm() { return currentRpm; }
     public Integer getCurrentGear() { return currentGear; }
-    public float getGForceLateral() { return gForceLateral; }
-    public float getGForceLongitudinal() { return gForceLongitudinal; }
-    public float getGForceVertical() { return gForceVertical; }
+    public GForce getGForce() { return gForce; }
     public Location getCurrentLocation() { return currentLocation; }
     public boolean isRecording() { return isRecording; }
-
-    /**
-     * Get maximum G-force magnitude
-     */
-    public float getMaxGForce() {
-        return (float) Math.sqrt(
-            gForceLateral * gForceLateral +
-            gForceLongitudinal * gForceLongitudinal +
-            gForceVertical * gForceVertical
-        );
-    }
 
     /** Location updates from the GPS provider. */
     private static final class GpsFeed implements Feed {
@@ -356,7 +335,7 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
         }
     }
 
-    /** Accelerometer and gyroscope, where the phone has them. */
+    /** Accelerometer, gravity sensor and gyroscope, where the phone has them. */
     private static final class MotionFeed implements Feed {
         private final SensorManager sensorManager;
 
@@ -366,6 +345,7 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
 
         @Override
         public void start(TelemetryRecorder recorder) {
+            listen(recorder, Sensor.TYPE_GRAVITY);
             listen(recorder, Sensor.TYPE_ACCELEROMETER);
             listen(recorder, Sensor.TYPE_GYROSCOPE);
         }

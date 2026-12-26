@@ -36,6 +36,7 @@ import com.obddroid.features.trackmode.data.Track;
 import com.obddroid.features.trackmode.data.TrackDatabase;
 import com.obddroid.features.trackmode.data.TrackSession;
 import com.obddroid.features.trackmode.detection.LapTimingManager;
+import com.obddroid.features.trackmode.recording.GForce;
 import com.obddroid.features.trackmode.recording.ScreenRecording;
 import com.obddroid.features.trackmode.recording.TelemetryRecorder;
 import com.obddroid.features.trackmode.ui.GForceMeterView;
@@ -358,10 +359,10 @@ public class TrackModeActivity extends AppCompatActivity implements
 
         // Update G-force meter
         if (gForceMeter != null) {
-            gForceMeter.updateGForce(
-                telemetryRecorder.getGForceLateral(),
-                telemetryRecorder.getGForceLongitudinal()
-            );
+            GForce g = telemetryRecorder.getGForce();
+            // Without a reading an empty meter would say 0 G
+            gForceMeter.setVisibility(g == null ? View.INVISIBLE : View.VISIBLE);
+            if (g != null) gForceMeter.updateGForce(g.lateral, g.longitudinal);
         }
 
         // Update lap timer view

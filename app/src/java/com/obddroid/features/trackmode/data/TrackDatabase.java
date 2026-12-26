@@ -552,8 +552,8 @@ public class TrackDatabase extends SQLiteOpenHelper implements SessionSaver.Stor
         lap.setMaxSpeed(cursor.getFloat(cursor.getColumnIndexOrThrow(LAP_MAX_SPEED)));
         lap.setAvgSpeed(cursor.getFloat(cursor.getColumnIndexOrThrow(LAP_AVG_SPEED)));
         lap.setMaxRpm(floatOrNull(cursor, LAP_MAX_RPM));
-        lap.setMaxGForce(cursor.getFloat(cursor.getColumnIndexOrThrow(LAP_MAX_G_FORCE)));
-        lap.setMaxBraking(cursor.getFloat(cursor.getColumnIndexOrThrow(LAP_MAX_BRAKING)));
+        lap.setMaxGForce(floatOrNull(cursor, LAP_MAX_G_FORCE));
+        lap.setMaxBraking(floatOrNull(cursor, LAP_MAX_BRAKING));
         lap.setMaxThrottle(floatOrNull(cursor, LAP_MAX_THROTTLE));
         lap.setTotalDistance(cursor.getDouble(cursor.getColumnIndexOrThrow(LAP_DISTANCE)));
 

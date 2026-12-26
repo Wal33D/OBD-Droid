@@ -141,6 +141,11 @@ public class VehicleInfoFooter extends LinearLayout
             public void onVINChanged(String vin) {
                 DebugLog.d(TAG, "VIN changed: " + vin);
                 post(() -> {
+                    // A new listener is told the VIN also when its decode has already failed
+                    if (VehicleManager.getInstance().isVehicleInfoUnavailable()) {
+                        updateConnectionDisplay();
+                        return;
+                    }
                     isConnected = true;
                     header.showVin(vin);
                 });
@@ -198,9 +203,9 @@ public class VehicleInfoFooter extends LinearLayout
                 post(() -> {
                     isConnected = false;
                     currentVehicleData = null;
-                    // Show the error briefly, then the connection state
+                    // Show the error briefly, then what is known
                     header.showDecodingError(error);
-                    postDelayed(() -> updateConnectionDisplay(), 3000);
+                    postDelayed(() -> updateVehicleInfo(), 3000);
                 });
             }
         };

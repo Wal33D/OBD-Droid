@@ -98,6 +98,29 @@ public class MonitorCardTest {
         assertEquals(0.8f, MonitorCard.barWeight(notReady), 0.001f);
     }
 
+    /** The filled part's share of the bar is its weight only when the two weights add up to 1. */
+    @Test
+    public void barIsAsLongAsThePercentage() {
+        int[] catalystIncomplete = {0x00, 0x07, 0x01, 0x01};
+        int[][] counts = {{0, 600}, {60, 600}, {300, 600}, {600, 600}, {900, 600}};
+        float[] ready = {0f, 0.1f, 0.5f, 1f, 1f};
+        float[] notReady = {0f, 0.1f, 0.5f, 0.8f, 0.8f};
+        for (int i = 0; i < counts.length; i++) {
+            int[] counters = counters(counts[i][0], counts[i][1]);
+            assertBar(ready[i], monitor(car(EVAP_INCOMPLETE, counters), "CATALYST"));
+            assertBar(notReady[i], monitor(car(catalystIncomplete, counters), "CATALYST"));
+        }
+    }
+
+    private static void assertBar(float share, MonitorData monitor) {
+        String counts = monitor.completions + " / " + monitor.conditions;
+        float filled = MonitorCard.barWeight(monitor);
+        float empty = MonitorCard.emptyBarWeight(monitor);
+        assertTrue(counts, MonitorCard.hasBar(monitor));
+        assertEquals(counts, share, filled, 0.001f);
+        assertEquals(counts, 1f, filled + empty, 0.001f);
+    }
+
     @Test
     public void countsAloneSayNothingAboutReadiness() {
         MonitorData catalyst = monitor(car(null, counters(300, 600)), "CATALYST");

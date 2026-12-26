@@ -54,7 +54,11 @@ public class AgentApiClient {
     private final SecurePreferences securePreferences;
 
     public AgentApiClient(Context context) {
-        this.securePreferences = new SecurePreferences(context);
+        this(new SecurePreferences(context));
+    }
+
+    AgentApiClient(SecurePreferences securePreferences) {
+        this.securePreferences = securePreferences;
     }
 
     // ========== CONVERSATIONS ==========

@@ -5,9 +5,9 @@ import android.content.Intent;
 
 import androidx.core.content.FileProvider;
 
+import com.obddroid.features.copilot.data.VehicleScans;
 import com.obddroid.scan.ReportArtifacts;
 import com.obddroid.scan.ScanReport;
-import com.obddroid.scan.ScanResultsManager;
 
 import org.json.JSONObject;
 
@@ -20,6 +20,12 @@ import java.util.Locale;
  */
 public class ExportReportTool implements AgentTool {
 
+    private final VehicleScans scans;
+
+    public ExportReportTool(VehicleScans scans) {
+        this.scans = scans;
+    }
+
     @Override
     public String getName() {
         return "export_report";
@@ -30,11 +36,10 @@ public class ExportReportTool implements AgentTool {
         String format = parameters.optString("format", "zip");
         boolean includeAiAnalysis = parameters.optBoolean("include_ai_analysis", true);
 
-        ScanResultsManager resultsManager = ScanResultsManager.getInstance(context);
-        ScanReport report = resultsManager.getLatestScan();
+        ScanReport report = scans.latest();
 
         if (report == null) {
-            return "No scan results available to export. Please run a full vehicle scan first.";
+            return scans.whyNone();
         }
 
         ReportArtifacts artifacts = report.getArtifacts();
@@ -83,7 +88,9 @@ public class ExportReportTool implements AgentTool {
         chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         context.startActivity(chooser);
 
-        return "Scan report (" + format + " format) is ready to share. " +
+        // The car and date are scan data too: without the switch only the export itself is reported
+        String which = scans.isSendingAllowed() ? scans.heading(report) + " " : "";
+        return which + "The report (" + format + " format) is ready to share. " +
             "Android share sheet opened. You can share via email, messaging, cloud storage, etc. " +
             "File: " + fileToShare.getName();
     }

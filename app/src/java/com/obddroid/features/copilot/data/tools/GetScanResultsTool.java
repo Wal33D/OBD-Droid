@@ -2,8 +2,8 @@ package com.obddroid.features.copilot.data.tools;
 
 import android.content.Context;
 
+import com.obddroid.features.copilot.data.VehicleScans;
 import com.obddroid.scan.ScanReport;
-import com.obddroid.scan.ScanResultsManager;
 
 import org.json.JSONObject;
 
@@ -13,6 +13,12 @@ import org.json.JSONObject;
  */
 public class GetScanResultsTool implements AgentTool {
 
+    private final VehicleScans scans;
+
+    public GetScanResultsTool(VehicleScans scans) {
+        this.scans = scans;
+    }
+
     @Override
     public String getName() {
         return "get_scan_results";
@@ -20,39 +26,29 @@ public class GetScanResultsTool implements AgentTool {
 
     @Override
     public String execute(Context context, JSONObject parameters) throws Exception {
-        String scanId = parameters.optString("scan_id", null);
+        if (!scans.isSendingAllowed()) {
+            return scans.whyNotSent();
+        }
 
-        ScanResultsManager resultsManager = ScanResultsManager.getInstance(context);
+        String scanId = parameters.optString("scan_id", null);
         ScanReport report;
 
         if (scanId != null && !scanId.isEmpty()) {
-            report = resultsManager.getScanById(scanId);
+            report = scans.byId(scanId);
             if (report == null) {
-                return "Scan not found: " + scanId + ". Available scans: " +
-                    resultsManager.getRecentScans(5);
+                return "No scan " + scanId + " of the connected car. Its stored scans:" + scans.list();
             }
         } else {
-            report = resultsManager.getLatestScan();
+            report = scans.latest();
             if (report == null) {
-                return "No scans available yet. You can run a full vehicle scan to gather diagnostic data.";
+                return scans.whyNone();
             }
         }
 
         // Build comprehensive summary
         StringBuilder summary = new StringBuilder();
-        summary.append("Scan Results for ").append(report.getScanId()).append(":\n\n");
-
-        // Add metadata
-        JSONObject metadata = report.getMetadata();
-        if (metadata.has("vin")) {
-            summary.append("VIN: ").append(metadata.optString("vin")).append("\n");
-        }
-        if (metadata.has("make") && metadata.has("model")) {
-            summary.append("Vehicle: ")
-                .append(metadata.optInt("year", 0)).append(" ")
-                .append(metadata.optString("make")).append(" ")
-                .append(metadata.optString("model")).append("\n");
-        }
+        summary.append("Scan Results for ").append(report.getScanId()).append(":\n");
+        summary.append(scans.heading(report)).append("\n\n");
 
         summary.append("Duration: ").append(report.getTotalDurationMs() / 1000.0).append(" seconds\n");
         summary.append("Status: ").append(report.isSuccess() ? "SUCCESS" : "PARTIAL/ERRORS").append("\n\n");

@@ -49,9 +49,13 @@ public class AgentThreadManager {
     private final AgentApiClient apiClient;
 
     public AgentThreadManager(Context context) {
+        this(context, new AgentApiClient(context.getApplicationContext()));
+    }
+
+    AgentThreadManager(Context context, AgentApiClient apiClient) {
         this.appContext = context.getApplicationContext();
         this.prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        this.apiClient = new AgentApiClient(appContext);
+        this.apiClient = apiClient;
         if (prefs.contains(KEY_LEGACY_ASSISTANT_ID)) {
             prefs.edit().remove(KEY_LEGACY_ASSISTANT_ID).apply();
         }

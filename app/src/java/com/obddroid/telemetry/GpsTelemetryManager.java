@@ -60,8 +60,9 @@ public class GpsTelemetryManager implements LocationListenerCompat {
      * How long the readings stay after the last fix when no other comes, as in a tunnel: ten fixes
      * of the GPS missed. Longer than {@link #GPS_FIX_CURRENT_NANOS} and a few of the network's
      * two-second intervals, so where there is no GPS the network's position can take over first.
+     * Track Mode's recorder drops its last fix after the same time.
      */
-    static final long READINGS_CURRENT_NANOS = 10_000_000_000L;
+    public static final long READINGS_CURRENT_NANOS = 10_000_000_000L;
 
     /** How often the age of the last fix is looked at while there are readings from it. */
     static final long AGE_CHECK_MILLIS = 1000L;

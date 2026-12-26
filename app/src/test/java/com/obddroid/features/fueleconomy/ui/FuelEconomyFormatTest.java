@@ -40,9 +40,12 @@ public class FuelEconomyFormatTest {
 
     @Test
     public void calibratedVEScalesByMpgRatioWithinBounds() {
-        assertEquals(93.5f, FuelEconomyFormat.calibratedVE(85f, 27.5f, 25f), 0.001f);
-        assertEquals("capped at 130", 130f, FuelEconomyFormat.calibratedVE(85f, 60f, 25f), 0.001f);
-        assertEquals("floored at 50", 50f, FuelEconomyFormat.calibratedVE(85f, 5f, 25f), 0.001f);
+        assertEquals("the app reads too high: more VE", 106.25f,
+            FuelEconomyFormat.calibratedVE(85f, 20f, 25f), 0.001f);
+        assertEquals("the app reads too low: less VE", 68f,
+            FuelEconomyFormat.calibratedVE(85f, 25f, 20f), 0.001f);
+        assertEquals("capped at 130", 130f, FuelEconomyFormat.calibratedVE(85f, 5f, 25f), 0.001f);
+        assertEquals("floored at 50", 50f, FuelEconomyFormat.calibratedVE(85f, 60f, 25f), 0.001f);
     }
 
     @Test

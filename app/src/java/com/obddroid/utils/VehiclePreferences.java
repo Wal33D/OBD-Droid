@@ -27,6 +27,11 @@ public class VehiclePreferences {
     private static final String KEY_VOLUMETRIC_EFFICIENCY_PREFIX = "volumetric_efficiency_";
     private static final String KEY_CALIBRATION_PROMPTED_PREFIX = "calibration_prompted_";
 
+    // Which fuel-rate formula the saved VE values belong to. Values from before version 2 (obd-pfzu)
+    // were made with half the air flow and the MPG ratio upside down.
+    private static final String KEY_VE_FORMULA = "ve_formula_version";
+    private static final int VE_FORMULA = 2;
+
     // Default volumetric efficiency for uncalibrated vehicles (85% baseline)
     private static final float DEFAULT_VE = 85.0f;
 
@@ -43,7 +48,22 @@ public class VehiclePreferences {
         }
         this.preferences = context.getApplicationContext()
                 .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        clearOldFormulaVE();
         DebugLog.d(TAG, "VehiclePreferences initialized");
+    }
+
+    /** Removes, once, the VE values calibrated with an older fuel-rate formula. */
+    private void clearOldFormulaVE() {
+        if (preferences.getInt(KEY_VE_FORMULA, 1) >= VE_FORMULA) {
+            return;
+        }
+        SharedPreferences.Editor editor = preferences.edit();
+        for (String key : preferences.getAll().keySet()) {
+            if (key.startsWith(KEY_VOLUMETRIC_EFFICIENCY_PREFIX)) {
+                editor.remove(key);
+            }
+        }
+        editor.putInt(KEY_VE_FORMULA, VE_FORMULA).apply();
     }
 
     /**
@@ -295,7 +315,7 @@ public class VehiclePreferences {
      * @return true if cleared successfully, false otherwise
      */
     public boolean clearAllPreferences() {
-        boolean success = preferences.edit().clear().commit();
+        boolean success = preferences.edit().clear().putInt(KEY_VE_FORMULA, VE_FORMULA).commit();
         if (success) {
             Log.i(TAG, "Cleared ALL vehicle preferences");
         } else {

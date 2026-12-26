@@ -18,7 +18,7 @@ import java.util.logging.Logger;
 
 /**
  * Calibrates the speed-density VE from a real fill-up: miles driven and gallons added give the actual MPG,
- * the VE is scaled by actual/app MPG ({@link FuelEconomyFormat#calibratedVE}) and saved for the VIN.
+ * the VE is scaled by app/actual MPG ({@link FuelEconomyFormat#calibratedVE}) and saved for the VIN.
  */
 final class FuelCalibrationDialog {
 

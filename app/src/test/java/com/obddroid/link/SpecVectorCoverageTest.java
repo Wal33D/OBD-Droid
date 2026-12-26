@@ -40,7 +40,7 @@ public class SpecVectorCoverageTest {
     @Test
     public void everySpecVectorHasATestMethod() throws Exception {
         List<String> ids = specVectorIds();
-        assertEquals("vector rows in the spec (121 in 14.3, 17 in 4.7)", 138, ids.size());
+        assertEquals("vector rows in the spec (122 in 14.3, 17 in 4.7)", 139, ids.size());
 
         Set<String> claimed = new LinkedHashSet<>();
         Set<String> annotated = new LinkedHashSet<>();

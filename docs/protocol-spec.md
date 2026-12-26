@@ -648,6 +648,7 @@ exactly these rows (`EnumTableSpecTest` checks it). A value with no row is shown
 - **Conversions [SP811].**
   - km → mi ÷ 1.609344
   - km/h → mph ÷ 1.609344
+  - m → ft ÷ 0.3048 (the phone's GPS altitude, 6.4)
   - °C → °F × 9/5 + 32
   - kPa → psi ÷ 6.894757
   - g/s → lb/min × 0.132277
@@ -1105,8 +1106,9 @@ This table names current derived classes only to show which call sites must move
 | UNIT-03 | (unit) 101 kPa | - | 14.65 psi | NIST SP 811 conversion factors |
 | UNIT-04 | (unit) 5.00 g/s MAF | - | 0.661 lb/min | NIST SP 811 conversion factors |
 | UNIT-05 | (unit) 40.00 L/h | - | 10.57 US gal/h | NIST SP 811 conversion factors |
+| UNIT-06 | (unit) 100 m | - | 328.1 ft | NIST SP 811 conversion factors |
 
-Total: 109 vectors.
+Total: 122 vectors.
 
 ## 15. Open questions for step 2
 

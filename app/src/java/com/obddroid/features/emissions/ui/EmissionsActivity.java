@@ -141,10 +141,10 @@ public class EmissionsActivity extends AppCompatActivity {
     };
 
     // Colors
-    private static final int COLOR_READY = Color.parseColor("#4CAF50");      // Green
-    private static final int COLOR_NOT_READY = Color.parseColor("#FFC107");  // Amber
-    private static final int COLOR_ERROR = Color.parseColor("#F44336");       // Red
-    private static final int COLOR_UNKNOWN = Color.parseColor("#9E9E9E");    // Gray
+    private static final int COLOR_READY = MonitorCard.COLOR_READY;
+    private static final int COLOR_NOT_READY = MonitorCard.COLOR_NOT_READY;
+    private static final int COLOR_ERROR = Color.parseColor("#F44336");  // Red
+    private static final int COLOR_UNKNOWN = MonitorCard.COLOR_UNKNOWN;
 
 
     @Override
@@ -820,113 +820,22 @@ public class EmissionsActivity extends AppCompatActivity {
         // Set monitor name
         nameText.setText(monitor.name);
 
-        // Set status
-        if (monitor.getState() == MonitorData.State.UNKNOWN) {
-            // PID 01 was not read: show the counts, if any, but no readiness
-            statusIndicator.setBackgroundColor(COLOR_UNKNOWN);
-            statusText.setText(R.string.emissions_readiness_unknown);
-            statusText.setTextColor(COLOR_UNKNOWN);
-            if (monitor.conditions > 0) {
-                performanceText.setText(String.format(Locale.getDefault(), "%s (%,d / %,d)",
-                    monitor.getPercentageDisplay(), monitor.completions, monitor.conditions));
-            } else {
-                performanceText.setVisibility(View.GONE);
-            }
-            performanceBar.setVisibility(View.GONE);
-        } else if (!monitor.isAvailable) {
-            statusIndicator.setBackgroundColor(COLOR_UNKNOWN);
-            statusText.setText(R.string.emissions_not_equipped);
-            performanceText.setVisibility(View.GONE);
-            performanceBar.setVisibility(View.GONE);
-        } else if (!dataManager.hasIumpr()) {
-            // Readiness only: the vehicle reported no in-use performance counters
-            statusIndicator.setBackgroundColor(monitor.isReady ? COLOR_READY : COLOR_NOT_READY);
-            statusText.setText(monitor.isReady ? "✓ Ready" : "⚠ Not Ready");
-            if (monitor.isReady) {
-                performanceText.setVisibility(View.GONE);
-            } else {
-                performanceText.setText(R.string.emissions_drive_cycle_needed);
-            }
-            performanceBar.setVisibility(View.GONE);
-        } else if (monitor.conditions == 0) {
-            // Supported, but no in-use performance counts for this monitor
-            statusIndicator.setBackgroundColor(COLOR_UNKNOWN);
-            statusText.setText(R.string.emissions_no_data);
-            performanceText.setText(R.string.emissions_drive_cycle_needed);
-            performanceBar.setVisibility(View.GONE);
-        } else if (monitor.isReady) {
-            statusIndicator.setBackgroundColor(COLOR_READY);
+        int statusColor = MonitorCard.statusColor(monitor);
+        statusIndicator.setBackgroundColor(statusColor);
+        statusText.setText(MonitorCard.statusText(monitor));
+        statusText.setTextColor(statusColor);
 
-            // Clean, simple status text
-            statusText.setText(R.string.emissions_monitor_card_ready);
+        String performance = MonitorCard.performanceLine(monitor, getString(R.string.emissions_drive_cycle_needed));
+        performanceText.setText(performance);
+        performanceText.setVisibility(performance == null ? View.GONE : View.VISIBLE);
 
-            // Build performance text with quality indicator on separate lines
-            String iumprQuality = monitor.getIUMPRQuality();
-            StringBuilder perfText = new StringBuilder();
-
-            // Line 1: Percentage and ratio
-            perfText.append(String.format(Locale.getDefault(),
-                "%s (%,d / %,d)",
-                monitor.getPercentageDisplay(),
-                monitor.completions,
-                monitor.conditions
-            ));
-
-            // Line 2: Quality indicator (if available)
-            if (iumprQuality != null) {
-                perfText.append("\n").append(iumprQuality);
-
-                // Line 3: Explanation for low frequency monitors
-                if (iumprQuality.contains("Low Frequency")) {
-                    perfText.append("\n⚠️ ").append(monitor.getIUMPRQualityExplanation());
-                }
-            }
-
-            performanceText.setText(perfText.toString());
-
-            // Set performance bar width
-            performanceBar.setVisibility(View.VISIBLE);
+        if (MonitorCard.hasBar(monitor)) {
             LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) performanceBar.getLayoutParams();
-            params.weight = monitor.getRatio();
+            params.weight = MonitorCard.barWeight(monitor);
             performanceBar.setLayoutParams(params);
-            performanceBar.setBackgroundColor(COLOR_READY);
+            performanceBar.setBackgroundColor(statusColor);
         } else {
-            statusIndicator.setBackgroundColor(COLOR_NOT_READY);
-            statusText.setText(R.string.emissions_not_ready);
-
-            if (monitor.completions == 0 && monitor.conditions > 0) {
-                performanceText.setText(String.format(Locale.getDefault(),
-                    "0%% • %,d conditions encountered, 0 completions",
-                    monitor.conditions
-                ));
-            } else {
-                performanceText.setText(String.format(Locale.getDefault(),
-                    "%s • %,d completions / %,d conditions (needs more driving)",
-                    monitor.getPercentageDisplay(),
-                    monitor.completions,
-                    monitor.conditions
-                ));
-            }
-
-            // Set performance bar width
-            performanceBar.setVisibility(View.VISIBLE);
-            LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) performanceBar.getLayoutParams();
-
-            // Progress bar should show readiness progress, not IUMPR ratio
-            // If monitor is Ready, show 100%. If Not Ready, cap progress at 80% max
-            // to avoid confusion (IUMPR ratio can be >100% while monitor is Not Ready)
-            float progressWeight;
-            if (monitor.isReady) {
-                progressWeight = 1.0f;  // 100% - monitor is ready
-            } else {
-                // Cap at 80% for not-ready monitors, even if IUMPR is high
-                // This shows data is accumulating but monitor isn't complete yet
-                progressWeight = Math.min(monitor.getRatio(), 0.8f);
-            }
-
-            params.weight = progressWeight;
-            performanceBar.setLayoutParams(params);
-            performanceBar.setBackgroundColor(COLOR_NOT_READY);
+            performanceBar.setVisibility(View.GONE);
         }
 
         monitorsContainer.addView(cardView);

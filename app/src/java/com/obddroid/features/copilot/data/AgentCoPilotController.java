@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 /**
@@ -86,6 +87,11 @@ public class AgentCoPilotController {
     /** Names the open adapter connection, or gives null. */
     private Supplier<String> connection = () -> LinkService.get().connectionId();
 
+    /** The time a session begins; a test sets its own. */
+    LongSupplier clock = System::currentTimeMillis;
+    /** How many sessions began in this process. */
+    private int sessionsBegun;
+
     private volatile Session session;
 
     /** What the user's messages are about, from a connect or an opened conversation until the end. */
@@ -96,19 +102,20 @@ public class AgentCoPilotController {
         final String adapterName;
         /** The adapter connection open when the session began, or null. */
         final String connectionId;
-        /** Key for a car whose VIN is not known. */
-        final String keyWithoutVin = "session_" + System.currentTimeMillis();
+        /** Key for a car whose VIN is not known; no other session has it. */
+        final String keyWithoutVin;
 
         // The conversation of the last message; used on the worker thread only
         String conversationKey;
         String conversationId;
 
         Session(String openedKey, JSONObject openedMetadata, String adapterName,
-                String connectionId) {
+                String connectionId, String keyWithoutVin) {
             this.openedKey = openedKey;
             this.openedMetadata = openedMetadata;
             this.adapterName = adapterName;
             this.connectionId = connectionId;
+            this.keyWithoutVin = keyWithoutVin;
         }
 
         /** The conversation a message goes to, given the connected car's VIN (null if not known). */
@@ -161,12 +168,21 @@ public class AgentCoPilotController {
      * a message is sent: the VIN is not read yet on connect. Makes no call to OpenAI.
      */
     public synchronized void startSession(@Nullable String adapterName) {
-        begin(new Session(null, null, adapterName, connection.get()));
+        begin(new Session(null, null, adapterName, connection.get(), newKeyWithoutVin()));
     }
 
     /** The user opened a stored conversation; messages go there. Makes no call to OpenAI. */
     public synchronized void startSession(String conversationKey, JSONObject vehicleMetadata) {
-        begin(new Session(conversationKey, vehicleMetadata, null, connection.get()));
+        begin(new Session(conversationKey, vehicleMetadata, null, connection.get(), newKeyWithoutVin()));
+    }
+
+    /**
+     * The time tells sessions of different runs of the app apart, the count those begun in the same
+     * millisecond. Earlier versions stored the time alone.
+     */
+    private String newKeyWithoutVin() {
+        sessionsBegun++;
+        return "session_" + clock.getAsLong() + "_" + sessionsBegun;
     }
 
     private void begin(Session started) {

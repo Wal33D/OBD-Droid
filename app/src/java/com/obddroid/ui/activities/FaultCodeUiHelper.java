@@ -21,11 +21,13 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.obddroid.R;
 import com.obddroid.features.copilot.CoPilotFeature;
 import com.obddroid.connection.LinkService;
+import com.obddroid.connection.LiveValues;
 import com.obddroid.link.FreezeFrame;
 import com.obddroid.link.ObdResult;
 import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.decode.Units;
 import com.obddroid.services.FaultCodeService;
+import com.obddroid.ui.valueviews.ValueFormat;
 import com.obddroid.utils.SnackbarHelper;
 import com.obddroid.services.VehicleManager;
 import com.obddroid.features.copilot.ui.CoPilotActivity;
@@ -403,6 +405,7 @@ final class FaultCodeUiHelper
                                                 FreezeFrame frame)
     {
         LayoutInflater inflater = LayoutInflater.from(context);
+        Units.UnitSystem system = LiveValues.unitSystem(context);
         for (DecodedValue v : frame.values())
         {
             View itemView = inflater.inflate(R.layout.freeze_frame_data_item, dataList, false);
@@ -415,9 +418,25 @@ final class FaultCodeUiHelper
                 labelText = String.format(Locale.US, "PID 0x%02X", v.pid());
             }
             label.setText(labelText);
-            value.setText(v.isAvailable() ? v.display(Units.UnitSystem.METRIC) : "N/A");
+            value.setText(freezeFrameText(v, system, Locale.getDefault()));
             dataList.addView(itemView);
         }
+    }
+
+    /** A freeze frame value with its unit, in the units and the number format Live Data shows it in. */
+    static String freezeFrameText(DecodedValue v, Units.UnitSystem system, Locale locale)
+    {
+        if (!v.isAvailable())
+        {
+            return "N/A";
+        }
+        if (!v.hasNumber())
+        {
+            return v.display(system);
+        }
+        Units.Measurement m = Units.convert(v.value(), v.unit(), system);
+        String number = ValueFormat.number(m.value, v.decimals(), locale);
+        return m.unit == null || m.unit.isEmpty() ? number : number + " " + m.unit;
     }
 
     private static void searchFaultCodeOnWeb(Context context, String code)

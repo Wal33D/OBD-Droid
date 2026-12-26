@@ -48,6 +48,12 @@ public class GpsTelemetryManager implements LocationListenerCompat {
 
     private static final int CUSTOM_PID_BASE = 0xF100;
 
+    /**
+     * How long after a GPS fix a network one is not needed. GPS is asked for a fix every second;
+     * the network's are rougher and come without speed and bearing.
+     */
+    private static final long GPS_FIX_CURRENT_NANOS = 5_000_000_000L;
+
     /** Latitude, in degrees. */
     public static final ValueKey LATITUDE = GpsField.LATITUDE.key();
     /** Longitude, in degrees. */
@@ -91,6 +97,8 @@ public class GpsTelemetryManager implements LocationListenerCompat {
     /** What runs without a screen and takes the values if there are any; also while not active. */
     private final Set<Object> keepers = new HashSet<>();
     private boolean active = false;
+    /** The fix the values are from, or null. */
+    private Location shownFix;
 
     private static GpsTelemetryManager instance;
 
@@ -164,10 +172,7 @@ public class GpsTelemetryManager implements LocationListenerCompat {
             return;
         }
         stopListening();
-        for (ValueDefinition definition : definitions.values()) {
-            store.unregister(definition.key());
-            store.register(definition);
-        }
+        dropReadings();
     }
 
     /** Switches GPS off whoever uses it, because the person asked for it. */
@@ -184,6 +189,22 @@ public class GpsTelemetryManager implements LocationListenerCompat {
         if (active) {
             locationManager.removeUpdates(this);
             active = false;
+            shownFix = null;
+        }
+    }
+
+    private void dropReadings() {
+        for (GpsField field : definitions.keySet()) {
+            dropReading(field);
+        }
+    }
+
+    /** Takes a value's reading away, if it has one; what shows, records or shares it is told. */
+    private void dropReading(GpsField field) {
+        ValueDefinition definition = definitions.get(field);
+        if (definition != null && store.get(definition.key()) != null) {
+            store.unregister(definition.key());
+            store.register(definition);
         }
     }
 
@@ -243,6 +264,8 @@ public class GpsTelemetryManager implements LocationListenerCompat {
                 this,
                 Looper.getMainLooper()
             );
+        } catch (IllegalArgumentException ignored) {
+            // This phone has no GPS provider; the network one may do.
         } catch (SecurityException ex) {
             Log.e(TAG, "Unable to request GPS provider updates", ex);
         }
@@ -264,9 +287,10 @@ public class GpsTelemetryManager implements LocationListenerCompat {
 
     @Override
     public void onLocationChanged(@NonNull Location location) {
-        if (!active) {
+        if (!active || isNetworkFixNotNeeded(location)) {
             return;
         }
+        shownFix = location;
         DebugLog.d(TAG, "GPS location update: lat=" + location.getLatitude() + ", lon=" + location.getLongitude());
         updateField(GpsField.LATITUDE, location.getLatitude());
         updateField(GpsField.LONGITUDE, location.getLongitude());
@@ -277,7 +301,23 @@ public class GpsTelemetryManager implements LocationListenerCompat {
     }
 
     @Override public void onProviderEnabled(@NonNull String provider) { }
-    @Override public void onProviderDisabled(@NonNull String provider) { }
+
+    /** The provider the values are from was switched off: they are not current any more. */
+    @Override
+    public void onProviderDisabled(@NonNull String provider) {
+        if (shownFix != null && provider.equals(shownFix.getProvider())) {
+            shownFix = null;
+            dropReadings();
+        }
+    }
+
+    /** True for a network fix that would only take away the speed of a GPS fix just before it. */
+    private boolean isNetworkFixNotNeeded(Location location) {
+        return shownFix != null
+                && LocationManager.NETWORK_PROVIDER.equals(location.getProvider())
+                && LocationManager.GPS_PROVIDER.equals(shownFix.getProvider())
+                && location.getElapsedRealtimeNanos() - shownFix.getElapsedRealtimeNanos() < GPS_FIX_CURRENT_NANOS;
+    }
 
     private double normaliseBearing(float bearing) {
         if (bearing < 0f) {
@@ -286,8 +326,13 @@ public class GpsTelemetryManager implements LocationListenerCompat {
         return bearing % 360f;
     }
 
+    /** @param value null if the fix has none: the reading of an earlier fix then goes */
     private void updateField(GpsField field, @Nullable Double value) {
-        if (value == null || !definitions.containsKey(field)) {
+        if (!definitions.containsKey(field)) {
+            return;
+        }
+        if (value == null) {
+            dropReading(field);
             return;
         }
         double clipped = clamp(value, field.min, field.max);

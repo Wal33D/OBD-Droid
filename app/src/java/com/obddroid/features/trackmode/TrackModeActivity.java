@@ -27,6 +27,7 @@ import com.obddroid.connection.LinkService;
 import com.obddroid.connection.LiveValues;
 import com.obddroid.link.value.ValueStore;
 import com.obddroid.features.trackmode.data.LapTime;
+import com.obddroid.features.trackmode.data.SessionSaver;
 import com.obddroid.features.trackmode.data.Track;
 import com.obddroid.features.trackmode.data.TrackDatabase;
 import com.obddroid.features.trackmode.data.TrackSession;
@@ -82,6 +83,7 @@ public class TrackModeActivity extends AppCompatActivity implements
     private TrackDatabase trackDatabase;
     private Track selectedTrack;
     private TrackSession currentSession;
+    private SessionSaver sessionSaver;
     private LapTimingManager lapTimingManager;
     private TelemetryRecorder telemetryRecorder;
 
@@ -430,6 +432,8 @@ public class TrackModeActivity extends AppCompatActivity implements
 
         // Start session
         currentSession.startSession();
+        sessionSaver = new SessionSaver(trackDatabase, currentSession);
+        sessionSaver.save();
         lapTimingManager.startSession(selectedTrack, currentSession);
         telemetryRecorder.startRecording();
 
@@ -454,21 +458,18 @@ public class TrackModeActivity extends AppCompatActivity implements
         telemetryRecorder.stopRecording();
         currentSession.endSession();
 
-        // Save session to database
-        long sessionId = trackDatabase.insertSession(currentSession);
-        currentSession.setId(sessionId);
-
-        // Save all laps
-        for (LapTime lap : currentSession.getLaps()) {
-            lap.setSessionId(sessionId);
-            trackDatabase.insertLap(lap);
-        }
+        // Final figures of the session, and any lap that could not be saved when it was completed
+        boolean saved = sessionSaver.save();
 
         isSessionActive = false;
         btnStartSession.setEnabled(true);
         btnEndSession.setEnabled(false);
 
         updateSessionUI();
+
+        if (!saved) {
+            SnackbarHelper.showError(this, "This session could not be saved completely");
+        }
 
         // Show session summary
         showSessionSummary();
@@ -540,6 +541,11 @@ public class TrackModeActivity extends AppCompatActivity implements
     @Override
     public void onLapCompleted(LapTime lap) {
         runOnUiThread(() -> {
+            // Save now, not at the end of the session: a crash later must not cost this lap
+            if (isSessionActive) {
+                sessionSaver.save();
+            }
+
             tvLastLapTime.setText(lap.getFormattedLapTime());
 
             if (lap.isPurpleLap()) {

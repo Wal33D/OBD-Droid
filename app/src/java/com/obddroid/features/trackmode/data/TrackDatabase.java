@@ -15,7 +15,7 @@ import java.util.List;
 /**
  * Database for storing tracks, sessions, and lap times
  */
-public class TrackDatabase extends SQLiteOpenHelper {
+public class TrackDatabase extends SQLiteOpenHelper implements SessionSaver.Store {
     private static final String TAG = "TrackDatabase";
     private static final String DATABASE_NAME = "track_mode.db";
     private static final int DATABASE_VERSION = 1;
@@ -350,8 +350,27 @@ public class TrackDatabase extends SQLiteOpenHelper {
     /**
      * Save a session
      */
+    @Override
     public long insertSession(TrackSession session) {
         SQLiteDatabase db = getWritableDatabase();
+        long id = db.insert(TABLE_SESSIONS, null, sessionValues(session));
+        db.close();
+        return id;
+    }
+
+    /**
+     * Bring the row of a saved session up to date
+     */
+    @Override
+    public boolean updateSession(TrackSession session) {
+        SQLiteDatabase db = getWritableDatabase();
+        int rows = db.update(TABLE_SESSIONS, sessionValues(session), SESSION_ID + " = ?",
+                new String[]{String.valueOf(session.getId())});
+        db.close();
+        return rows > 0;
+    }
+
+    private ContentValues sessionValues(TrackSession session) {
         ContentValues values = new ContentValues();
         values.put(SESSION_TRACK_ID, session.getTrackId());
         values.put(SESSION_TRACK_NAME, session.getTrackName());
@@ -370,15 +389,13 @@ public class TrackDatabase extends SQLiteOpenHelper {
         values.put(SESSION_MAX_SPEED, session.getMaxSpeed());
         values.put(SESSION_MAX_RPM, session.getMaxRpm());
         values.put(SESSION_TOTAL_DISTANCE, session.getTotalDistance());
-
-        long id = db.insert(TABLE_SESSIONS, null, values);
-        db.close();
-        return id;
+        return values;
     }
 
     /**
      * Save a lap time
      */
+    @Override
     public long insertLap(LapTime lap) {
         SQLiteDatabase db = getWritableDatabase();
         ContentValues values = new ContentValues();
@@ -405,6 +422,20 @@ public class TrackDatabase extends SQLiteOpenHelper {
         long id = db.insert(TABLE_LAPS, null, values);
         db.close();
         return id;
+    }
+
+    /**
+     * Bring the best-lap mark of a saved lap up to date
+     */
+    @Override
+    public boolean updateLapPurple(LapTime lap) {
+        SQLiteDatabase db = getWritableDatabase();
+        ContentValues values = new ContentValues();
+        values.put(LAP_IS_PURPLE, lap.isPurpleLap() ? 1 : 0);
+        int rows = db.update(TABLE_LAPS, values, LAP_ID + " = ?",
+                new String[]{String.valueOf(lap.getId())});
+        db.close();
+        return rows > 0;
     }
 
     /**

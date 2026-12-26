@@ -90,6 +90,8 @@ public final class NewEngineLink extends AbstractObdLink {
     private final Object connectionLock = new Object();
     /** The adapter connection asked for last; null once disconnected. Events of others are dropped. */
     private AdapterConnection current;
+    /** How the last connection ended by itself. Written with {@link #connectionLock} held. */
+    private volatile ConnectionEnd connectionEnd = ConnectionEnd.NONE;
 
     /** Guards {@link #starting}, and the order in which a start and a stop reach the engine. */
     private final Object liveDataLock = new Object();
@@ -197,6 +199,11 @@ public final class NewEngineLink extends AbstractObdLink {
     }
 
     @Override
+    public ConnectionEnd connectionEnd() {
+        return connectionEnd;
+    }
+
+    @Override
     public boolean isDemoRunning() {
         return demo;
     }
@@ -251,6 +258,7 @@ public final class NewEngineLink extends AbstractObdLink {
             unreadPidsLogged.set(false);
             link.connect(opener, settings, adapterId, connection);
             current = connection;
+            connectionEnd = ConnectionEnd.NONE;
             // Now, not when the engine gets to it: the user can already disconnect it.
             setState(ConnectionState.CONNECTING);
         }
@@ -407,8 +415,10 @@ public final class NewEngineLink extends AbstractObdLink {
                     if (before != ConnectionState.CONNECTING && before != ConnectionState.CONNECTED) {
                         break; // reported already
                     }
+                    ConnectionEnd end = endOf(previous, state, before);
+                    connectionEnd = end; // first, so whoever sees OFFLINE can read it
                     setState(ConnectionState.OFFLINE);
-                    fireMessage(failure(previous, state, before));
+                    fireMessage(message(end));
                     break;
                 default:
                     // The transport is open: the adapter is initialising or talking to the vehicle.
@@ -420,11 +430,22 @@ public final class NewEngineLink extends AbstractObdLink {
             }
         }
 
-        private String failure(LinkState previous, LinkState state, ConnectionState before) {
+        private ConnectionEnd endOf(LinkState previous, LinkState state, ConnectionState before) {
             if (previous == LinkState.ADAPTER_INIT && state == LinkState.DISCONNECTED) {
-                return messages.adapterNotResponding();
+                return ConnectionEnd.ADAPTER_SILENT;
             }
-            return before == ConnectionState.CONNECTING ? messages.unableToConnect() : messages.connectionLost();
+            return before == ConnectionState.CONNECTING ? ConnectionEnd.NEVER_OPENED : ConnectionEnd.LOST;
+        }
+
+        private String message(ConnectionEnd end) {
+            switch (end) {
+                case NEVER_OPENED:
+                    return messages.unableToConnect();
+                case ADAPTER_SILENT:
+                    return messages.adapterNotResponding();
+                default:
+                    return messages.connectionLost();
+            }
         }
     }
 

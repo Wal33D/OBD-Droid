@@ -95,6 +95,18 @@ public interface ObdLink {
 
     ConnectionState state();
 
+    /**
+     * How the last adapter connection ended, if it ended by itself. Set before the listeners see
+     * {@link ConnectionState#OFFLINE} and kept until the next connection starts; closing the
+     * connection with {@link #disconnect()} never sets it. The demo does not change it.
+     *
+     * @return {@link ConnectionEnd#NONE} if there is nothing to tell, and always from an engine
+     *     that does not keep it (the old one)
+     */
+    default ConnectionEnd connectionEnd() {
+        return ConnectionEnd.NONE;
+    }
+
     /** True while the demo source is running. The demo is not an adapter connection. */
     boolean isDemoRunning();
 

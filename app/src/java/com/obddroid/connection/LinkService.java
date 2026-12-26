@@ -269,6 +269,15 @@ public final class LinkService {
         return vehicleStatus;
     }
 
+    /**
+     * How the active link's last connection ended ({@link ObdLink#connectionEnd()}), whether or
+     * not anyone listened then; NONE before any link exists.
+     */
+    public ConnectionEnd connectionEnd() {
+        ObdLink l = current();
+        return l != null ? l.connectionEnd() : ConnectionEnd.NONE;
+    }
+
     /** True when requests can reach a vehicle: it answers, or the demo runs. */
     public boolean isVehicleReachable() {
         ObdLink l = current();

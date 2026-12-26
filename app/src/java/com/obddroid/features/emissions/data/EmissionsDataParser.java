@@ -185,11 +185,9 @@ public class EmissionsDataParser {
         }
 
         // Continuous monitors run whenever the engine runs: completions = conditions.
-        if (obdConditions > 0) {
-            updateContinuousMonitor(monitorDataMap, "MISFIRE", obdConditions);
-            updateContinuousMonitor(monitorDataMap, "FUEL", obdConditions);
-            updateContinuousMonitor(monitorDataMap, "CCM", obdConditions);
-        }
+        updateContinuousMonitor(monitorDataMap, "MISFIRE", obdConditions);
+        updateContinuousMonitor(monitorDataMap, "FUEL", obdConditions);
+        updateContinuousMonitor(monitorDataMap, "CCM", obdConditions);
 
         if (infoType == VehicleInfo.IPT_COMPRESSION) {
             applyPair(monitorDataMap, "CATALYST", counters, COMPRESSION_NMHC, -1);
@@ -209,17 +207,20 @@ public class EmissionsDataParser {
     /** Applies one completion/conditions pair (and an optional second bank) if present. */
     private static void applyPair(Map<String, MonitorData> monitorDataMap, String monitorKey, int[] counters,
                                   int first, int second) {
+        boolean read = false;
         int completions = 0;
         int conditions = 0;
         if (first + 1 < counters.length) {
+            read = true;
             completions += counters[first];
             conditions += counters[first + 1];
         }
         if (second >= 0 && second + 1 < counters.length) {
+            read = true;
             completions += counters[second];
             conditions += counters[second + 1];
         }
-        if (conditions > 0) {
+        if (read) {
             updateMonitorPerformance(monitorDataMap, monitorKey, completions, conditions);
         }
     }
@@ -234,6 +235,7 @@ public class EmissionsDataParser {
         MonitorData monitor = monitorDataMap.get(monitorKey);
         if (monitor == null) return;
 
+        monitor.countsRead = true;
         monitor.conditions = conditions;
         monitor.completions = conditions;
 
@@ -253,6 +255,7 @@ public class EmissionsDataParser {
         if (monitor == null) return;
 
         // Informational: only PID 01 decides readiness.
+        monitor.countsRead = true;
         monitor.completions = completions;
         monitor.conditions = conditions;
 

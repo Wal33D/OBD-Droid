@@ -615,8 +615,8 @@ public class EmissionsActivity extends AppCompatActivity {
                 canvas.drawText("Status: " + status, 90, y, statusTextPaint);
                 y += 15;
 
-                // IUMPR data
-                if (monitor.isAvailable) {
+                // IUMPR data; as on the card, nothing without conditions
+                if (monitor.isAvailable && monitor.conditions > 0) {
                     String iumprText = String.format(Locale.US, "IUMPR: %d / %d (%s)",
                             monitor.completions, monitor.conditions, monitor.getPercentageDisplay());
                     canvas.drawText(iumprText, 90, y, labelPaint);

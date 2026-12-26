@@ -82,7 +82,7 @@ public class LiveDataActivity extends AppCompatActivity {
     private View snackbarAnchor;
     private ActionMode actionMode;
 
-    // Telemetry managers
+    // The app's telemetry managers; this screen is one of their users from start to release
     private GpsTelemetryManager gpsTelemetryManager;
     private SensorTelemetryManager sensorTelemetryManager;
 
@@ -187,7 +187,8 @@ public class LiveDataActivity extends AppCompatActivity {
     }
 
     private void initializeTelemetryManagers() {
-        // Telemetry managers are created on-demand
+        gpsTelemetryManager = GpsTelemetryManager.get(this);
+        sensorTelemetryManager = SensorTelemetryManager.get(this);
     }
 
     @Override
@@ -247,6 +248,7 @@ public class LiveDataActivity extends AppCompatActivity {
         if (isFinishing()) {
             LinkService.get().link().stopActivity();
             log.info("Stopped live data polling (activity finishing)");
+            releaseTelemetry();
         } else {
             log.info("Activity pausing but not finishing (child activity launched) - keeping OBD service active");
         }
@@ -258,8 +260,16 @@ public class LiveDataActivity extends AppCompatActivity {
 
         // Backup cleanup in case onPause() didn't run
         cancelValueSubscription();
+        // Also when the system closes or recreates the screen; a new one starts them again
+        releaseTelemetry();
 
         log.info("=== LiveDataActivity destroyed ===");
+    }
+
+    /** Gives up GPS and the motion sensor, which go off unless another screen still uses them. */
+    private void releaseTelemetry() {
+        gpsTelemetryManager.release(this);
+        sensorTelemetryManager.release(this);
     }
 
     private void cancelValueSubscription() {
@@ -325,7 +335,7 @@ public class LiveDataActivity extends AppCompatActivity {
 
         // Update GPS telemetry menu item
         MenuItem gpsItem = menu.findItem(R.id.action_toggle_gps_telemetry);
-        if (gpsItem != null && gpsTelemetryManager != null) {
+        if (gpsItem != null) {
             boolean isActive = gpsTelemetryManager.isActive();
             gpsItem.setTitle(isActive ? "Disable GPS Telemetry" : "Enable GPS Telemetry");
             gpsItem.setIcon(R.drawable.ic_gps_24);
@@ -333,7 +343,7 @@ public class LiveDataActivity extends AppCompatActivity {
 
         // Update motion sensor telemetry menu item
         MenuItem sensorItem = menu.findItem(R.id.action_toggle_motion_telemetry);
-        if (sensorItem != null && sensorTelemetryManager != null) {
+        if (sensorItem != null) {
             boolean isActive = sensorTelemetryManager.isActive();
             sensorItem.setTitle(isActive ? "Disable Motion Telemetry" : "Enable Motion Telemetry");
             sensorItem.setIcon(R.drawable.ic_sensors_24);
@@ -376,17 +386,15 @@ public class LiveDataActivity extends AppCompatActivity {
             if (grantResults.length > 0 && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 // Permission granted, start GPS telemetry
                 log.info("Location permission granted, starting GPS telemetry");
-                if (gpsTelemetryManager != null) {
-                    gpsTelemetryManager.start();
-                    SnackbarHelper.showSuccess(this, "GPS Telemetry enabled");
-                    SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
-                    prefs.edit().putBoolean("gps_telemetry_enabled", true).apply();
+                gpsTelemetryManager.start(this);
+                SnackbarHelper.showSuccess(this, "GPS Telemetry enabled");
+                SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
+                prefs.edit().putBoolean("gps_telemetry_enabled", true).apply();
 
-                    // Refresh adapter and menu
-                    loadSelection();
-                    refreshList();
-                    invalidateOptionsMenu();
-                }
+                // Refresh adapter and menu
+                loadSelection();
+                refreshList();
+                invalidateOptionsMenu();
             } else {
                 // Permission denied
                 log.warning("Location permission denied by user");
@@ -396,10 +404,6 @@ public class LiveDataActivity extends AppCompatActivity {
     }
 
     private void toggleGpsTelemetry() {
-        if (gpsTelemetryManager == null) {
-            gpsTelemetryManager = new GpsTelemetryManager(this);
-        }
-
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
 
         if (gpsTelemetryManager.isActive()) {
@@ -416,7 +420,7 @@ public class LiveDataActivity extends AppCompatActivity {
                 return;
             }
 
-            gpsTelemetryManager.start();
+            gpsTelemetryManager.start(this);
             SnackbarHelper.showSuccess(this, "GPS Telemetry enabled");
             log.info("GPS Telemetry enabled by user");
             prefs.edit().putBoolean("gps_telemetry_enabled", true).apply();
@@ -431,10 +435,6 @@ public class LiveDataActivity extends AppCompatActivity {
     }
 
     private void toggleMotionTelemetry() {
-        if (sensorTelemetryManager == null) {
-            sensorTelemetryManager = new SensorTelemetryManager(this);
-        }
-
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
 
         if (sensorTelemetryManager.isActive()) {
@@ -443,7 +443,7 @@ public class LiveDataActivity extends AppCompatActivity {
             log.info("Motion Telemetry disabled by user");
             prefs.edit().putBoolean("sensor_telemetry_enabled", false).apply();
         } else {
-            sensorTelemetryManager.start();
+            sensorTelemetryManager.start(this);
             SnackbarHelper.showSuccess(this, "Motion Telemetry enabled");
             log.info("Motion Telemetry enabled by user");
             prefs.edit().putBoolean("sensor_telemetry_enabled", true).apply();
@@ -465,17 +465,11 @@ public class LiveDataActivity extends AppCompatActivity {
         boolean sensorEnabled = prefs.getBoolean("sensor_telemetry_enabled", false);
 
         if (gpsEnabled) {
-            if (gpsTelemetryManager == null) {
-                gpsTelemetryManager = new GpsTelemetryManager(this);
-            }
-            gpsTelemetryManager.start();
+            gpsTelemetryManager.start(this);
         }
 
         if (sensorEnabled) {
-            if (sensorTelemetryManager == null) {
-                sensorTelemetryManager = new SensorTelemetryManager(this);
-            }
-            sensorTelemetryManager.start();
+            sensorTelemetryManager.start(this);
         }
 
         // Refresh adapter after auto-start

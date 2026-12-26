@@ -1173,11 +1173,11 @@ public class MainActivity extends AppCompatActivity
         }
 
         if (gpsTelemetryManager != null) {
-            gpsTelemetryManager.stop();
+            gpsTelemetryManager.release(this);
         }
 
         if (sensorTelemetryManager != null) {
-            sensorTelemetryManager.stop();
+            sensorTelemetryManager.release(this);
         }
 
         if (csvLoggingUiCoordinator != null) {
@@ -1297,7 +1297,7 @@ public class MainActivity extends AppCompatActivity
 
     private void toggleGpsTelemetry() {
         if (gpsTelemetryManager == null) {
-            gpsTelemetryManager = new GpsTelemetryManager(this);
+            gpsTelemetryManager = GpsTelemetryManager.get(this);
         }
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
         if (gpsTelemetryManager.isActive()) {
@@ -1329,9 +1329,9 @@ public class MainActivity extends AppCompatActivity
 
     private void startGpsTelemetryInternal() {
         if (gpsTelemetryManager == null) {
-            gpsTelemetryManager = new GpsTelemetryManager(this);
+            gpsTelemetryManager = GpsTelemetryManager.get(this);
         }
-        gpsTelemetryManager.start();
+        gpsTelemetryManager.start(this);
         showFeatureToggleSnackbar(true, R.string.gps_telemetry_started);
         PreferenceManager.getDefaultSharedPreferences(this)
             .edit()
@@ -1354,7 +1354,7 @@ public class MainActivity extends AppCompatActivity
 
     private void toggleSensorTelemetry() {
         if (sensorTelemetryManager == null) {
-            sensorTelemetryManager = new SensorTelemetryManager(this);
+            sensorTelemetryManager = SensorTelemetryManager.get(this);
         }
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
         if (sensorTelemetryManager.isActive()) {
@@ -1370,9 +1370,9 @@ public class MainActivity extends AppCompatActivity
 
     private void startSensorTelemetryInternal() {
         if (sensorTelemetryManager == null) {
-            sensorTelemetryManager = new SensorTelemetryManager(this);
+            sensorTelemetryManager = SensorTelemetryManager.get(this);
         }
-        sensorTelemetryManager.start();
+        sensorTelemetryManager.start(this);
         showFeatureToggleSnackbar(true, R.string.motion_telemetry_started);
         invalidateOptionsMenu();
 

@@ -32,6 +32,8 @@ import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.value.ValueDefinition;
 import com.obddroid.link.value.ValueKey;
 import com.obddroid.link.value.ValueStore;
+import com.obddroid.telemetry.GpsTelemetryManager;
+import com.obddroid.telemetry.SensorTelemetryManager;
 import com.obddroid.ui.activities.MainActivity;
 
 import java.io.BufferedOutputStream;
@@ -222,6 +224,9 @@ public class CsvLoggingService extends Service {
             knownColumns.clear();
             refreshColumnsLocked();
             valueSubscription = values().observe(SERVICE_LIVE_DATA, ValueStore.ANY, valueObserver);
+            // Phone sensors that are on in Live Data are recorded after that screen closes too
+            GpsTelemetryManager.get(this).keepOn(this);
+            SensorTelemetryManager.get(this).keepOn(this);
 
             Notification notification = createActiveNotification();
             // connectedDevice: logging streams from the OBD adapter (manifest foregroundServiceType).
@@ -256,6 +261,8 @@ public class CsvLoggingService extends Service {
                 valueSubscription.cancel();
                 valueSubscription = null;
             }
+            GpsTelemetryManager.get(this).release(this);
+            SensorTelemetryManager.get(this).release(this);
 
             writerToClose = writer;
             segment = new CsvData();
@@ -406,7 +413,8 @@ public class CsvLoggingService extends Service {
         }
     }
 
-    private Notification createActiveNotification() {
+    /** Package-private for tests. */
+    Notification createActiveNotification() {
         Intent openIntent = new Intent(this, MainActivity.class);
         openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent contentIntent = PendingIntent.getActivity(

@@ -22,14 +22,21 @@ import com.obddroid.utils.DebugLog;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Streams device motion sensor data (accelerometer) into the app's {@link ValueStore} as
  * phone-sensor values (reserved PIDs F120-F122, spec 6.4), so it can be graphed, logged, and
  * exported alongside standard OBD telemetry.
+ *
+ * <p>There is one for the whole app ({@link #get}), because its values are shared. A screen that
+ * shows them calls {@link #start} and, when it closes, {@link #release}. A CSV recording and
+ * Remote Telemetry go on after the screen closes: they call {@link #keepOn}, so the values they
+ * take do not stop with the screen. With the last of all these the phone is no longer listened to.
  */
 public class SensorTelemetryManager implements SensorEventListener {
 
@@ -75,9 +82,24 @@ public class SensorTelemetryManager implements SensorEventListener {
     private final Map<String, TelemetryFieldLoader.FieldDefinition> customFields;
 
     private Sensor accelerometer;
+    /** The screens that switched it on; empty when not active. */
+    private final Set<Object> users = new HashSet<>();
+    /** What runs without a screen and takes the values if there are any; also while not active. */
+    private final Set<Object> keepers = new HashSet<>();
     private boolean active = false;
 
-    public SensorTelemetryManager(@NonNull Context context) {
+    private static SensorTelemetryManager instance;
+
+    /** The app's one manager, made on first use. */
+    @MainThread
+    public static SensorTelemetryManager get(@NonNull Context context) {
+        if (instance == null) {
+            instance = new SensorTelemetryManager(context);
+        }
+        return instance;
+    }
+
+    private SensorTelemetryManager(@NonNull Context context) {
         this.appContext = context.getApplicationContext();
         this.sensorManager = (SensorManager) appContext.getSystemService(Context.SENSOR_SERVICE);
         this.store = LinkService.get().values();
@@ -90,37 +112,77 @@ public class SensorTelemetryManager implements SensorEventListener {
         return active;
     }
 
+    /**
+     * Switches the motion sensor on for a user, if it is not on yet.
+     *
+     * @param user who needs the values, the screen; to be given to {@link #release}
+     */
     @MainThread
-    public void start() {
-        if (active) {
-            return;
-        }
-        if (sensorManager == null) {
-            Log.w(TAG, "SensorManager unavailable");
-            return;
-        }
-        accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
-        if (accelerometer == null) {
-            Log.w(TAG, "Accelerometer sensor not available on this device");
-            return;
-        }
+    public void start(@NonNull Object user) {
+        if (!active) {
+            if (sensorManager == null) {
+                Log.w(TAG, "SensorManager unavailable");
+                return;
+            }
+            accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+            if (accelerometer == null) {
+                Log.w(TAG, "Accelerometer sensor not available on this device");
+                return;
+            }
 
-        registerDataItems();
-        sensorManager.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_UI);
-        active = true;
-        offerValues(PreferenceManager.getDefaultSharedPreferences(appContext));
+            registerDataItems();
+            sensorManager.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_UI);
+            active = true;
+            offerValues(PreferenceManager.getDefaultSharedPreferences(appContext));
+        }
+        users.add(user);
     }
 
+    /**
+     * Keeps the motion sensor on after the screens close, for something that runs without one.
+     * Does not switch it on, now or later: only the person does that, in Live Data.
+     *
+     * @param keeper the recording or the like; to be given to {@link #release} when it ends
+     */
     @MainThread
-    public void stop() {
-        if (!active || sensorManager == null) {
+    public void keepOn(@NonNull Object keeper) {
+        keepers.add(keeper);
+    }
+
+    /**
+     * A user or keeper is gone. With the last one the motion sensor goes off and the readings are
+     * dropped, so an old one is not taken for the current one. The definitions stay: the values can
+     * still be chosen in Settings, which only lists what is registered.
+     */
+    @MainThread
+    public void release(@NonNull Object userOrKeeper) {
+        users.remove(userOrKeeper);
+        keepers.remove(userOrKeeper);
+        if (!active || !users.isEmpty() || !keepers.isEmpty()) {
             return;
         }
-        sensorManager.unregisterListener(this);
-        active = false;
+        stopListening();
+        for (ValueDefinition definition : definitions.values()) {
+            store.unregister(definition.key());
+            store.register(definition);
+        }
+    }
+
+    /** Switches the motion sensor off whoever uses it, because the person asked for it. */
+    @MainThread
+    public void stop() {
+        users.clear();
+        stopListening();
 
         // Unregister the sensor fields so they disappear from Live Data
         unregisterDataItems();
+    }
+
+    private void stopListening() {
+        if (active) {
+            sensorManager.unregisterListener(this);
+            active = false;
+        }
     }
 
     private void unregisterDataItems() {

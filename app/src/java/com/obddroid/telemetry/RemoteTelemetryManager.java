@@ -15,6 +15,8 @@ import com.hivemq.client.mqtt.mqtt3.Mqtt3BlockingClient;
 import com.hivemq.client.mqtt.mqtt3.message.connect.Mqtt3ConnectBuilder;
 import com.obddroid.R;
 import com.obddroid.connection.LinkService;
+import com.obddroid.telemetry.GpsTelemetryManager;
+import com.obddroid.telemetry.SensorTelemetryManager;
 import com.obddroid.utils.SecurePreferences;
 
 import java.nio.charset.StandardCharsets;
@@ -132,6 +134,9 @@ public class RemoteTelemetryManager {
 
         recordStatus(STATUS_IDLE, appContext.getString(startedMessage(selectedMnemonics)));
         active = true;
+        // Phone sensors that are on in Live Data are shared after that screen closes too
+        GpsTelemetryManager.get(appContext).keepOn(this);
+        SensorTelemetryManager.get(appContext).keepOn(this);
         return true;
     }
 
@@ -158,6 +163,8 @@ public class RemoteTelemetryManager {
 
         recordStatus(STATUS_STOPPED, appContext.getString(R.string.remote_telemetry_status_stopped));
         active = false;
+        GpsTelemetryManager.get(appContext).release(this);
+        SensorTelemetryManager.get(appContext).release(this);
     }
 
     private boolean loadConfiguration() {

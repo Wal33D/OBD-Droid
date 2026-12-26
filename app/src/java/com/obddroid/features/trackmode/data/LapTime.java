@@ -200,13 +200,11 @@ public class LapTime implements Serializable, Comparable<LapTime> {
         public Float intakeTemp; // celsius
         public Integer gear; // calculated or from OBD
 
-        // Motion sensors. A null G-force is no reading.
+        // Motion sensors. Null is no reading.
         public Float gForceLateral; // G, positive to the right
         public Float gForceLongitudinal; // G, positive forward
         public Float gForceVertical; // G, positive up
-        public float yaw; // degrees/sec
-        public float pitch; // degrees
-        public float roll; // degrees
+        public Float yaw; // degrees/sec, positive to the left
 
         public TelemetryPoint(long timestamp, double lat, double lon) {
             this.timestamp = timestamp;

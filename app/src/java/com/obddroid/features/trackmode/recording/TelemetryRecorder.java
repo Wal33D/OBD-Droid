@@ -65,15 +65,10 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
     // Latest telemetry values
     private Location currentLocation;
     private volatile Float currentSpeed; // km/h; null: neither GPS nor the vehicle gives one
-    private float currentGyroX = 0; // rad/s
-    private float currentGyroY = 0; // rad/s
-    private float currentGyroZ = 0; // rad/s
-    private float currentAzimuth = 0; // degrees
-    private float currentPitch = 0; // degrees
-    private float currentRoll = 0; // degrees
 
     // Null: the phone has no gravity sensor, or it has not reported yet
     private volatile GForce gForce;
+    private volatile Float yawRate; // degrees/s, positive to the left; null also without a gyroscope
     private float[] gravity;
 
     // OBD data; null: the vehicle gives no reading now
@@ -218,9 +213,7 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
             point.gForceLongitudinal = g.longitudinal;
             point.gForceVertical = g.vertical;
         }
-        point.yaw = currentGyroZ * 57.2958f; // Convert rad/s to deg/s
-        point.pitch = currentPitch;
-        point.roll = currentRoll;
+        point.yaw = yawRate;
 
         return point;
     }
@@ -289,10 +282,27 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
         } else if (sensorType == Sensor.TYPE_ACCELEROMETER) {
             gForce = GForce.of(values, gravity);
         } else if (sensorType == Sensor.TYPE_GYROSCOPE) {
-            currentGyroX = values[0];
-            currentGyroY = values[1];
-            currentGyroZ = values[2];
+            yawRate = yawRate(values, gravity);
         }
+    }
+
+    /**
+     * How fast the car turns, in degrees/s, positive to the left: the part of the phone's rotation
+     * that is round the vertical, however the phone is mounted.
+     *
+     * @param rotation of the gyroscope, in rad/s
+     * @param gravity of the gravity sensor, which points up
+     * @return null when the gravity is missing: which way is up is not known then
+     */
+    private static Float yawRate(float[] rotation, float[] gravity) {
+        if (gravity == null) return null;
+        double weight = Math.sqrt(gravity[0] * gravity[0] + gravity[1] * gravity[1]
+                + gravity[2] * gravity[2]);
+        if (weight == 0) return null;
+
+        double turn = (rotation[0] * gravity[0] + rotation[1] * gravity[1]
+                + rotation[2] * gravity[2]) / weight;
+        return (float) Math.toDegrees(turn);
     }
 
     @Override

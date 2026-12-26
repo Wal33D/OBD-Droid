@@ -17,7 +17,7 @@ public class GForceTest {
      * A phone in portrait, tilted back from upright and then turned in its own plane, both in degrees:
      * tilt 0 is upright with the screen to the driver, 90 is flat on its back.
      */
-    private static float[] onPhone(double tilt, double turn, double right, double forward, double up) {
+    static float[] onPhone(double tilt, double turn, double right, double forward, double up) {
         double t = Math.toRadians(tilt);
         double x = right;
         double y = up * Math.cos(t) + forward * Math.sin(t);

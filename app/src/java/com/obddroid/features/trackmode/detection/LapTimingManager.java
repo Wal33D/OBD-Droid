@@ -11,6 +11,7 @@ import com.obddroid.features.trackmode.data.TrackSession;
 import com.obddroid.utils.DebugLog;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Executor;
 
 /**
  * Manages lap timing, finish line detection, and sector splits
@@ -59,7 +60,7 @@ public class LapTimingManager {
 
     // Listeners
     private List<LapTimingListener> listeners = new ArrayList<>();
-    private Handler uiHandler = new Handler(Looper.getMainLooper());
+    private final Executor uiThread;
 
     // Timing thread
     private Thread timingThread;
@@ -70,6 +71,7 @@ public class LapTimingManager {
         void onLapCompleted(LapTime lap);
         void onSectorCompleted(int sector, long sectorTime);
         void onFinishLineApproaching(double distanceMeters);
+        /** Runs through every lap. Without a best lap yet, predictedTotal and delta are 0. */
         void onLapTimeUpdate(long currentLapTime, long predictedTotal, long delta);
         void onLapInvalidated(String reason);
     }
@@ -89,7 +91,13 @@ public class LapTimingManager {
     }
 
     LapTimingManager(Clock clock) {
+        this(clock, new Handler(Looper.getMainLooper())::post);
+    }
+
+    /** @param uiThread runs the calls to the listeners */
+    LapTimingManager(Clock clock, Executor uiThread) {
         this.clock = clock;
+        this.uiThread = uiThread;
     }
 
     /**
@@ -175,7 +183,7 @@ public class LapTimingManager {
         if (isLapInProgress && currentLap != null) {
             updateLapProgress();
             updateDelta(fixTime);
-            updatePredictiveLapTime();
+            updateLapTime();
         }
 
         // Check if approaching finish line
@@ -332,17 +340,18 @@ public class LapTimingManager {
     }
 
     /**
-     * Update predictive lap time: the best lap, as much later or earlier as this lap is now
+     * Update the time of the lap in progress and, once there is a best lap, the predicted one: the
+     * best lap, as much later or earlier as this lap is now
      */
-    private void updatePredictiveLapTime() {
+    private void updateLapTime() {
         // Runs on the main and the timing thread: keep to one lap each while the fields may change
         LapTime lap = currentLap;
         LapTime best = bestLap;
-        if (lap == null || best == null) return;
+        if (lap == null) return;
 
         long delta = deltaTime;
         long currentLapTime = clock.wallMillis() - lap.getStartTime();
-        predictedLapTime = best.getLapTime() + delta;
+        predictedLapTime = best == null ? 0 : best.getLapTime() + delta;
 
         notifyLapTimeUpdate(currentLapTime, predictedLapTime, delta);
     }
@@ -371,7 +380,7 @@ public class LapTimingManager {
         timingThread = new Thread(() -> {
             while (isRunning) {
                 if (isLapInProgress && currentLap != null) {
-                    updatePredictiveLapTime();
+                    updateLapTime();
                 }
 
                 try {
@@ -406,7 +415,7 @@ public class LapTimingManager {
 
     // Notification methods
     private void notifyLapStarted(int lapNumber) {
-        uiHandler.post(() -> {
+        uiThread.execute(() -> {
             for (LapTimingListener listener : listeners) {
                 listener.onLapStarted(lapNumber);
             }
@@ -414,7 +423,7 @@ public class LapTimingManager {
     }
 
     private void notifyLapCompleted(LapTime lap) {
-        uiHandler.post(() -> {
+        uiThread.execute(() -> {
             for (LapTimingListener listener : listeners) {
                 listener.onLapCompleted(lap);
             }
@@ -422,7 +431,7 @@ public class LapTimingManager {
     }
 
     private void notifySectorCompleted(int sector, long sectorTime) {
-        uiHandler.post(() -> {
+        uiThread.execute(() -> {
             for (LapTimingListener listener : listeners) {
                 listener.onSectorCompleted(sector, sectorTime);
             }
@@ -430,7 +439,7 @@ public class LapTimingManager {
     }
 
     private void notifyFinishLineApproaching(double distance) {
-        uiHandler.post(() -> {
+        uiThread.execute(() -> {
             for (LapTimingListener listener : listeners) {
                 listener.onFinishLineApproaching(distance);
             }
@@ -438,7 +447,7 @@ public class LapTimingManager {
     }
 
     private void notifyLapTimeUpdate(long current, long predicted, long delta) {
-        uiHandler.post(() -> {
+        uiThread.execute(() -> {
             for (LapTimingListener listener : listeners) {
                 listener.onLapTimeUpdate(current, predicted, delta);
             }
@@ -446,7 +455,7 @@ public class LapTimingManager {
     }
 
     private void notifyLapInvalidated(String reason) {
-        uiHandler.post(() -> {
+        uiThread.execute(() -> {
             for (LapTimingListener listener : listeners) {
                 listener.onLapInvalidated(reason);
             }

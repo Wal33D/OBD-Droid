@@ -77,11 +77,6 @@ final class FuelEconomyViews {
         averageMpgValue.setText(String.format(Locale.getDefault(), "%.1f", mpg));
     }
 
-    /** The average MPG on screen; throws NumberFormatException when it is not a number. */
-    float averageMpg() {
-        return Float.parseFloat(averageMpgValue.getText().toString());
-    }
-
     void showRange(float miles) {
         rangeValue.setText(String.format(Locale.getDefault(), "%.0f", miles));
     }

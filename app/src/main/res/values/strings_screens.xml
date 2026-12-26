@@ -30,6 +30,7 @@
 
     <!-- fuel_economy -->
     <string name="fuel_economy_vehicle_moving_calculating_mpg">Vehicle Moving - Calculating MPG</string>
+    <string name="fuel_economy_no_readings_yet">No readings yet</string>
 
     <!-- recalls -->
     <string name="recalls_reported_format">Reported: %1$s</string>

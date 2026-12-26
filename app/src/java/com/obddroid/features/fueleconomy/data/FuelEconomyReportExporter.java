@@ -46,6 +46,17 @@ public class FuelEconomyReportExporter {
         public Float tankCapacityGallons;
         public String statusText;
         public String statusDetail;
+
+        /** The averages for the report; one with no readings yet (0) is left out as NaN. */
+        public void setHistory(FuelEconomyDataManager.HistoricalData history) {
+            recentAvgMpg = averageOrNaN(history.recentAverage);
+            mediumAvgMpg = averageOrNaN(history.mediumAverage);
+            longTermAvgMpg = averageOrNaN(history.longTermAverage);
+        }
+
+        private static float averageOrNaN(float average) {
+            return average > 0 ? average : Float.NaN;
+        }
     }
 
     public String exportToCsv(Snapshot snapshot) throws IOException {

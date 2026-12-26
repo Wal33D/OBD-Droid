@@ -18,15 +18,17 @@ import java.util.logging.Logger;
 
 /**
  * Calibrates the speed-density VE from a real fill-up: miles driven and gallons added give the actual MPG,
- * the VE is scaled by actual/app MPG ({@link FuelEconomyFormat#calibratedVE}) and saved for the VIN.
+ * the VE is scaled by app/actual MPG ({@link FuelEconomyFormat#calibratedVE}) and saved for the VIN.
  */
 final class FuelCalibrationDialog {
 
     private static final Logger log = Logger.getLogger(FuelCalibrationDialog.class.getName());
 
+    static final String NO_READINGS = "No MPG readings yet. Drive with this screen open before calibrating.";
+
     /** The screen's side of the calibration. */
     interface Host {
-        /** The app's MPG to compare with: the long-term average, else the average on screen, else 25. */
+        /** The app's MPG to compare with: the long-term average, 0 with no readings yet. */
         float appMpg();
 
         void showSnackbar(String message, int duration);
@@ -45,8 +47,17 @@ final class FuelCalibrationDialog {
         this.host = host;
     }
 
-    /** @param calibratedVE the VE saved for this vehicle, or null to start from {@link FuelRateModel#DEFAULT_VE} */
+    /**
+     * Opens the dialog, or says why not while the app has no MPG readings to compare with.
+     *
+     * @param calibratedVE the VE saved for this vehicle, or null to start from {@link FuelRateModel#DEFAULT_VE}
+     */
     void show(Float calibratedVE) {
+        if (!(host.appMpg() > 0)) {
+            host.showSnackbar(NO_READINGS, Snackbar.LENGTH_LONG);
+            return;
+        }
+
         log.info("Showing calibration dialog");
 
         View dialogView = activity.getLayoutInflater().inflate(R.layout.dialog_fuel_calibration, null);
@@ -97,6 +108,10 @@ final class FuelCalibrationDialog {
 
                 float actualMPG = milesDriven / gallonsAdded;
                 float appMPG = host.appMpg();
+                if (!(appMPG > 0)) {
+                    Snackbar.make(dialogView, NO_READINGS, Snackbar.LENGTH_LONG).show();
+                    return;
+                }
                 float newVE = FuelEconomyFormat.calibratedVE(currentVE, actualMPG, appMPG);
                 calculatedNewVE[0] = newVE;
 

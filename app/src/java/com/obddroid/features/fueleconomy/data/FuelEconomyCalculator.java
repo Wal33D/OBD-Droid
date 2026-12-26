@@ -25,7 +25,7 @@ public class FuelEconomyCalculator {
     private static final float GAS_CONSTANT = 8.314f;         // J/(K·mol) (universal gas constant)
     private static final float STOICHIOMETRIC_RATIO = 14.7f;  // air:fuel ratio for gasoline
     private static final float GRAMS_PER_POUND = 454f;
-    private static final float POUNDS_PER_GALLON = 6.701f;    // gasoline density
+    private static final float POUNDS_PER_GALLON = 6.17f;     // gasoline density
     private static final float SECONDS_PER_HOUR = 3600f;
 
     /**
@@ -63,10 +63,11 @@ public class FuelEconomyCalculator {
             float iatKelvin = iatCelsius + 273.15f;
 
             // Step 2: Calculate IMAP (Intake Manifold Air Pressure factor)
-            float imap = (rpm * mapKpa) / (iatKelvin * 2.0f);
+            float imap = (rpm * mapKpa) / iatKelvin;
 
             // Step 3: Calculate Synthetic MAF (Mass Air Flow) in grams per second
-            // Using the Ideal Gas Law and Speed-Density formula
+            // Using the Ideal Gas Law and Speed-Density formula. A four-stroke engine takes in its
+            // displacement every second turn: rpm / 2 / 60 = rpm / 120 times a second.
             float syntheticMAF = (imap / 120.0f)
                                * (volumetricEfficiency / 100.0f)
                                * displacementL
@@ -82,16 +83,10 @@ public class FuelEconomyCalculator {
                                      / POUNDS_PER_GALLON
                                      * SECONDS_PER_HOUR;
 
-            // Step 6: Validate and clamp result to realistic range
+            // Step 6: Keep a minimum. No upper limit: a large engine at full load passes 20 gal/h,
+            // and the inputs are checked above.
             final float MIN_FUEL_RATE = 0.1f;
-            final float MAX_FUEL_RATE = 5.0f;
-
-            if (fuelGallonsPerHour < MIN_FUEL_RATE || fuelGallonsPerHour > MAX_FUEL_RATE) {
-                log.warning(String.format(Locale.ROOT, "MAP calc: Fuel rate %.3f gal/h out of range, clamping",
-                        fuelGallonsPerHour));
-            }
-
-            fuelGallonsPerHour = Math.max(MIN_FUEL_RATE, Math.min(fuelGallonsPerHour, MAX_FUEL_RATE));
+            fuelGallonsPerHour = Math.max(MIN_FUEL_RATE, fuelGallonsPerHour);
 
             log.info(String.format(Locale.ROOT, "MAP Speed-Density: RPM=%.0f, MAP=%.1f kPa, IAT=%.1f°C, " +
                     "Load=%.1f%%, Disp=%.1fL, VE=%.1f%%, Fuel=%.3f gal/h",
@@ -264,7 +259,8 @@ public class FuelEconomyCalculator {
     }
 
     /**
-     * Calculate calibrated VE from fill-up data
+     * Calculate calibrated VE from fill-up data. More VE means more air and fuel, so a lower MPG:
+     * when the app reads too high the VE goes up.
      *
      * @param currentVE Current volumetric efficiency (%)
      * @param actualMPG Actual MPG from fill-up (miles / gallons)
@@ -277,8 +273,8 @@ public class FuelEconomyCalculator {
             return currentVE;
         }
 
-        // Formula: newVE = currentVE * (actualMPG / appMPG)
-        float veAdjustmentRatio = actualMPG / appMPG;
+        // Formula: newVE = currentVE * (appMPG / actualMPG)
+        float veAdjustmentRatio = appMPG / actualMPG;
         float newVE = currentVE * veAdjustmentRatio;
 
         // Clamp to realistic range

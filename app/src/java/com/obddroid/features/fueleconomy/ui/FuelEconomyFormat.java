@@ -1,5 +1,7 @@
 package com.obddroid.features.fueleconomy.ui;
 
+import com.obddroid.features.fueleconomy.data.FuelEconomyCalculator;
+
 import java.util.Locale;
 
 /**
@@ -59,10 +61,9 @@ final class FuelEconomyFormat {
         return String.format(Locale.getDefault(), "%.1f", hoursToEmpty);
     }
 
-    /** VE scaled by actual/app MPG, kept within 50-130 %. */
+    /** VE scaled by app/actual MPG, kept within 50-130 %. */
     static float calibratedVE(float currentVE, float actualMpg, float appMpg) {
-        float newVE = currentVE * (actualMpg / appMpg);
-        return Math.max(50f, Math.min(newVE, 130f));
+        return FuelEconomyCalculator.calculateCalibratedVE(currentVE, actualMpg, appMpg);
     }
 
     /** The info dialog: what the screen shows and which calculation method is in use. */

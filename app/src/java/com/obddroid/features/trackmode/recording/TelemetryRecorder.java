@@ -55,6 +55,7 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
     private final Feed motion;
     private final LapTimingManager lapTimingManager;
     private final Supplier<ValueStore> values;
+    private final Gearing gearing;
 
     // Recording state
     private volatile boolean isRecording = false;
@@ -80,7 +81,7 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
     private Float currentEngineLoad;
     private Float currentCoolantTemp;
     private Float currentIntakeTemp;
-    private Integer currentGear;
+    private volatile Integer currentGear;
 
     // Calculated values
     private float gForceLateral = 0;
@@ -88,14 +89,16 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
     private float gForceVertical = 0;
 
     public TelemetryRecorder(Context context, LapTimingManager lapTimingManager) {
-        this(lapTimingManager, () -> LinkService.get().values(),
+        // The app knows no car's gear ratios yet
+        this(lapTimingManager, () -> LinkService.get().values(), Gearing.UNKNOWN,
                 new GpsFeed(context), new MotionFeed(context));
     }
 
     TelemetryRecorder(LapTimingManager lapTimingManager, Supplier<ValueStore> values,
-                      Feed gps, Feed motion) {
+                      Gearing gearing, Feed gps, Feed motion) {
         this.lapTimingManager = lapTimingManager;
         this.values = values;
+        this.gearing = gearing;
         this.gps = gps;
         this.motion = motion;
     }
@@ -246,31 +249,13 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
             currentSpeed = reading(store, 0x0D);
         }
 
-        currentGear = calculateGear(currentSpeed, currentRpm);
+        currentGear = gearing.gearAt(currentSpeed, currentRpm);
     }
 
     /** The newest value of a Service 01 PID, or null when there is none. */
     private static Float reading(ValueStore store, int pid) {
         Double number = store == null ? null : LiveValues.number(store, pid);
         return number == null ? null : number.floatValue();
-    }
-
-    /**
-     * Calculate gear based on speed and RPM
-     */
-    private static Integer calculateGear(Float speedKmh, Float rpm) {
-        if (speedKmh == null || rpm == null) return null;
-        if (rpm < 500) return 0; // Neutral/clutch
-
-        // Gear ratios vary by vehicle, this is approximate
-        float ratio = (speedKmh * 1000 / 60) / (float)(rpm * 2 * Math.PI * 0.3); // Assuming 0.3m tire radius
-
-        if (ratio < 0.3) return 1;
-        else if (ratio < 0.5) return 2;
-        else if (ratio < 0.7) return 3;
-        else if (ratio < 0.9) return 4;
-        else if (ratio < 1.2) return 5;
-        else return 6;
     }
 
     /**
@@ -326,6 +311,7 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
     // Getters for current values; null is no reading
     public Float getCurrentSpeed() { return currentSpeed; }
     public Float getCurrentRpm() { return currentRpm; }
+    public Integer getCurrentGear() { return currentGear; }
     public float getGForceLateral() { return gForceLateral; }
     public float getGForceLongitudinal() { return gForceLongitudinal; }
     public float getGForceVertical() { return gForceVertical; }

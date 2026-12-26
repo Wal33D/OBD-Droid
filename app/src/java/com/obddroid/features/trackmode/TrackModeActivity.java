@@ -341,6 +341,11 @@ public class TrackModeActivity extends AppCompatActivity implements
             }
         }
 
+        if (telemetryRecorder != null) {
+            Integer gear = telemetryRecorder.getCurrentGear();
+            tvGear.setText(gear == null ? ReadingText.NONE : String.valueOf(gear));
+        }
+
         if (!isSessionActive || telemetryRecorder == null) return;
 
         // Update speed
@@ -350,9 +355,6 @@ public class TrackModeActivity extends AppCompatActivity implements
         // Update RPM
         Float rpm = telemetryRecorder.getCurrentRpm();
         tvRpm.setText(ReadingText.of(rpm, 0));
-
-        // Update gear
-        showGear(speed, rpm);
 
         // Update G-force meter
         if (gForceMeter != null) {
@@ -381,30 +383,6 @@ public class TrackModeActivity extends AppCompatActivity implements
             tvDeltaTime.setTextColor(Color.WHITE);
             tvDeltaTime.setText("--:--.---");
         }
-    }
-
-    private void showGear(Float speedKmh, Float rpm) {
-        if (speedKmh == null || rpm == null) {
-            tvGear.setText(ReadingText.NONE);
-            return;
-        }
-        int gear = calculateGear(speedKmh, rpm);
-        tvGear.setText(gear > 0 ? String.valueOf(gear) : "N");
-    }
-
-    /**
-     * Calculate gear from speed and RPM
-     */
-    private static int calculateGear(float speedKmh, float rpm) {
-        if (rpm < 500) return 0;
-        float ratio = (speedKmh * 1000 / 60) / (float)(rpm * 2 * Math.PI * 0.3);
-
-        if (ratio < 0.3) return 1;
-        else if (ratio < 0.5) return 2;
-        else if (ratio < 0.7) return 3;
-        else if (ratio < 0.9) return 4;
-        else if (ratio < 1.2) return 5;
-        else return 6;
     }
 
     /**
@@ -738,7 +716,6 @@ public class TrackModeActivity extends AppCompatActivity implements
         moveGauge(gaugeSpeed, oldSpeed, liveSpeed);
         tvRpm.setText(ReadingText.of(liveRpm, 0));
         tvSpeed.setText(ReadingText.of(liveSpeed, 0));
-        showGear(liveSpeed, liveRpm);
 
         // GPS data and G-forces come from TelemetryRecorder's own location and motion sensors
     }

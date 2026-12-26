@@ -48,7 +48,8 @@ public class NoReadingTest {
     private final ValueStore store = new ValueStore(PidTable.standard(), new VirtualClock(1000));
     private final LapTimingManager manager = new LapTimingManager();
     private final TelemetryRecorder recorder =
-            new TelemetryRecorder(manager, () -> store, new FakeFeed(), new FakeFeed());
+            new TelemetryRecorder(manager, () -> store, Gearing.UNKNOWN,
+                    new FakeFeed(), new FakeFeed());
     private final TrackSession session =
             new TrackSession(7, "Invented Ring", TrackSession.SessionType.TEST);
 

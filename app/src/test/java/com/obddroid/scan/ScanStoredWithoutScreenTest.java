@@ -115,6 +115,7 @@ public class ScanStoredWithoutScreenTest {
     /** A scan screen, reduced to how a scan ended and what was stored when it was told. */
     private final class Screen implements ScanOrchestrator.ScanProgressListener {
         final List<ScanReport> completed = new ArrayList<>();
+        final List<StageResult> stageResults = new ArrayList<>();
         int storedWhenTold = -1;
         int cancelled;
 
@@ -128,6 +129,7 @@ public class ScanStoredWithoutScreenTest {
 
         @Override
         public void onStageCompleted(int stageIndex, StageResult result) {
+            stageResults.add(result);
         }
 
         @Override
@@ -228,6 +230,25 @@ public class ScanStoredWithoutScreenTest {
 
         assertTrue(failed);
         assertFalse(results.hasScans());
+    }
+
+    /** obd-6o6j: without this the stage's row says "running" for good. */
+    @Test
+    public void aStageThatThrowsIsReportedToTheScreenAsFailed() {
+        Screen screen = new Screen();
+        service.setProgressListener(screen);
+        service.stages = Arrays.asList(new Stage("broken") {
+            @Override
+            public StageResult execute(ScanContext context) {
+                throw new IllegalStateException("broken");
+            }
+        }, new Stage("two"));
+
+        service.scan();
+
+        assertEquals(2, screen.stageResults.size());
+        assertEquals(StageResult.Status.FAILED, screen.stageResults.get(0).getStatus());
+        assertFalse(screen.completed.get(0).isSuccess());
     }
 
     @Test

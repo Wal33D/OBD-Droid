@@ -33,6 +33,7 @@ import com.obddroid.scan.ReportArtifacts;
 import com.obddroid.scan.ReportBuilder;
 import com.obddroid.scan.ScanConfiguration;
 import com.obddroid.scan.ScanOrchestrator;
+import com.obddroid.scan.ScanOutcome;
 import com.obddroid.scan.ScanReport;
 import com.obddroid.scan.ScanResultsManager;
 import com.obddroid.scan.StageResult;
@@ -258,6 +259,7 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
         completedStages = 0;
         totalStages = 0;
         resultsCard.setVisibility(View.GONE);
+        setHeadlineWarning(false);
 
         // Update menu items - hide all during scan
         setMenuItemEnabled(R.id.action_start_scan, false);
@@ -340,7 +342,7 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
             String status = result.isSuccess() ? "success" :
                            result.getStatus() == StageResult.Status.SKIPPED ? "skipped" : "failed";
 
-            updateStageView(stageIndex, null, status, result.getMessage());
+            updateStageView(stageIndex, null, status, ScanOutcome.reasonFor(result));
 
             if (completedStages == totalStages) {
                 currentStageText.setText(R.string.scan_all_stages_completed);
@@ -363,10 +365,16 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
 
         progressBar.setProgress(totalStages);
         progressPercentage.setText(R.string.scan_percent_done);
-        progressText.setText(R.string.scan_scan_complete);
+        ScanOutcome outcome = ScanOutcome.of(report);
+        String headline = outcome.hasFailures()
+                ? getResources().getQuantityString(R.plurals.scan_finished_stages_not_read,
+                        outcome.getTotalStages(), outcome.getFailedStages(), outcome.getTotalStages())
+                : getString(R.string.scan_scan_complete);
+        progressText.setText(headline);
+        setHeadlineWarning(outcome.hasFailures());
         currentStageText.setText(getString(R.string.scan_duration_seconds_format, String.valueOf(report.getTotalDurationMs() / 1000.0)));
 
-        vehicleDetails.setText(R.string.scan_completed_successfully);
+        vehicleDetails.setText(outcome.getDetail());
 
         // Show results
         resultsCard.setVisibility(View.VISIBLE);
@@ -374,8 +382,15 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
 
         enableResultActions(report);
 
-        showSnackbar("Scan complete! " + report.getStageResults().size() + " stages finished",
-            SnackbarHelper.MessageType.SUCCESS);
+        showSnackbar(outcome.hasFailures()
+                ? headline
+                : "Scan complete! " + outcome.getTotalStages() + " stages finished",
+            outcome.getMessageType());
+    }
+
+    /** The headline keeps its colour until the next scan starts. */
+    private void setHeadlineWarning(boolean warning) {
+        progressText.setTextColor(getColor(warning ? R.color.fault_warning : R.color.text_primary_dark));
     }
 
     private ReportArtifacts ensureReportArtifacts(ScanReport report) {
@@ -552,12 +567,14 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
         icon.setTextSize(16);
         icon.setTag("icon");
 
-        // Stage name
-        TextView nameText = new TextView(this);
-        LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
+        // Stage name, with the message under it
+        LinearLayout textColumn = new LinearLayout(this);
+        textColumn.setOrientation(LinearLayout.VERTICAL);
+        textColumn.setLayoutParams(new LinearLayout.LayoutParams(
             0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f
-        );
-        nameText.setLayoutParams(nameParams);
+        ));
+
+        TextView nameText = new TextView(this);
         nameText.setText(stageName);
         nameText.setTextColor(getColor(R.color.text_primary_dark));
         nameText.setTextSize(14);
@@ -575,7 +592,9 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
         messageText.setTag("message");
 
         stageLayout.addView(icon);
-        stageLayout.addView(nameText);
+        textColumn.addView(nameText);
+        textColumn.addView(messageText);
+        stageLayout.addView(textColumn);
 
         updateStageStatus(stageLayout, status, null);
 
@@ -597,6 +616,12 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
 
     private void updateStageStatus(LinearLayout stageLayout, String status, String message) {
         TextView icon = stageLayout.findViewWithTag("icon");
+        TextView messageText = stageLayout.findViewWithTag("message");
+
+        if (messageText != null) {
+            messageText.setText(message);
+            messageText.setVisibility(message != null ? View.VISIBLE : View.GONE);
+        }
 
         if (icon != null) {
             switch (status) {

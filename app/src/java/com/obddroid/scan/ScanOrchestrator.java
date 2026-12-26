@@ -197,6 +197,7 @@ public class ScanOrchestrator extends Service {
                 StageResult errorResult = StageResult.failed("Unexpected error: " + e.getMessage(), e);
                 results.add(new StageExecutionRecord(stage, errorResult,
                     System.currentTimeMillis(), 0));
+                notifyProgress(listener -> listener.onStageCompleted(stageIndex, errorResult));
             }
         }
 

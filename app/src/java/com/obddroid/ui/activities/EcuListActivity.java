@@ -699,15 +699,10 @@ public class EcuListActivity extends AppCompatActivity implements EcuManager.Ecu
             return;
         }
 
-        // Get scan history for current VIN
-        String vin = VehicleManager.getInstance(this).getCurrentVIN();
-        if (vin == null || vin.isEmpty()) {
-            showSnackbar("No VIN available", Snackbar.LENGTH_SHORT);
-            return;
-        }
-
-        // Launch baseline scan selection activity
+        // The saved scans of the car on the list; without any VIN the screen still offers Import CSV
         Intent intent = new Intent(this, BaselineScanSelectionActivity.class);
+        intent.putExtra(BaselineScanSelectionActivity.EXTRA_VIN,
+            report.baselineVin(VehicleManager.getInstance(this).getCurrentVIN()));
         baselineScanPicker.launch(intent);
     }
 

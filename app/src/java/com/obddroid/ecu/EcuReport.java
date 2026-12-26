@@ -109,6 +109,17 @@ public final class EcuReport {
         return vin;
     }
 
+    /**
+     * The VIN whose saved scans can be compared with these ECUs: the car they were read from, else
+     * the car connected now, else null.
+     */
+    public String baselineVin(String connectedVin) {
+        if (vin != null) {
+            return vin;
+        }
+        return connectedVin == null || connectedVin.trim().isEmpty() ? null : connectedVin.trim();
+    }
+
     public List<EcuInfo> ecus() {
         return ecus;
     }

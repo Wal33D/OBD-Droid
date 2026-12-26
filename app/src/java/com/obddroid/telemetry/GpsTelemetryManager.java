@@ -6,7 +6,9 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.location.Location;
 import android.location.LocationManager;
+import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 
 import androidx.annotation.MainThread;
@@ -54,6 +56,26 @@ public class GpsTelemetryManager implements LocationListenerCompat {
      */
     private static final long GPS_FIX_CURRENT_NANOS = 5_000_000_000L;
 
+    /**
+     * How long the readings stay after the last fix when no other comes, as in a tunnel: ten fixes
+     * of the GPS missed. Longer than {@link #GPS_FIX_CURRENT_NANOS} and a few of the network's
+     * two-second intervals, so where there is no GPS the network's position can take over first.
+     */
+    static final long READINGS_CURRENT_NANOS = 10_000_000_000L;
+
+    /** How often the age of the last fix is looked at while there are readings from it. */
+    static final long AGE_CHECK_MILLIS = 1000L;
+
+    /** The time and the timer, both of the main thread; a test has its own. */
+    interface Clock {
+        /** Time that also passes while the phone sleeps. */
+        long elapsedNanos();
+
+        void postDelayed(Runnable task, long delayMillis);
+
+        void remove(Runnable task);
+    }
+
     /** Latitude, in degrees. */
     public static final ValueKey LATITUDE = GpsField.LATITUDE.key();
     /** Longitude, in degrees. */
@@ -99,6 +121,10 @@ public class GpsTelemetryManager implements LocationListenerCompat {
     private boolean active = false;
     /** The fix the values are from, or null. */
     private Location shownFix;
+    /** When {@link #shownFix} came, on the {@link #clock}. */
+    private long shownFixNanos;
+    private Clock clock = new PhoneClock();
+    private final Runnable ageCheck = this::dropReadingsOfAnOldFix;
 
     private static GpsTelemetryManager instance;
 
@@ -118,6 +144,11 @@ public class GpsTelemetryManager implements LocationListenerCompat {
 
         // Load custom field definitions from CSV if available
         this.customFields = TelemetryFieldLoader.loadGpsFields(context);
+    }
+
+    /** For tests, while GPS is off; null for the phone's own clock again. */
+    void setClock(@Nullable Clock clock) {
+        this.clock = clock != null ? clock : new PhoneClock();
     }
 
     public boolean isActive() {
@@ -189,8 +220,30 @@ public class GpsTelemetryManager implements LocationListenerCompat {
         if (active) {
             locationManager.removeUpdates(this);
             active = false;
-            shownFix = null;
+            forgetFix();
         }
+    }
+
+    private void forgetFix() {
+        shownFix = null;
+        clock.remove(ageCheck);
+    }
+
+    /**
+     * Fixes can stop without a word while the provider stays on: in a tunnel, or with the app in
+     * the background. The last one is then not where the phone is any more. Looked at every second
+     * and not once after the whole time, because a posted task waits while the phone sleeps.
+     */
+    private void dropReadingsOfAnOldFix() {
+        if (shownFix == null) {
+            return;
+        }
+        if (clock.elapsedNanos() - shownFixNanos < READINGS_CURRENT_NANOS) {
+            clock.postDelayed(ageCheck, AGE_CHECK_MILLIS);
+            return;
+        }
+        forgetFix();
+        dropReadings();
     }
 
     private void dropReadings() {
@@ -291,6 +344,9 @@ public class GpsTelemetryManager implements LocationListenerCompat {
             return;
         }
         shownFix = location;
+        shownFixNanos = clock.elapsedNanos();
+        clock.remove(ageCheck);
+        clock.postDelayed(ageCheck, AGE_CHECK_MILLIS);
         DebugLog.d(TAG, "GPS location update: lat=" + location.getLatitude() + ", lon=" + location.getLongitude());
         updateField(GpsField.LATITUDE, location.getLatitude());
         updateField(GpsField.LONGITUDE, location.getLongitude());
@@ -306,7 +362,7 @@ public class GpsTelemetryManager implements LocationListenerCompat {
     @Override
     public void onProviderDisabled(@NonNull String provider) {
         if (shownFix != null && provider.equals(shownFix.getProvider())) {
-            shownFix = null;
+            forgetFix();
             dropReadings();
         }
     }
@@ -347,6 +403,25 @@ public class GpsTelemetryManager implements LocationListenerCompat {
             return max;
         }
         return value;
+    }
+
+    private static final class PhoneClock implements Clock {
+        private final Handler handler = new Handler(Looper.getMainLooper());
+
+        @Override
+        public long elapsedNanos() {
+            return SystemClock.elapsedRealtimeNanos();
+        }
+
+        @Override
+        public void postDelayed(Runnable task, long delayMillis) {
+            handler.postDelayed(task, delayMillis);
+        }
+
+        @Override
+        public void remove(Runnable task) {
+            handler.removeCallbacks(task);
+        }
     }
 
     private enum GpsField {

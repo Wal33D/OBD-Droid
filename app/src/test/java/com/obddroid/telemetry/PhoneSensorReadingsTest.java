@@ -18,6 +18,9 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 /**
  * What the GPS and motion managers put in the store (obd-2g1m): only what the latest fix says, and
  * the acceleration as the phone measures it. All readings are invented.
@@ -34,13 +37,30 @@ public class PhoneSensorReadingsTest {
     private final GpsTelemetryManager gps = GpsTelemetryManager.get(PHONE);
     private final SensorTelemetryManager motion = SensorTelemetryManager.get(PHONE);
     private final Object screen = new Object();
+    private final FakeClock clock = new FakeClock();
 
     @Before
+    public void setUp() {
+        switchOff();
+        gps.setClock(clock);
+    }
+
     @After
-    public void switchOff() {
+    public void tearDown() {
+        switchOff();
+        gps.setClock(null);
+    }
+
+    private void switchOff() {
         gps.stop();
         motion.stop();
         PHONE.location.missingProviders.clear();
+    }
+
+    private void assertNoGpsReading() {
+        for (ValueKey key : GpsTelemetryManager.valueKeys()) {
+            assertNull(key.toString(), number(key));
+        }
     }
 
     private Double number(ValueKey key) {
@@ -83,9 +103,7 @@ public class PhoneSensorReadingsTest {
         assertMoving(42.25);
         PHONE.location.switchOff(LocationManager.GPS_PROVIDER);
 
-        for (ValueKey key : GpsTelemetryManager.valueKeys()) {
-            assertNull(key.toString(), number(key));
-        }
+        assertNoGpsReading();
         // The network's position is then taken at once
         PHONE.location.deliver(Fix.positionOnly(LocationManager.NETWORK_PROVIDER, 2, 42.5));
         assertEquals(42.5, number(GpsTelemetryManager.LATITUDE), 0.0);
@@ -117,6 +135,76 @@ public class PhoneSensorReadingsTest {
         assertEquals(42.25, number(GpsTelemetryManager.LATITUDE), 0.0);
     }
 
+    @Test
+    public void whenNoFixComesAnyMoreTheReadingsGoAfterTenSeconds() {
+        gps.start(screen);
+        PHONE.location.deliver(Fix.moving(1, 42.25));
+
+        clock.pass(9_999);
+        assertMoving(42.25);
+        clock.pass(1);
+        assertNoGpsReading();
+
+        // GPS is still on, and out of the tunnel the next fix shows them again
+        assertTrue(gps.isActive());
+        assertNotNull(store.definition(SPEED.service(), SPEED.pid(), SPEED.field()));
+        assertEquals(0, clock.tasks.size());
+        PHONE.location.deliver(Fix.moving(60, 42.5));
+        assertMoving(42.5);
+        clock.pass(10_000);
+        assertNoGpsReading();
+    }
+
+    @Test
+    public void eachFixStartsTheTenSecondsAgain() {
+        gps.start(screen);
+        for (int second = 0; second < 60; second += 6) {
+            PHONE.location.deliver(Fix.moving(second, 42.25));
+            assertEquals(1, clock.tasks.size());
+            clock.pass(6_000);
+            assertMoving(42.25);
+        }
+        clock.pass(4_000);
+        assertNoGpsReading();
+    }
+
+    @Test
+    public void aNetworkFixThatIsNotUsedDoesNotKeepTheGpsReadings() {
+        gps.start(screen);
+        PHONE.location.deliver(Fix.moving(10, 42.25));
+        clock.pass(4_000);
+        PHONE.location.deliver(Fix.positionOnly(LocationManager.NETWORK_PROVIDER, 14, 42.5));
+        assertMoving(42.25);
+
+        clock.pass(6_000);
+
+        assertNoGpsReading();
+    }
+
+    @Test
+    public void afterThePhoneSleptTheOldReadingsGoWithinASecond() {
+        gps.start(screen);
+        PHONE.location.deliver(Fix.moving(1, 42.25));
+
+        clock.sleep(600_000);
+        clock.pass(1_000);
+
+        assertNoGpsReading();
+    }
+
+    @Test
+    public void nothingIsTimedOnceGpsIsOff() {
+        gps.start(screen);
+        PHONE.location.deliver(Fix.moving(1, 42.25));
+        gps.release(screen);
+        assertEquals(0, clock.tasks.size());
+
+        gps.start(screen);
+        PHONE.location.deliver(Fix.moving(2, 42.25));
+        PHONE.location.switchOff(LocationManager.GPS_PROVIDER);
+        assertEquals(0, clock.tasks.size());
+    }
+
     // ---- motion ------------------------------------------------------------------------------
 
     @Test
@@ -138,6 +226,46 @@ public class PhoneSensorReadingsTest {
             ValueDefinition definition = store.definition(key.service(), key.pid(), key.field());
             assertEquals(-19.62, definition.min(), 0.0);
             assertEquals(19.62, definition.max(), 0.0);
+        }
+    }
+
+    /** An invented clock; as on a phone, its tasks wait while the phone sleeps. */
+    private static final class FakeClock implements GpsTelemetryManager.Clock {
+        /** What is to run, and how many milliseconds awake from now. */
+        final Map<Runnable, Long> tasks = new LinkedHashMap<>();
+        private long nowMillis = 5_000;
+
+        @Override
+        public long elapsedNanos() {
+            return nowMillis * 1_000_000L;
+        }
+
+        @Override
+        public void postDelayed(Runnable task, long delayMillis) {
+            tasks.put(task, delayMillis);
+        }
+
+        @Override
+        public void remove(Runnable task) {
+            tasks.remove(task);
+        }
+
+        /** The phone is awake for this long. */
+        void pass(long millis) {
+            for (long i = 0; i < millis; i++) {
+                nowMillis++;
+                tasks.replaceAll((task, left) -> left - 1);
+                for (Runnable task : new LinkedHashMap<>(tasks).keySet()) {
+                    if (tasks.get(task) <= 0) {
+                        tasks.remove(task);
+                        task.run();
+                    }
+                }
+            }
+        }
+
+        void sleep(long millis) {
+            nowMillis += millis;
         }
     }
 

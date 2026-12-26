@@ -182,7 +182,6 @@
     <string name="track_mode_best">BEST</string>
     <string name="track_mode_lap_0_0">Lap 0/0</string>
     <string name="track_mode_track_map">Track Map</string>
-    <string name="track_mode_position_start_finish">Position: Start/Finish</string>
     <string name="track_mode_engine_rpm">Engine RPM</string>
     <string name="track_mode_speed">Speed</string>
     <string name="track_mode_telemetry">TELEMETRY</string>

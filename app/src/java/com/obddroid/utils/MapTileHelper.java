@@ -83,7 +83,21 @@ public class MapTileHelper {
         show(imageView, state);
     }
 
-    private static ViewState stateOf(ImageView imageView) {
+    /**
+     * Takes the map off the view: there is no position to show now. A fetch in flight for the view then
+     * draws nothing. Main thread.
+     */
+    public static void clearMap(ImageView imageView) {
+        if (imageView == null) {
+            return;
+        }
+        stateOf(imageView).wanted = null;
+        if (imageView.getDrawable() != null) {
+            imageView.setImageDrawable(null);
+        }
+    }
+
+    static ViewState stateOf(ImageView imageView) {
         Object tag = imageView.getTag(R.id.map_tile_state);
         if (tag instanceof ViewState) {
             return (ViewState) tag;
@@ -242,7 +256,7 @@ public class MapTileHelper {
     }
 
     /** What an ImageView wants from this helper; kept in its {@code R.id.map_tile_state} tag. Main thread. */
-    private static final class ViewState {
+    static final class ViewState {
         MapTileWindow wanted;
         boolean fetching;
     }

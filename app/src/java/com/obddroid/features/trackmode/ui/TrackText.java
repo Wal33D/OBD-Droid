@@ -1,5 +1,7 @@
 package com.obddroid.features.trackmode.ui;
 
+import android.location.Location;
+
 import com.obddroid.features.trackmode.data.LapTime;
 import com.obddroid.features.trackmode.data.TrackSession;
 import com.obddroid.link.decode.Units;
@@ -7,8 +9,8 @@ import com.obddroid.link.decode.Units;
 import java.util.Locale;
 
 /**
- * Speeds and distances as Track Mode writes them, in the units of the Units setting. Sessions, laps and
- * telemetry stay in km/h and meters.
+ * Speeds, distances and the position as Track Mode writes them, in the units of the Units setting.
+ * Sessions, laps and telemetry stay in km/h and meters.
  */
 public final class TrackText {
 
@@ -33,6 +35,12 @@ public final class TrackText {
     public static String distance(double meters, Units.UnitSystem system) {
         Units.Measurement m = Units.convert(meters / 1000.0, "km", system);
         return String.format(Locale.getDefault(), "%.2f %s", m.value, m.unit);
+    }
+
+    /** The position on the map card; null (no position now) is "--", never the last one. */
+    public static String position(Location location) {
+        return location == null ? ReadingText.NONE : String.format(Locale.US, "Lat: %.6f, Lon: %.6f",
+                location.getLatitude(), location.getLongitude());
     }
 
     /** The dialog at the end of a session. */

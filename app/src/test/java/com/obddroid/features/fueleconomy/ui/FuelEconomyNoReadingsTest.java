@@ -41,6 +41,10 @@ public class FuelEconomyNoReadingsTest {
             }
 
             @Override
+            public void onCalibrationSaved() {
+            }
+
+            @Override
             public void showSnackbar(String message, int duration) {
                 messages.add(message);
             }

@@ -13,6 +13,7 @@ import com.obddroid.connection.LinkService;
 import com.obddroid.custompid.CustomPidLoader;
 import com.obddroid.legacybridge.LinkSettings;
 import com.obddroid.services.VehicleManager;
+import com.obddroid.services.discovery.DiscoveryManager;
 import com.obddroid.ui.activities.SettingsActivity;
 import com.obddroid.ui.settings.AppSettingsActivity;
 import com.obddroid.utils.EdgeToEdgeInsets;
@@ -33,6 +34,7 @@ public class ObdDroidApplication extends Application {
         VehicleManager.getInstance().followAdapter(LinkService.get());
         // The custom PIDs belong in the value store whichever screen opens first.
         CustomPidLoader.getInstance(this).reload();
+        DiscoveryManager.deleteLeftoverLogs(this);
         registerActivityLifecycleCallbacks(new SettingsCallbacks());
     }
 

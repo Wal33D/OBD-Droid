@@ -14,7 +14,8 @@ import java.util.logging.Logger;
 
 /**
  * The live OBD values the fuel economy screen reads from the app's {@link ValueStore} (Service 01,
- * metric units), each with a fallback when the PID has no value yet.
+ * metric units). Without a value, what the screen shows is NaN or null, and what only goes into the fuel
+ * rate has a fallback.
  */
 final class FuelObdReader {
 
@@ -37,12 +38,12 @@ final class FuelObdReader {
         this.store = store;
     }
 
-    /** Vehicle speed (PID 0x0D) in mph; 0 without data. */
+    /** Vehicle speed (PID 0x0D) in mph; NaN without data, 0 only when the car says so. */
     float speedMph() {
         Double kmh = LiveValues.number(store, 0x0D);
         if (kmh == null) {
-            log.fine("Speed: returning 0 (no data)");
-            return 0f;
+            log.fine("Speed: no data");
+            return Float.NaN;
         }
         float mph = kmh.floatValue() * 0.621371f;
         log.fine("Speed: " + kmh + " km/h = " + mph + " mph");
@@ -51,6 +52,9 @@ final class FuelObdReader {
 
     /** When the newest vehicle speed (PID 0x0D) arrived, on the store's clock; -1 without data. */
     long speedAtMillis() {
+        if (!LiveValues.has(store, 0x0D)) {
+            return -1L;
+        }
         long newest = -1L;
         for (DecodedValue v : store.values(LiveValues.SERVICE_01, 0x0D)) {
             if (v.hasNumber()) {
@@ -60,17 +64,12 @@ final class FuelObdReader {
         return newest;
     }
 
-    /** The engine speed (PID 0x0C) has a value. */
-    boolean hasRpm() {
-        return LiveValues.has(store, 0x0C);
-    }
-
-    /** Engine speed (PID 0x0C); 800 (idle) without data. */
+    /** Engine speed (PID 0x0C); NaN without data. */
     float rpm() {
         Double rpm = LiveValues.number(store, 0x0C);
         if (rpm == null) {
-            log.fine("RPM: returning 800 (default idle)");
-            return 800f;
+            log.fine("RPM: no data");
+            return Float.NaN;
         }
         return rpm.floatValue();
     }
@@ -85,10 +84,10 @@ final class FuelObdReader {
         return load.floatValue();
     }
 
-    /** Throttle position (PID 0x11) in percent; 0 without data. */
+    /** Throttle position (PID 0x11) in percent; NaN without data. */
     float throttle() {
         Double throttle = LiveValues.number(store, 0x11);
-        return throttle != null ? throttle.floatValue() : 0f;
+        return throttle != null ? throttle.floatValue() : Float.NaN;
     }
 
     /**

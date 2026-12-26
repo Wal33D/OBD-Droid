@@ -42,6 +42,22 @@ public class LiveValuesTest {
         assertTrue(LiveValues.has(store, 0x0C));
     }
 
+    /** obd-427w: the store keeps the last reading of a PID that stopped answering. */
+    @Test
+    public void numberIsNullWhileThePidDoesNotAnswer() {
+        ValueKey key = ValueKey.of(0x01, 0x0C, "rpm");
+        store.put(value(0x0C, "rpm", 1500));
+        store.markUnavailable(0x01, 0x0C);
+        assertNull(LiveValues.number(store, 0x0C));
+        assertNull(LiveValues.number(store, key));
+        assertFalse(LiveValues.has(store, 0x0C));
+
+        store.put(value(0x0C, "rpm", 1600));
+        assertEquals(1600.0, LiveValues.number(store, 0x0C), 0.0);
+        assertEquals(1600.0, LiveValues.number(store, key), 0.0);
+        assertTrue(LiveValues.has(store, 0x0C));
+    }
+
     @Test
     public void numberSkipsTextValues() {
         store.put(DecodedValue.computed(0x01, 0x0C, "rpm", "RPM", "", 0, Double.NaN, "n/a"));

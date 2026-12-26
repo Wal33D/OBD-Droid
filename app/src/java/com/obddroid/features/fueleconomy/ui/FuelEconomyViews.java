@@ -46,7 +46,7 @@ final class FuelEconomyViews {
     private float rangeMiles = Float.NaN;
     private float fuelFlowGalH = Float.NaN;
     private float throttlePercent = Float.NaN;
-    private float speedMph = 0f;
+    private float speedMph = Float.NaN;
 
     FuelEconomyViews(Activity activity, FuelUnits units) {
         this.activity = activity;
@@ -125,15 +125,17 @@ final class FuelEconomyViews {
         timeToEmptyValue.setText(text);
     }
 
-    /** Stopped (below 1 mph, shown as 0, fuel economy paused) or moving, with the speed and a colored dot. */
+    /**
+     * Stopped (below 1 mph, shown as 0, fuel economy paused), moving, or no speed reading (NaN), with the
+     * speed and a colored dot.
+     */
     void showVehicleStatus(float mph) {
-        boolean stopped = mph < FuelEconomyTracker.MIN_SPEED_MPH;
-        speedMph = stopped ? 0f : mph;
-        vehicleStatusText.setText(stopped ? R.string.fuel_economy_vehicle_stopped
-            : R.string.fuel_economy_vehicle_moving);
+        VehicleStatus status = VehicleStatus.of(mph);
+        speedMph = status == VehicleStatus.STOPPED ? 0f : mph;
+        vehicleStatusText.setText(status.text);
         vehicleSpeedValue.setText(FuelEconomyFormat.speed(speedMph, units));
         vehicleStatusIndicator.setBackgroundTintList(ColorStateList.valueOf(
-            ContextCompat.getColor(activity, stopped ? R.color.fault_warning : R.color.fault_success)));
+            ContextCompat.getColor(activity, status.color)));
     }
 
     /** The three bars: 0-5 min, 0-30 min and 0-3 h averages. */

@@ -5,9 +5,10 @@ import com.obddroid.features.fueleconomy.data.FuelEconomyDataManager.HistoricalD
 
 /**
  * What the fuel economy screen shows for the readings of this moment, and the only place that adds
- * them to the averages. Below 1 mph MPG is paused and the fuel flow is the idle flow; without
- * readings there is neither, and without a fuel level no range or time to empty. The averages belong
- * to one car: another one starts empty. No views, so it can be unit tested; used on the main thread.
+ * them to the averages. Below 1 mph MPG is paused and the fuel flow is the idle flow; without a
+ * speed there is neither, as the car may be moving, nor without an engine speed, and without a fuel
+ * level no range or time to empty. The averages belong to one car: another one starts empty. No
+ * views, so it can be unit tested; used on the main thread.
  */
 final class FuelEconomyTracker {
 
@@ -83,11 +84,14 @@ final class FuelEconomyTracker {
     /** Takes the current readings into the averages and returns what to show. */
     Reading update() {
         float speed = obd.speedMph();
+        float rpm = obd.rpm();
         float flow = Float.NaN;
         float instantMpg = Float.NaN;
 
-        if (speed >= MIN_SPEED_MPH) {
-            flow = rate.fuelRateGalH(obd.rpm(), obd.engineLoad(), speed);
+        if (Float.isNaN(speed) || Float.isNaN(rpm)) {
+            averages.pause();
+        } else if (speed >= MIN_SPEED_MPH) {
+            flow = rate.fuelRateGalH(rpm, obd.engineLoad(), speed);
             averages.addReading(obd.speedAtMillis(), speed, flow);
             if (flow > 0.01f) {
                 // Cap unrealistic values (sometimes calculations go wild)
@@ -95,10 +99,7 @@ final class FuelEconomyTracker {
             }
         } else {
             averages.pause();
-            if (obd.hasRpm()) {
-                float rpm = obd.rpm();
-                flow = rpm > 0 ? rate.fuelRateGalH(rpm, obd.engineLoad(), speed) : 0f;
-            }
+            flow = rpm > 0 ? rate.fuelRateGalH(rpm, obd.engineLoad(), speed) : 0f;
         }
         Float fuelLevel = obd.fuelLevelPercent();
         return new Reading(flow, instantMpg, fuelLevel != null ? fuelLevel : Float.NaN,

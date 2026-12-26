@@ -87,6 +87,21 @@ public class FuelUnitsTest {
         assertEquals(30.0, imperial.getJSONObject("historicalAverages").getDouble("recentMpg"), 0.001);
     }
 
+    /** obd-boy9 */
+    @Test
+    public void aSpeedThatIsNotKnownIsNotSavedAsZero() throws Exception {
+        FuelEconomyReportExporter.Snapshot snapshot = snapshot();
+        snapshot.vehicleSpeedMph = Float.NaN;
+        assertRow(FuelEconomyReportExporter.csvText(snapshot, METRIC, ""), "Vehicle Speed (km/h),N/A");
+        assertFalse(FuelEconomyReportExporter.json(snapshot, METRIC, new Date())
+                .getJSONObject("metrics").has("vehicleSpeedKmh"));
+
+        snapshot.vehicleSpeedMph = 0f;
+        assertRow(FuelEconomyReportExporter.csvText(snapshot, METRIC, ""), "Vehicle Speed (km/h),0.00");
+        assertEquals(0.0, FuelEconomyReportExporter.json(snapshot, METRIC, new Date())
+                .getJSONObject("metrics").getDouble("vehicleSpeedKmh"), 0.0);
+    }
+
     /** obd-z8di: local time was written with a 'Z', which says UTC. */
     @Test
     public void theJsonTimeIsTheMomentOfTheExport() throws Exception {

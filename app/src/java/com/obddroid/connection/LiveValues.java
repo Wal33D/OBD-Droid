@@ -41,9 +41,13 @@ public final class LiveValues {
 
     /**
      * The newest number stored for a Service 01 PID, from any field and ECU, in metric units;
-     * null when none has arrived. For the single-value PIDs the screens read (speed, RPM, load).
+     * null when none has arrived or the PID stopped answering (the store keeps its last reading, which
+     * is not live). For the single-value PIDs the screens read (speed, RPM, load).
      */
     public static Double number(ValueStore store, int pid) {
+        if (store.isUnavailable(SERVICE_01, pid)) {
+            return null;
+        }
         DecodedValue newest = null;
         long newestAt = Long.MIN_VALUE;
         for (DecodedValue v : store.values(SERVICE_01, pid)) {
@@ -64,13 +68,16 @@ public final class LiveValues {
         return number(LinkService.get().values(), pid);
     }
 
-    /** True when a number is stored for the PID. */
+    /** True when the PID has a live number, as {@link #number(ValueStore, int)} reads it. */
     public static boolean has(ValueStore store, int pid) {
         return number(store, pid) != null;
     }
 
-    /** The newest number stored for the key's field from any ECU, or null. */
+    /** The newest number stored for the key's field from any ECU, or null, also when its PID stopped answering. */
     public static Double number(ValueStore store, ValueKey key) {
+        if (store.isUnavailable(key.service(), key.pid())) {
+            return null;
+        }
         DecodedValue v = store.latest(key.service(), key.pid(), key.field());
         return v != null && v.hasNumber() ? v.value() : null;
     }

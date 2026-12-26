@@ -46,7 +46,7 @@
                             android:layout_height="12dp"
                             android:layout_marginEnd="@dimen/spacing_small"
                             android:background="@drawable/circle_indicator"
-                            android:backgroundTint="@color/fault_warning" />
+                            android:backgroundTint="@color/text_secondary_dark" />
 
                         <!-- Status Text -->
                         <TextView
@@ -54,7 +54,7 @@
                             android:layout_width="0dp"
                             android:layout_weight="1"
                             android:layout_height="wrap_content"
-                            android:text="@string/fuel_economy_vehicle_stopped"
+                            android:text="@string/fuel_economy_no_speed_reading"
                             android:textSize="@dimen/text_small_value"
                             android:textColor="@color/text_primary_dark" />
 

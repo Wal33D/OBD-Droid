@@ -70,6 +70,19 @@ public class FuelEconomyTrackerTest {
         assertEquals(0f, tracker.update().fuelFlowGalH, 0f);
     }
 
+    /** obd-boy9: without a speed the car may be moving, so the flow is not that of a standing car. */
+    @Test
+    public void anUnknownSpeedIsNotAStandingCar() {
+        put(0x0C, 2500);
+        FuelEconomyTracker.Reading unknown = tracker.update();
+
+        assertTrue(Float.isNaN(unknown.fuelFlowGalH));
+        assertTrue(Float.isNaN(unknown.instantMpg));
+
+        put(0x0D, 0);
+        assertEquals("a real zero is", flow, tracker.update().fuelFlowGalH, 0f);
+    }
+
     @Test
     public void disconnectedShowsNoFlowAndNoInstantMpg() {
         drive(60, 3f);
@@ -144,6 +157,46 @@ public class FuelEconomyTrackerTest {
 
         // One second at 1 gal/h after 59 at 3
         assertEquals(MPH_96_KMH / 3f, reading.averageMpg(), 0.5f);
+    }
+
+    /** obd-427w: the store keeps the last speed, engine speed and fuel level. */
+    @Test
+    public void pidsThatStoppedAnsweringShowNothingUntilTheyAnswerAgain() {
+        put(0x2F, 60);
+        drive(60, 3f);
+
+        for (int pid : new int[]{0x0C, 0x0D, 0x2F}) {
+            store.markUnavailable(0x01, pid);
+        }
+        FuelEconomyTracker.Reading silent = tracker.update();
+        assertTrue(Float.isNaN(silent.fuelFlowGalH));
+        assertTrue(Float.isNaN(silent.instantMpg));
+        assertTrue(Float.isNaN(silent.fuelLevelPercent));
+        assertTrue(Float.isNaN(silent.rangeMiles(16f)));
+        assertEquals("--", silent.timeToEmpty(16f));
+
+        put(0x2F, 55);
+        FuelEconomyTracker.Reading back = drive(1, 3f);
+        assertEquals(MPH_96_KMH / 3f, back.instantMpg, 0.001f);
+        assertEquals(55f, back.fuelLevelPercent, 0f);
+    }
+
+    /** obd-427w: no engine speed is made up for a moving car, on the screen or in the averages. */
+    @Test
+    public void drivingWithoutAnEngineSpeedShowsNoFlowAndAddsNothing() {
+        drive(60, 3f);
+        store.markUnavailable(0x01, 0x0C);
+        flow = 0.3f;
+        FuelEconomyTracker.Reading reading = null;
+        for (int i = 0; i < 60; i++) {
+            now += 1000;
+            put(0x0D, 96);
+            reading = tracker.update();
+        }
+
+        assertTrue(Float.isNaN(reading.fuelFlowGalH));
+        assertTrue(Float.isNaN(reading.instantMpg));
+        assertEquals(MPH_96_KMH / 3f, reading.averageMpg(), 0.01f);
     }
 
     @Test

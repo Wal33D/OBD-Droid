@@ -415,6 +415,7 @@
     <string name="remote_telemetry_status_title">Remote Telemetry Status</string>
     <string name="remote_telemetry_status_never">No remote telemetry attempts yet</string>
     <string name="remote_telemetry_status_waiting_for_data">Remote telemetry initialized, waiting for new data</string>
+    <string name="remote_telemetry_status_choose_again">Nothing is shared. This version does not know the values you chose before. Choose the values to send again, then turn Remote Telemetry off and on.</string>
     <string name="remote_telemetry_status_publish_success">Last remote telemetry upload succeeded</string>
     <string name="remote_telemetry_status_failure">Last remote telemetry upload failed at %1$s: %2$s</string>
     <string name="remote_telemetry_status_success">Last remote telemetry upload succeeded at %1$s</string>

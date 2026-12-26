@@ -130,9 +130,16 @@ public class RemoteTelemetryManager {
             TimeUnit.SECONDS
         );
 
-        recordStatus(STATUS_IDLE, appContext.getString(R.string.remote_telemetry_status_waiting_for_data));
+        recordStatus(STATUS_IDLE, appContext.getString(startedMessage(selectedMnemonics)));
         active = true;
         return true;
+    }
+
+    /** What the status, which the settings screen shows, says when sharing starts. */
+    static int startedMessage(Set<String> selected) {
+        return RemoteTelemetrySelection.mustChooseAgain(selected)
+                ? R.string.remote_telemetry_status_choose_again
+                : R.string.remote_telemetry_status_waiting_for_data;
     }
 
     public void stop() {

@@ -5,12 +5,15 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
+import com.obddroid.R;
+import com.obddroid.connection.MemoryPreferences;
 import com.obddroid.link.Clock;
 import com.obddroid.link.decode.PidTable;
 import com.obddroid.link.value.ValueDefinition;
 import com.obddroid.link.value.ValueKey;
 import com.obddroid.link.value.ValueStore;
 import com.obddroid.ui.model.ValueKeys;
+import com.obddroid.ui.settings.ValueChoices;
 
 import org.junit.Test;
 
@@ -91,5 +94,79 @@ public class RemoteTelemetrySelectionTest {
         assertSame(current, RemoteTelemetrySelection.migrate(current, store));
         Set<String> empty = Collections.emptySet();
         assertSame(empty, RemoteTelemetrySelection.migrate(empty, store));
+    }
+
+    // ---- a selection with nothing left to share (obd-0bkq) ---------------------------------
+
+    private static final String SETTING = RemoteTelemetryManager.PREF_SELECTED_ITEMS;
+
+    private final MemoryPreferences settings = new MemoryPreferences();
+
+    /** What one start of sharing reads from the settings. */
+    private Set<String> start() {
+        return RemoteTelemetrySelection.load(settings, store);
+    }
+
+    private int sharedCount(Set<String> selected) {
+        int n = 0;
+        for (ValueDefinition d : RemoteTelemetrySelection.choices(store)) {
+            if (RemoteTelemetrySelection.isShared(selected, d.mnemonic(), d.key())) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    @Test
+    public void onlyUnknownOldKeysShareNothingAlsoAfterASecondStart() {
+        settings.with(SETTING, set("6B.0.0", "FE.1.0"));
+        for (int i = 1; i <= 2; i++) {
+            Set<String> selected = start();
+            assertEquals("start " + i, 0, sharedCount(selected));
+            assertFalse("start " + i, RemoteTelemetrySelection.isShared(selected, "05_VALUE",
+                    new ValueKey(0x01, 0x05, "value", 0x7E8)));
+            assertEquals("start " + i, R.string.remote_telemetry_status_choose_again,
+                    RemoteTelemetryManager.startedMessage(selected));
+        }
+        assertEquals("saved once", 1, settings.writes);
+    }
+
+    @Test
+    public void aMixOfOldKeysSharesTheKnownOnesOnly() {
+        settings.with(SETTING, set("6B.0.0", "05.0.0"));
+        for (int i = 1; i <= 2; i++) {
+            Set<String> selected = start();
+            assertEquals(set("01/05/value"), selected);
+            assertEquals(1, sharedCount(selected));
+            assertEquals(R.string.remote_telemetry_status_waiting_for_data,
+                    RemoteTelemetryManager.startedMessage(selected));
+        }
+    }
+
+    @Test
+    public void anEmptyOrMissingSelectionStillSharesEverything() {
+        int all = RemoteTelemetrySelection.choices(store).size();
+        assertEquals(all, sharedCount(start()));
+        settings.with(SETTING, Collections.<String>emptySet());
+        assertEquals(all, sharedCount(start()));
+        assertEquals(all, sharedCount(start()));
+        assertEquals(R.string.remote_telemetry_status_waiting_for_data,
+                RemoteTelemetryManager.startedMessage(start()));
+        assertEquals(0, settings.writes);
+    }
+
+    @Test
+    public void theMarkerMatchesNoValueWhateverItsMnemonic() {
+        assertFalse(RemoteTelemetrySelection.isShared(set(RemoteTelemetrySelection.CHOOSE_AGAIN),
+                RemoteTelemetrySelection.CHOOSE_AGAIN, ValueKey.of(0x01, 0x05, "value")));
+    }
+
+    @Test
+    public void choosingValuesOnTheSettingsScreenDropsTheMarker() {
+        settings.with(SETTING, set("6B.0.0"));
+        Set<String> selected = start();
+        ValueChoices choices = ValueChoices.of(store);
+        assertTrue(choices.selection(selected).isEmpty());
+        assertEquals(set("01/05/value"), choices.toSaved(set("01/05/value"), selected));
     }
 }

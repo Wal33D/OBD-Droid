@@ -433,7 +433,7 @@ public class CustomPidManagerActivity extends AppCompatActivity {
                 reader.close();
                 inputStream.close();
 
-                showImported(pidManager.importFromCSV(csv.toString()), " PIDs from CSV");
+                showImported(pidManager.importFromCSV(csv.toString()), "CSV");
                 refreshPidList();
                 notifyCustomPidsChanged();
             }
@@ -442,14 +442,18 @@ public class CustomPidManagerActivity extends AppCompatActivity {
         }
     }
 
-    private void showImported(CustomPidManager.ImportResult result, String what) {
-        String message = "Imported " + result.imported + what;
-        if (result.stopReason != null && result.imported == 0) {
-            message = "Nothing was imported: " + result.stopReason;
-        } else if (result.stopReason != null) {
-            message += ". The rest was not imported: " + result.stopReason;
+    /** Says what an import did. What is missing is in a dialog: a toast cuts a long text off. */
+    private void showImported(CustomPidManager.ImportResult result, String format) {
+        String message = result.message(format);
+        if (result.isComplete()) {
+            Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+            return;
         }
-        Toast.makeText(this, message, result.stopReason == null ? Toast.LENGTH_SHORT : Toast.LENGTH_LONG).show();
+        new AlertDialog.Builder(this)
+                .setTitle("Import Custom PIDs")
+                .setMessage(message)
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
     }
 
     private void importFromJSONFile(Uri uri) {
@@ -465,7 +469,7 @@ public class CustomPidManagerActivity extends AppCompatActivity {
                 reader.close();
                 inputStream.close();
 
-                showImported(pidManager.importFromJSON(content.toString()), " PIDs from JSON");
+                showImported(pidManager.importFromJSON(content.toString()), "JSON");
                 refreshPidList();
                 notifyCustomPidsChanged();
             }

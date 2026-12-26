@@ -13,8 +13,12 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import com.obddroid.utils.DebugLog;
 
 /**
@@ -26,8 +30,17 @@ import com.obddroid.utils.DebugLog;
 public class CustomPidManager {
     private static final String TAG = "CustomPidManager";
 
+    /** The columns of a CSV from an earlier version of the app. */
+    private static final String OLD_CSV_HEADER = "Name,PID Hex,Formula,Units,Make,Model,Years,Description";
+    private static final int OLD_CSV_COLUMNS = 8;
+
     /** The first line of an exported CSV. */
-    private static final String CSV_HEADER = "Name,PID Hex,Formula,Units,Make,Model,Years,Description";
+    private static final String CSV_HEADER = OLD_CSV_HEADER + ",Minimum,Maximum,Update Period (ms),Enabled";
+    private static final int CSV_COLUMNS = 12;
+
+    /** The fields of an exported JSON object, in the order of the CSV columns. */
+    private static final String[] JSON_KEYS = {"name", "pid_hex", "formula", "units", "make", "model", "years",
+            "description", "min_value", "max_value", "update_period", "enabled"};
 
     private final CustomPidDatabase database;
     private final SharedPreferences settings;
@@ -337,16 +350,10 @@ public class CustomPidManager {
         csv.append(CSV_HEADER).append("\n");
 
         for (CustomPid pid : getAllPids()) {
-            csv.append(String.format("\"%s\",\"%s\",\"%s\",\"%s\",\"%s\",\"%s\",\"%s\",\"%s\"\n",
-                    escapeCSV(pid.getName()),
-                    pid.getPidHex(),
-                    pid.getFormula(),
-                    pid.getUnits(),
-                    escapeCSV(pid.getVehicleMake()),
-                    escapeCSV(pid.getVehicleModel()),
-                    escapeCSV(pid.getVehicleYears()),
-                    escapeCSV(pid.getDescription())
-            ));
+            CustomPidCsv.append(csv, pid.getName(), pid.getPidHex(), pid.getFormula(), pid.getUnits(),
+                    pid.getVehicleMake(), pid.getVehicleModel(), pid.getVehicleYears(), pid.getDescription(),
+                    String.valueOf(pid.getMinValue()), String.valueOf(pid.getMaxValue()),
+                    String.valueOf(pid.getUpdatePeriod()), String.valueOf(pid.isEnabled()));
         }
 
         return csv.toString();
@@ -367,6 +374,10 @@ public class CustomPidManager {
             json.put("model", orEmpty(pid.getVehicleModel()));
             json.put("years", orEmpty(pid.getVehicleYears()));
             json.put("description", orEmpty(pid.getDescription()));
+            json.put("min_value", pid.getMinValue());
+            json.put("max_value", pid.getMaxValue());
+            json.put("update_period", pid.getUpdatePeriod());
+            json.put("enabled", pid.isEnabled());
             array.put(json);
         }
         return array.toString(2);
@@ -376,31 +387,83 @@ public class CustomPidManager {
     public static final class ImportResult {
         /** How many PIDs were added. */
         public final int imported;
+        /** How many PIDs were left out because they were there before the import. */
+        public final int alreadyThere;
+        /** For each PID that could not be added: where it is in the file, and why. */
+        public final List<String> skipped;
         /** Why the import stopped before the end of the file, or null if it did not. */
         public final String stopReason;
 
-        ImportResult(int imported, String stopReason) {
+        ImportResult(int imported, int alreadyThere, List<String> skipped, String stopReason) {
             this.imported = imported;
+            this.alreadyThere = alreadyThere;
+            this.skipped = Collections.unmodifiableList(skipped);
             this.stopReason = stopReason;
+        }
+
+        /** True if every PID of the file is in the app now. */
+        public boolean isComplete() {
+            return skipped.isEmpty() && stopReason == null;
+        }
+
+        /**
+         * The result in words, for the user.
+         *
+         * @param format the format of the file, "CSV" or "JSON"
+         */
+        public String message(String format) {
+            StringBuilder message = new StringBuilder();
+            if (imported == 0 && !isComplete()) {
+                message.append("Nothing was imported.");
+            } else {
+                message.append("Imported ").append(imported).append(" PIDs from ").append(format).append('.');
+            }
+            if (alreadyThere > 0) {
+                message.append(' ').append(alreadyThere).append(alreadyThere == 1 ? " was" : " were")
+                        .append(" already there.");
+            }
+            if (!skipped.isEmpty()) {
+                message.append("\n\nSkipped ").append(skipped.size()).append(':');
+                for (String reason : skipped) {
+                    message.append('\n').append(reason);
+                }
+            }
+            if (stopReason != null) {
+                message.append("\n\nThe import stopped: ").append(stopReason);
+            }
+            return message.toString();
         }
     }
 
     /**
-     * Import PIDs from CSV format. A line that cannot be added is skipped; the import stops when
-     * there is no room for another PID.
+     * Import PIDs from CSV format, also from a file of an earlier version, which has no columns for
+     * the limits, the update period and the on/off state. A row that cannot be added is skipped,
+     * and so is a PID that is there already; the import stops when there is no room for another PID.
      */
     public ImportResult importFromCSV(String csv) {
-        List<CustomPid> pids = new ArrayList<>();
-        String[] lines = csv.split("\n");
+        Import run = new Import();
+        List<CustomPidCsv.Row> rows = CustomPidCsv.read(csv);
+        // Text after the 8th column of an older file is not a setting
+        boolean withSettings = !rows.isEmpty() && rows.get(0).fields.size() >= CSV_COLUMNS;
 
-        for (int i = 1; i < lines.length; i++) { // Skip header
-            String[] parts = parseCSVLine(lines[i]);
-            if (parts.length >= 8) {
-                pids.add(createPid(parts[0], parts[1], parts[2], parts[3],
-                        parts[4], parts[5], parts[6], parts[7]));
+        for (int i = 0; i < rows.size() && run.stopReason == null; i++) {
+            CustomPidCsv.Row row = rows.get(i);
+            int columns = row.fields.size();
+            if (!row.closed) {
+                run.stopReason = "a quote in the row that starts in line " + row.line + " is not closed";
+            } else if (i > 0 && columns < OLD_CSV_COLUMNS) { // The first row is the header
+                run.skipped.add("Line " + row.line + ": " + columns + " columns instead of "
+                        + (withSettings ? CSV_COLUMNS : OLD_CSV_COLUMNS));
+            } else if (i > 0) {
+                String[] fields = new String[CSV_COLUMNS];
+                for (int column = 0; column < CSV_COLUMNS; column++) {
+                    boolean given = column < columns && (withSettings || column < OLD_CSV_COLUMNS);
+                    fields[column] = given ? row.fields.get(column) : "";
+                }
+                run.add("Line " + row.line, fields);
             }
         }
-        return addImported(pids);
+        return run.result();
     }
 
     /**
@@ -410,29 +473,126 @@ public class CustomPidManager {
      */
     public ImportResult importFromJSON(String text) {
         String content = text.trim();
-        if (content.startsWith(CSV_HEADER)) {
+        if (content.startsWith(OLD_CSV_HEADER)) {
             return importFromCSV(content);
         }
 
-        List<CustomPid> pids = new ArrayList<>();
+        List<String[]> pids = new ArrayList<>();
         try {
             JSONArray array = new JSONArray(content);
             for (int i = 0; i < array.length(); i++) {
                 JSONObject json = array.getJSONObject(i);
-                pids.add(createPid(text(json, "name"), text(json, "pid_hex"), text(json, "formula"),
-                        text(json, "units"), text(json, "make"), text(json, "model"),
-                        text(json, "years"), text(json, "description")));
+                String[] fields = new String[JSON_KEYS.length];
+                for (int key = 0; key < JSON_KEYS.length; key++) {
+                    fields[key] = text(json, JSON_KEYS[key]);
+                }
+                pids.add(fields);
             }
         } catch (JSONException e) {
             Log.w(TAG, "Not a JSON list of custom PIDs", e);
-            return new ImportResult(0, "The file is not a JSON list of custom PIDs");
+            return new ImportResult(0, 0, new ArrayList<>(), "The file is not a JSON list of custom PIDs");
         }
-        return addImported(pids);
+
+        Import run = new Import();
+        for (int i = 0; i < pids.size() && run.stopReason == null; i++) {
+            run.add("Entry " + (i + 1), pids.get(i));
+        }
+        return run.result();
     }
 
-    /** A text field of an imported PID; empty if it is missing or null. */
+    /** A field of an imported PID as text; empty if it is missing or null. */
     private static String text(JSONObject json, String key) {
         return json.isNull(key) ? "" : json.optString(key, "");
+    }
+
+    /** One import: adds the PIDs of a file one by one and counts what happened to them. */
+    private final class Import {
+        /**
+         * The PIDs that were there before. Two PIDs of the file are not compared with each other:
+         * they can be for different vehicles, and a backup gives back what was saved.
+         */
+        private final Set<List<String>> before = new HashSet<>();
+        private final List<String> skipped = new ArrayList<>();
+        private int imported;
+        private int alreadyThere;
+        private String stopReason;
+
+        Import() {
+            for (CustomPid pid : getAllPids()) {
+                before.add(identity(pid));
+            }
+        }
+
+        /**
+         * @param where  the place in the file, for the message
+         * @param fields the texts of the CSV columns
+         */
+        void add(String where, String[] fields) {
+            try {
+                CustomPid pid = createPid(fields[0], fields[1], fields[2], fields[3],
+                        fields[4], fields[5], fields[6], fields[7]);
+                pid.setMinValue(number("minimum", fields[8], pid.getMinValue()));
+                pid.setMaxValue(number("maximum", fields[9], pid.getMaxValue()));
+                pid.setUpdatePeriod(number("update period", fields[10], pid.getUpdatePeriod()));
+                pid.setEnabled(onOff(fields[11], pid.isEnabled()));
+                if (before.contains(identity(pid))) {
+                    alreadyThere++;
+                    return;
+                }
+                addPid(pid);
+                imported++;
+            } catch (CustomPidNumbers.NoneLeftException e) {
+                stopReason = e.getMessage();
+            } catch (Exception e) {
+                Log.w(TAG, "Failed to import PID: " + where, e);
+                skipped.add(where + " (" + fields[0] + "): "
+                        + (e.getMessage() == null ? "it could not be saved" : e.getMessage()));
+            }
+        }
+
+        ImportResult result() {
+            Log.i(TAG, "Imported " + imported + " PIDs, " + alreadyThere + " already there, "
+                    + skipped.size() + " skipped");
+            return new ImportResult(imported, alreadyThere, skipped, stopReason);
+        }
+    }
+
+    /** What makes two PIDs the same one for an import: name, request and formula. */
+    private static List<String> identity(CustomPid pid) {
+        String request = orEmpty(pid.getPidHex());
+        if (CustomPidRequest.refusal(request) == null) {
+            request = CustomPidRequest.wireRequest(request);
+        }
+        return Arrays.asList(orEmpty(pid.getName()), request, orEmpty(pid.getFormula()));
+    }
+
+    /** A whole number of an imported PID; the default if the field is empty. */
+    private static int number(String what, String text, int defaultValue) {
+        String digits = text.trim();
+        if (digits.isEmpty()) {
+            return defaultValue;
+        }
+        try {
+            return Integer.parseInt(digits);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(what + " \"" + digits + "\" is not a whole number");
+        }
+    }
+
+    /** The on/off state of an imported PID; the default if the field is empty. */
+    private static boolean onOff(String text, boolean defaultValue) {
+        switch (text.trim().toLowerCase(Locale.ROOT)) {
+            case "":
+                return defaultValue;
+            case "true":
+            case "1":
+                return true;
+            case "false":
+            case "0":
+                return false;
+            default:
+                throw new IllegalArgumentException("enabled \"" + text.trim() + "\" is not true or false");
+        }
     }
 
     /**
@@ -446,59 +606,6 @@ public class CustomPidManager {
         pid.setVehicleYears(years);
         pid.setDescription(description);
         return pid;
-    }
-
-    /** Adds PIDs read from a file. One that is refused is skipped; the import stops when there is no room. */
-    private ImportResult addImported(List<CustomPid> pids) {
-        int imported = 0;
-        String stopReason = null;
-        for (CustomPid pid : pids) {
-            try {
-                addPid(pid);
-                imported++;
-            } catch (CustomPidNumbers.NoneLeftException e) {
-                stopReason = e.getMessage();
-                break;
-            } catch (Exception e) {
-                Log.w(TAG, "Failed to import PID: " + pid, e);
-            }
-        }
-
-        Log.i(TAG, "Imported " + imported + " PIDs");
-        return new ImportResult(imported, stopReason);
-    }
-
-    /**
-     * Simple CSV parser
-     */
-    private String[] parseCSVLine(String line) {
-        List<String> result = new ArrayList<>();
-        boolean inQuotes = false;
-        StringBuilder field = new StringBuilder();
-
-        for (char c : line.toCharArray()) {
-            if (c == '"') {
-                inQuotes = !inQuotes;
-            } else if (c == ',' && !inQuotes) {
-                result.add(field.toString());
-                field = new StringBuilder();
-            } else {
-                field.append(c);
-            }
-        }
-        result.add(field.toString());
-
-        return result.toArray(new String[0]);
-    }
-
-    /**
-     * Escape CSV values
-     */
-    private String escapeCSV(String value) {
-        if (value == null) {
-            return "";
-        }
-        return value.replace("\"", "\"\"");
     }
 
     private static String orEmpty(String value) {

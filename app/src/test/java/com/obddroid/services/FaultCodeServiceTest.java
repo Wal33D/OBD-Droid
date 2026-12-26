@@ -11,6 +11,9 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import com.obddroid.link.ObdError;
+import com.obddroid.link.ObdResult;
+import com.obddroid.link.decode.Dtc;
+import com.obddroid.link.elm.EcuMessage;
 import com.obddroid.services.FaultCodeService.CodeType;
 
 import org.junit.Test;
@@ -119,6 +122,30 @@ public class FaultCodeServiceTest {
 
         assertEquals("pending not read (ADAPTER_RESET)", scan(link).notReadText());
         assertEquals(Arrays.asList("03", "07", "07", "0A"), link.sent);
+    }
+
+    /** obd-ms6t: which unit reports a code is part of the finding. */
+    @Test
+    public void aCodeFromTwoControlUnitsIsKeptForBoth() throws Exception {
+        FaultCodeScan scan = scan(link.lists(
+            ScriptedVehicle.dtcs(Dtc.Kind.STORED, "7E9 04 43 01 C1 00", "7E8 04 43 01 C1 00"), NONE, NONE));
+
+        assertEquals(Arrays.asList("U0100 7E8", "U0100 7E9"), codesAndUnits(scan));
+        assertEquals("2 confirmed, 0 pending, 0 permanent", scan.countsText());
+    }
+
+    @Test
+    public void aCodeTwiceFromOneControlUnitCountsOnce() throws Exception {
+        assertEquals(Collections.singletonList("U0100 7E8"), codesAndUnits(scan(link.lists(
+            ScriptedVehicle.dtcs(Dtc.Kind.STORED, "7E8 06 43 02 C1 00 C1 00"), NONE, NONE))));
+
+        Dtc unknownUnit = new Dtc("U0100", EcuMessage.UNKNOWN_ECU, Dtc.Kind.STORED);
+        assertEquals(Collections.singletonList("U0100 "), codesAndUnits(scan(link.lists(
+            ObdResult.ok(Arrays.asList(unknownUnit, unknownUnit)), NONE, NONE))));
+    }
+
+    private static List<String> codesAndUnits(FaultCodeScan scan) {
+        return scan.codes().stream().map(c -> c.code + " " + c.ecuText()).collect(Collectors.toList());
     }
 
     private static FaultCodeScan scan(FakeDtcLink link) throws Exception {

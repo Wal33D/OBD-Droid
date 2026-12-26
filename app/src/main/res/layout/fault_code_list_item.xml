@@ -55,6 +55,14 @@
                 android:textColor="@color/text_secondary_dark"
                 android:layout_marginTop="@dimen/spacing_xs"/>
 
+            <TextView
+                android:id="@+id/control_unit_text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textSize="@dimen/text_caption"
+                android:textColor="@color/text_tertiary_dark"
+                android:layout_marginTop="@dimen/spacing_xs"/>
+
         </LinearLayout>
 
         <!-- Status Badge -->

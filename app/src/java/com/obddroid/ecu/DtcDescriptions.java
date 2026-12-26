@@ -15,6 +15,17 @@ public interface DtcDescriptions {
      */
     String describe(String code);
 
+    /**
+     * What a code means on the cars of one maker.
+     *
+     * @param make the car's make as the VIN decoder names it, or null when it is not known
+     * @return the text from this maker's own list, or null when that list is not there or does not
+     *         have the code; never the generic text
+     */
+    default String describeForMake(String code, String make) {
+        return null;
+    }
+
     /** The descriptions the app uses: see {@link #install(DtcDescriptions)}. */
     static DtcDescriptions current() {
         return Installed.descriptions;

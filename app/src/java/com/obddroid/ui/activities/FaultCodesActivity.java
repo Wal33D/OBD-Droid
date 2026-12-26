@@ -124,7 +124,7 @@ public class FaultCodesActivity extends AppCompatActivity {
         Intent intent = new Intent(this, FaultCodeDetailsActivity.class);
         intent.putExtra(FaultCodeDetailsActivity.EXTRA_FAULT_CODE, code.code);
         intent.putExtra(FaultCodeDetailsActivity.EXTRA_FAULT_DESCRIPTION, code.description);
-        intent.putExtra(FaultCodeDetailsActivity.EXTRA_IS_PENDING, code.isPending);
+        intent.putExtra(FaultCodeDetailsActivity.EXTRA_CODE_TYPE, code.type.name());
         intent.putExtra(FaultCodeDetailsActivity.EXTRA_HAS_FREEZE, code.hasFreeze);
         intent.putExtra(FaultCodeDetailsActivity.EXTRA_ECU, code.ecu);
         startActivity(intent);
@@ -327,20 +327,15 @@ public class FaultCodesActivity extends AppCompatActivity {
         String header = getResources().getQuantityString(R.plurals.fault_codes_count, count, count);
         milStatusText.setText(header);
 
-        int pending = 0;
-        for (FaultCodeService.FaultCodeInfo code : codes) {
-            if (code.isPending) {
-                pending++;
-            }
-        }
-        int confirmed = count - pending;
-        milStatusSubtitle.setText(scan.isComplete()
-                ? getResources().getQuantityString(
-                        R.plurals.fault_codes_status_summary, confirmed, confirmed, pending)
-                : scan.countsText());
+        milStatusSubtitle.setText(summary(scan));
 
         adapter.setFaultCodes(codes);
         scanButton.setText(R.string.fault_codes_button_rescan);
+    }
+
+    /** The line under the heading: how many codes of each type, so a permanent code is not a confirmed one. */
+    static String summary(FaultCodeScan scan) {
+        return scan.countsText();
     }
 
     private void showNoCodesState(FaultCodeScan scan) {

@@ -10,6 +10,7 @@ import com.obddroid.link.ObdError;
 import com.obddroid.link.ObdResult;
 import com.obddroid.link.decode.Dtc;
 import com.obddroid.utils.Futures;
+import com.obddroid.utils.VehicleData;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -17,6 +18,7 @@ import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -41,6 +43,9 @@ public class FaultCodeService {
 
     /** Text for a code the description database does not know. */
     public static final String UNKNOWN_DESCRIPTION = "Unknown fault code";
+
+    /** Follows the text of a maker-defined code that is not from the list of the car's own maker. */
+    static final String DIFFERS_BY_MAKER = " (maker-specific code: the meaning can differ by maker)";
 
     private final ExecutorService scanExecutor = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "FaultCodeService");
@@ -119,6 +124,11 @@ public class FaultCodeService {
             this.type = type;
         }
 
+        /** The control unit that reported the code, as hex ("7E8"), or "" when unknown. */
+        public String ecuText() {
+            return ecu < 0 ? "" : String.format(Locale.ROOT, "%X", ecu);
+        }
+
         /** A screen entry for a DTC read from the vehicle, with its description. */
         public static FaultCodeInfo of(Dtc dtc) {
             CodeType type = CodeType.of(dtc.kind());
@@ -127,10 +137,32 @@ public class FaultCodeService {
         }
     }
 
-    /** The description of a code, or {@link #UNKNOWN_DESCRIPTION}. */
+    /** The description of a code on the connected car, or {@link #UNKNOWN_DESCRIPTION}. */
     public static String describe(String code) {
-        String description = DtcDescriptions.current().describe(code);
-        return description != null ? description : UNKNOWN_DESCRIPTION;
+        VehicleData vehicle = VehicleManager.getInstance().getCurrentVehicleData();
+        return describe(code, vehicle != null ? vehicle.make : null, DtcDescriptions.current());
+    }
+
+    /**
+     * The description of a code on a car of this make (null when not known). A maker-defined code
+     * that the maker's own list does not have keeps the generic text, and says that it may not fit.
+     */
+    static String describe(String code, String make, DtcDescriptions descriptions) {
+        boolean makerDefined = isMakerDefined(code);
+        String own = makerDefined ? descriptions.describeForMake(code, make) : null;
+        if (own != null) {
+            return own;
+        }
+        String generic = descriptions.describe(code);
+        return (generic != null ? generic : UNKNOWN_DESCRIPTION) + (makerDefined ? DIFFERS_BY_MAKER : "");
+    }
+
+    /**
+     * True for the codes that SAE J2012 leaves to the makers: P1, P30 to P33, B1, B2, C1, C2, U1
+     * and U2. All others mean the same on every car.
+     */
+    static boolean isMakerDefined(String code) {
+        return code != null && code.toUpperCase(Locale.ROOT).matches("(P1|P3[0-3]|[BCU][12]).*");
     }
 
     /** Scan for confirmed (Service 03) fault codes. */
@@ -233,19 +265,21 @@ public class FaultCodeService {
                 }
                 continue;
             }
+            // Two control units can report the same code; the same unit reporting it twice is one code
             Set<String> seen = new HashSet<>();
             for (Dtc dtc : r.value()) {
-                if (seen.add(dtc.code())) {
+                if (seen.add(dtc.code() + "/" + dtc.ecu())) {
                     results.add(FaultCodeInfo.of(dtc));
                 }
             }
             log.info(type + ": " + seen.size() + " codes");
         }
 
-        // Permanent first, then confirmed, then pending; alphabetical within a type.
+        // Permanent first, then confirmed, then pending; alphabetical within a type, then by unit.
         results.sort(Comparator
             .comparing((FaultCodeInfo code) -> getTypePriority(code.type))
-            .thenComparing(code -> code.code));
+            .thenComparing(code -> code.code)
+            .thenComparing(code -> code.ecu));
         FaultCodeScan scan = new FaultCodeScan(results, types, errors, unreadParts);
         log.info("Scan complete: " + scan.countsText());
         return scan;

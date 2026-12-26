@@ -66,7 +66,7 @@ repository while writing new code (PLAN.md section 5).
 | 14230 | ISO 14230-4, *Keyword Protocol 2000 for emissions-related systems* | K-line fast init / 5-baud init, header format |
 | J1850 | SAE J1850 (PWM 41.6 kbaud, VPW 10.4 kbaud) | older GM/Ford buses, reached only through the adapter |
 | 14229 | ISO 14229-1, *Unified diagnostic services* | negative response `7F <sid> <nrc>` and NRC meanings (11, 12, 22, 31, 78) |
-| ELM327 | Elm Electronics, *ELM327 OBD to RS232 Interpreter* datasheet (ELM327DSL) | AT command set, protocol numbers, response texts, prompt, timeouts |
+| ELM327 | Elm Electronics, *ELM327 OBD to RS232 Interpreter* datasheet (ELM327DSL; 4.5 also cites the revisions ELM327DSF, DSH and DSK) | AT command set, protocol numbers, response texts, prompt, timeouts |
 | SPP | Bluetooth SIG, *Serial Port Profile*; assigned UUID `00001101-0000-1000-8000-00805F9B34FB` | Bluetooth Classic transport |
 | BLE | Bluetooth Core Spec, GATT | Bluetooth Low Energy adapters (vendor services, see 3.2) |
 | CFR565 | 49 CFR Part 565, *Vehicle Identification Number requirements* | VIN structure and check digit |
@@ -315,7 +315,19 @@ name for display.
     still set, functional addressing is restored and the selection fails.
   - Restoring sends `ATCRA` first and `ATSH 7DF` second. A failure at either step then leaves
     one ECU addressed physically, as before the call, and never a functional header behind a
-    filter for one ECU. `?` to `ATCRA` counts as a failure only while a filter is set.
+    filter for one ECU. `?` to `ATCRA` matters only while a filter is set (next point).
+  - **Adapters without the bare `ATCRA`.** If the adapter answers `?` to `ATCRA` while a filter
+    is set, `ATAR` (automatically set the receive address) is sent in its place, before
+    `ATSH 7DF`. Restoring fails only if `ATAR` fails too. With no filter set, `ATAR` is not
+    sent. Source [ELM327], read in the maker's own PDFs (page numbers as printed):
+    - v1.3a (ELM327DSF): `CRA` exists only with an address, and `AT AR` reverses it, for 11-bit
+      IDs (page 11) and 29-bit IDs (page 12).
+    - v1.4b (ELM327DSH), page 14: `CRA` without an address resets the receive filters; either
+      `AT CRA` or `AT AR` reverses a filter. v2.2 (ELM327DSK), pages 15 and 16, says the same.
+    - Version history (ELM327DSK): `CRA` came with v1.3 (page 91), the form without an address
+      with v1.4b (page 92).
+
+    This is from the datasheets; no such adapter has been tried.
   - **A selection ends with an adapter reset.** Every run of the initialisation sequence (4.2)
     ends it, whether the app asked for the run or the layer started it after `LV RESET`, a
     restart of the adapter or the "reset adapter on errors" count (section 9). The reset

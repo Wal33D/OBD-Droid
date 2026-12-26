@@ -1730,8 +1730,47 @@ public class ObdClientTest {
         ObdClient client = connectedCan(t);
         t.expect("ATSH7E0", "OK\r\r>").expect("ATCRA7E8", "OK\r\r>");
         assertTrue(client.selectEcu(0x7E8).isOk());
-        t.expect("ATCRA", "?\r\r>"); // the header is not touched: still one ECU, as reported
+        // the header is not touched: still one ECU, as reported
+        t.expect("ATCRA", "?\r\r>").expect("ATAR", "?\r\r>");
         assertEquals(ObdError.UNSUPPORTED_COMMAND, client.selectAllEcus().error());
+        assertEquals(0, t.remainingExpectations());
+        assertEquals(LinkState.ECU_SELECTED, client.state());
+        assertEquals(0x7E8, client.selectedEcu());
+    }
+
+    /** Spec 4.5: an ELM327 v1.3a has ATCRA with an address only; ATAR clears that filter. */
+    @Test
+    public void selectAllEcusClearsTheReplyFilterWithAtarWhenAtcraNeedsAnAddress() {
+        ObdClient client = connectedCan(t);
+        t.expect("ATSH7E0", "OK\r\r>").expect("ATCRA7E8", "OK\r\r>");
+        assertTrue(client.selectEcu(0x7E8).isOk());
+        t.expect("ATCRA", "?\r\r>").expect("ATAR", "OK\r\r>").expect("ATSH7DF", "OK\r\r>");
+        ObdResult<Integer> all = client.selectAllEcus();
+        assertTrue("select all failed: " + all.error(), all.isOk());
+        assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
+        assertEquals(EcuMessage.UNKNOWN_ECU, client.selectedEcu());
+        assertEquals(0, t.remainingExpectations());
+
+        // no filter is left, so nothing has to be cleared
+        t.expect("ATSH7DF", "OK\r\r>");
+        assertTrue(client.selectAllEcus().isOk());
+        assertEquals(0, t.remainingExpectations());
+
+        // the "?" is remembered: the next filter is cleared with ATAR at once
+        t.expect("ATSH7E1", "OK\r\r>").expect("ATCRA7E9", "OK\r\r>")
+                .expect("ATAR", "OK\r\r>").expect("ATSH7DF", "OK\r\r>");
+        assertTrue(client.selectEcu(0x7E9).isOk());
+        assertTrue(client.selectAllEcus().isOk());
+        assertEquals(0, t.remainingExpectations());
+    }
+
+    @Test
+    public void selectAllEcusKeepsTheEcuWhenAtarGetsNoAnswer() {
+        ObdClient client = connectedCan(t);
+        t.expect("ATSH7E0", "OK\r\r>").expect("ATCRA7E8", "OK\r\r>");
+        assertTrue(client.selectEcu(0x7E8).isOk());
+        t.expect("ATCRA", "?\r\r>").expect("ATAR", Reply.silence());
+        assertEquals(ObdError.TIMEOUT, client.selectAllEcus().error());
         assertEquals(0, t.remainingExpectations());
         assertEquals(LinkState.ECU_SELECTED, client.state());
         assertEquals(0x7E8, client.selectedEcu());

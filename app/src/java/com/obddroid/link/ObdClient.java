@@ -1325,8 +1325,9 @@ public final class ObdClient {
     }
 
     /**
-     * Back to functional addressing: {@code ATCRA} (no argument), then {@code ATSH 7DF} (or
-     * {@code DB 33 F1}). If either step fails, the ECU that was selected still is.
+     * Back to functional addressing: {@code ATCRA} (no argument; {@code ATAR} on an adapter that
+     * does not know that form), then {@code ATSH 7DF} (or {@code DB 33 F1}). If either step
+     * fails, the ECU that was selected still is.
      */
     public synchronized ObdResult<Integer> selectAllEcus() {
         if (!readyAfterRestart()) {
@@ -1348,12 +1349,16 @@ public final class ObdClient {
      * Clears the reply filter, then sets the functional header. The filter goes first, so that a
      * failure at either step leaves an ECU that is still addressed physically, with or without a
      * filter, and never a functional header behind a filter for one ECU. {@code ?} to
-     * {@code ATCRA} is a failure only while a filter is set.
+     * {@code ATCRA} matters only while a filter is set: an ELM327 before v1.4b takes
+     * {@code ATCRA} with an address only, and {@code ATAR} clears the filter there (spec 4.5).
      *
      * @return the reply of the step that failed, or of the header command
      */
     private ElmReply restoreFunctionalAddressing() {
         ElmReply f = send("ATCRA", AT_TIMEOUT_MILLIS);
+        if (f.status() == ElmStatus.UNKNOWN_COMMAND && replyFilterSet) {
+            f = send("ATAR", AT_TIMEOUT_MILLIS);
+        }
         if (f.isOk()) {
             replyFilterSet = false;
         } else if (f.status() != ElmStatus.UNKNOWN_COMMAND || replyFilterSet) {

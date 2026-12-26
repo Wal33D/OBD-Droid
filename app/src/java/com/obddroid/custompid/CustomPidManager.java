@@ -15,10 +15,10 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
+import java.util.Map;
 import com.obddroid.utils.DebugLog;
 
 /**
@@ -389,16 +389,43 @@ public class CustomPidManager {
         public final int imported;
         /** How many PIDs were left out because they were there before the import. */
         public final int alreadyThere;
+        /** How many of those have other settings in the file: limits, update period or on/off state. */
+        public final int otherSettings;
+        /** How many of those got the settings from the file ({@link #useSettingsFromFile}). */
+        public final int changed;
         /** For each PID that could not be added: where it is in the file, and why. */
         public final List<String> skipped;
         /** Why the import stopped before the end of the file, or null if it did not. */
         public final String stopReason;
+        /** The settings {@link #useSettingsFromFile} saves; empty after it did. */
+        private final List<SettingsChange> changes;
 
-        ImportResult(int imported, int alreadyThere, List<String> skipped, String stopReason) {
+        ImportResult(int imported, int alreadyThere, List<SettingsChange> changes, List<String> skipped,
+                     String stopReason) {
+            this(imported, alreadyThere, changes.size(), 0, changes, skipped, stopReason);
+        }
+
+        private ImportResult(int imported, int alreadyThere, int otherSettings, int changed,
+                             List<SettingsChange> changes, List<String> skipped, String stopReason) {
             this.imported = imported;
             this.alreadyThere = alreadyThere;
+            this.otherSettings = otherSettings;
+            this.changed = changed;
+            this.changes = changes;
             this.skipped = Collections.unmodifiableList(skipped);
             this.stopReason = stopReason;
+        }
+
+        /**
+         * What to ask the user before {@link #useSettingsFromFile}, once for all PIDs; null if there
+         * is nothing to ask.
+         */
+        public String question() {
+            if (changes.isEmpty()) {
+                return null;
+            }
+            return changes.size() + (changes.size() == 1 ? " PID is" : " PIDs are")
+                    + " already here with other settings. Use the settings from the file?";
         }
 
         /** True if every PID of the file is in the app now. */
@@ -422,6 +449,10 @@ public class CustomPidManager {
                 message.append(' ').append(alreadyThere).append(alreadyThere == 1 ? " was" : " were")
                         .append(" already there.");
             }
+            if (otherSettings > 0) {
+                message.append(' ').append(changed).append(changed == 1 ? " was" : " were")
+                        .append(" changed to the settings from the file.");
+            }
             if (!skipped.isEmpty()) {
                 message.append("\n\nSkipped ").append(skipped.size()).append(':');
                 for (String reason : skipped) {
@@ -439,6 +470,8 @@ public class CustomPidManager {
      * Import PIDs from CSV format, also from a file of an earlier version, which has no columns for
      * the limits, the update period and the on/off state. A row that cannot be added is skipped,
      * and so is a PID that is there already; the import stops when there is no room for another PID.
+     * If a PID that is there has other settings in the file, the result has a
+     * {@link ImportResult#question}.
      */
     public ImportResult importFromCSV(String csv) {
         Import run = new Import();
@@ -490,7 +523,8 @@ public class CustomPidManager {
             }
         } catch (JSONException e) {
             Log.w(TAG, "Not a JSON list of custom PIDs", e);
-            return new ImportResult(0, 0, new ArrayList<>(), "The file is not a JSON list of custom PIDs");
+            return new ImportResult(0, 0, new ArrayList<>(), new ArrayList<>(),
+                    "The file is not a JSON list of custom PIDs");
         }
 
         Import run = new Import();
@@ -505,21 +539,101 @@ public class CustomPidManager {
         return json.isNull(key) ? "" : json.optString(key, "");
     }
 
+    /**
+     * Gives the PIDs that were there before an import the settings they have in the file: the
+     * answer yes to {@link ImportResult#question}. A PID whose settings cannot be saved is skipped.
+     *
+     * @return the result of the import with this step added
+     */
+    public ImportResult useSettingsFromFile(ImportResult result) {
+        List<String> skipped = new ArrayList<>(result.skipped);
+        int changed = 0;
+        for (SettingsChange change : result.changes) {
+            try {
+                change.settings.putOn(change.pid);
+                if (!updatePid(change.pid)) {
+                    throw new IllegalStateException("it is not there any more");
+                }
+                changed++;
+            } catch (Exception e) {
+                Log.w(TAG, "Failed to change PID: " + change.where, e);
+                skipped.add(skippedLine(change.where, change.pid.getName(), e));
+            }
+        }
+        return new ImportResult(result.imported, result.alreadyThere, result.otherSettings, changed,
+                new ArrayList<>(), skipped, result.stopReason);
+    }
+
+    /** A PID that was there before an import, and its other settings in the file. */
+    private static final class SettingsChange {
+        final String where;
+        final CustomPid pid;
+        final FileSettings settings;
+
+        SettingsChange(String where, CustomPid pid, FileSettings settings) {
+            this.where = where;
+            this.pid = pid;
+            this.settings = settings;
+        }
+    }
+
+    /** The settings a file gives for a PID; null for each one it does not give. */
+    private static final class FileSettings {
+        private final Integer minValue;
+        private final Integer maxValue;
+        private final Integer updatePeriod;
+        private final Boolean enabled;
+
+        /** @param fields the texts of the CSV columns */
+        FileSettings(String[] fields) {
+            minValue = number("minimum", fields[8]);
+            maxValue = number("maximum", fields[9]);
+            updatePeriod = number("update period", fields[10]);
+            enabled = onOff(fields[11]);
+        }
+
+        /** Sets what the file gives; the PID keeps the rest. */
+        void putOn(CustomPid pid) {
+            if (minValue != null) {
+                pid.setMinValue(minValue);
+            }
+            if (maxValue != null) {
+                pid.setMaxValue(maxValue);
+            }
+            if (updatePeriod != null) {
+                pid.setUpdatePeriod(updatePeriod);
+            }
+            if (enabled != null) {
+                pid.setEnabled(enabled);
+            }
+        }
+
+        /** True if {@link #putOn} would change nothing. */
+        boolean areOn(CustomPid pid) {
+            return (minValue == null || minValue == pid.getMinValue())
+                    && (maxValue == null || maxValue == pid.getMaxValue())
+                    && (updatePeriod == null || updatePeriod == pid.getUpdatePeriod())
+                    && (enabled == null || enabled == pid.isEnabled());
+        }
+    }
+
     /** One import: adds the PIDs of a file one by one and counts what happened to them. */
     private final class Import {
         /**
-         * The PIDs that were there before. Two PIDs of the file are not compared with each other:
-         * they can be for different vehicles, and a backup gives back what was saved.
+         * The PIDs that were there before, by {@link #identity}. Two PIDs of the file are not
+         * compared with each other: they can be for different vehicles, and a backup gives back
+         * what was saved.
          */
-        private final Set<List<String>> before = new HashSet<>();
+        private final Map<List<String>, List<CustomPid>> before = new HashMap<>();
+        /** The PIDs of the file that were there before. */
+        private final List<SettingsChange> found = new ArrayList<>();
         private final List<String> skipped = new ArrayList<>();
         private int imported;
-        private int alreadyThere;
         private String stopReason;
 
         Import() {
             for (CustomPid pid : getAllPids()) {
-                before.add(identity(pid));
+                before.computeIfAbsent(identity(pid), key -> new ArrayList<>()).add(pid);
             }
         }
 
@@ -531,12 +645,10 @@ public class CustomPidManager {
             try {
                 CustomPid pid = createPid(fields[0], fields[1], fields[2], fields[3],
                         fields[4], fields[5], fields[6], fields[7]);
-                pid.setMinValue(number("minimum", fields[8], pid.getMinValue()));
-                pid.setMaxValue(number("maximum", fields[9], pid.getMaxValue()));
-                pid.setUpdatePeriod(number("update period", fields[10], pid.getUpdatePeriod()));
-                pid.setEnabled(onOff(fields[11], pid.isEnabled()));
-                if (before.contains(identity(pid))) {
-                    alreadyThere++;
+                FileSettings settings = new FileSettings(fields);
+                settings.putOn(pid);
+                if (before.containsKey(identity(pid))) {
+                    found.add(new SettingsChange(where, pid, settings));
                     return;
                 }
                 addPid(pid);
@@ -545,16 +657,54 @@ public class CustomPidManager {
                 stopReason = e.getMessage();
             } catch (Exception e) {
                 Log.w(TAG, "Failed to import PID: " + where, e);
-                skipped.add(where + " (" + fields[0] + "): "
-                        + (e.getMessage() == null ? "it could not be saved" : e.getMessage()));
+                skipped.add(skippedLine(where, fields[0], e));
             }
         }
 
-        ImportResult result() {
-            Log.i(TAG, "Imported " + imported + " PIDs, " + alreadyThere + " already there, "
-                    + skipped.size() + " skipped");
-            return new ImportResult(imported, alreadyThere, skipped, stopReason);
+        /**
+         * The PIDs that were there with other settings than in the file. Each goes with one PID of
+         * the file at most: first with one for the same vehicle, then with any that is left.
+         */
+        private List<SettingsChange> changes() {
+            CustomPid[] partners = new CustomPid[found.size()];
+            for (boolean anyVehicle : new boolean[] {false, true}) {
+                for (int i = 0; i < partners.length; i++) {
+                    CustomPid inFile = found.get(i).pid;
+                    List<CustomPid> left = before.get(identity(inFile));
+                    for (int j = 0; j < left.size() && partners[i] == null; j++) {
+                        if (anyVehicle || vehicle(left.get(j)).equals(vehicle(inFile))) {
+                            partners[i] = left.remove(j);
+                        }
+                    }
+                }
+            }
+            List<SettingsChange> changes = new ArrayList<>();
+            for (int i = 0; i < partners.length; i++) {
+                SettingsChange inFile = found.get(i);
+                if (partners[i] != null && !inFile.settings.areOn(partners[i])) {
+                    changes.add(new SettingsChange(inFile.where, partners[i], inFile.settings));
+                }
+            }
+            return changes;
         }
+
+        ImportResult result() {
+            List<SettingsChange> changes = changes();
+            Log.i(TAG, "Imported " + imported + " PIDs, " + found.size() + " already there, "
+                    + changes.size() + " of them with other settings, " + skipped.size() + " skipped");
+            return new ImportResult(imported, found.size(), changes, skipped, stopReason);
+        }
+    }
+
+    /** The line of the message for a PID that could not be saved. */
+    private static String skippedLine(String where, String name, Exception e) {
+        return where + " (" + name + "): " + (e.getMessage() == null ? "it could not be saved" : e.getMessage());
+    }
+
+    /** The vehicle a PID is for. */
+    private static List<String> vehicle(CustomPid pid) {
+        return Arrays.asList(orEmpty(pid.getVehicleMake()), orEmpty(pid.getVehicleModel()),
+                orEmpty(pid.getVehicleYears()));
     }
 
     /** What makes two PIDs the same one for an import: name, request and formula. */
@@ -566,24 +716,24 @@ public class CustomPidManager {
         return Arrays.asList(orEmpty(pid.getName()), request, orEmpty(pid.getFormula()));
     }
 
-    /** A whole number of an imported PID; the default if the field is empty. */
-    private static int number(String what, String text, int defaultValue) {
+    /** A whole number of an imported PID; null if the field is empty. */
+    private static Integer number(String what, String text) {
         String digits = text.trim();
         if (digits.isEmpty()) {
-            return defaultValue;
+            return null;
         }
         try {
-            return Integer.parseInt(digits);
+            return Integer.valueOf(digits);
         } catch (NumberFormatException e) {
             throw new IllegalArgumentException(what + " \"" + digits + "\" is not a whole number");
         }
     }
 
-    /** The on/off state of an imported PID; the default if the field is empty. */
-    private static boolean onOff(String text, boolean defaultValue) {
+    /** The on/off state of an imported PID; null if the field is empty. */
+    private static Boolean onOff(String text) {
         switch (text.trim().toLowerCase(Locale.ROOT)) {
             case "":
-                return defaultValue;
+                return null;
             case "true":
             case "1":
                 return true;

@@ -28,6 +28,7 @@ import androidx.core.content.FileProvider;
 
 import com.obddroid.R;
 import com.obddroid.connection.LinkService;
+import com.obddroid.link.Clock;
 import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.value.ValueDefinition;
 import com.obddroid.link.value.ValueKey;
@@ -94,7 +95,7 @@ public class CsvLoggingService extends Service {
         @Override
         public void onValue(ValueKey key, DecodedValue value, long atMillis) {
             if (CsvLoggingState.isRecording()) {
-                handleDataSample(key, value, atMillis);
+                handleDataSample(key, value);
             }
         }
 
@@ -130,6 +131,12 @@ public class CsvLoggingService extends Service {
     private CsvWriterThread writer;
     /** Package-private for tests. */
     CsvData segment;
+    /**
+     * Times every interval of the recording. Wall time is only for the time a row carries and for
+     * file names. Package-private for tests.
+     */
+    Clock clock = Clock.SYSTEM;
+    /** When the last row was saved and the last segment written, by {@link #clock}. */
     private long lastSaved;
     private long lastWritten;
 
@@ -141,7 +148,7 @@ public class CsvLoggingService extends Service {
                 if (!CsvLoggingState.isRecording()) {
                     return;
                 }
-                long now = System.currentTimeMillis();
+                long now = clock.nowMillis();
                 if (segment != null && segment.hasPendingData() && now - lastSaved >= MIN_ROW_TIMEOUT_MS) {
                     segment.saveRow();
                     CsvLoggingState.incrementDataRow();
@@ -216,8 +223,7 @@ public class CsvLoggingService extends Service {
             CsvLoggingState.resetCounters();
             CsvLoggingState.setLastFileName(null);
             CsvLoggingState.setRecording(true);
-            lastSaved = System.currentTimeMillis();
-            lastWritten = lastSaved;
+            startIntervals();
 
             knownColumns.clear();
             refreshColumnsLocked();
@@ -232,6 +238,14 @@ public class CsvLoggingService extends Service {
         }
 
         sendStatusBroadcast(STATUS_STARTED, null);
+    }
+
+    /** The row and segment intervals count from now. Package-private for tests. */
+    void startIntervals() {
+        synchronized (lock) {
+            lastSaved = clock.nowMillis();
+            lastWritten = lastSaved;
+        }
     }
 
     private void stopRecordingInternal(boolean dueToInactivity) {
@@ -313,13 +327,13 @@ public class CsvLoggingService extends Service {
             if (segment.hasPendingData()) {
                 segment.saveRow();
                 CsvLoggingState.incrementDataRow();
-                lastSaved = System.currentTimeMillis();
+                lastSaved = clock.nowMillis();
             }
             segment.removeData(gone);
         }
     }
 
-    private void handleDataSample(ValueKey key, DecodedValue value, long timestamp) {
+    private void handleDataSample(ValueKey key, DecodedValue value) {
         String mnemonic = columnName(values(), value);
         String formattedValue = formatValue(value);
         synchronized (lock) {
@@ -331,7 +345,7 @@ public class CsvLoggingService extends Service {
             }
             segment.setData(mnemonic, key, formattedValue);
             CsvLoggingState.incrementDataPoint();
-            long now = timestamp != 0 ? timestamp : System.currentTimeMillis();
+            long now = clock.nowMillis();
             if (now - lastSaved >= MIN_ROW_TIMEOUT_MS) {
                 segment.saveRow();
                 CsvLoggingState.incrementDataRow();
@@ -350,7 +364,7 @@ public class CsvLoggingService extends Service {
         CsvData current = segment;
         segment = new CsvData(current);
         writer.write(current);
-        lastWritten = System.currentTimeMillis();
+        lastWritten = clock.nowMillis();
     }
 
     private void refreshColumnsLocked() {

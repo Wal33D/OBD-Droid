@@ -5,12 +5,6 @@ import android.content.Context;
 import androidx.annotation.Nullable;
 
 import com.obddroid.features.copilot.CoPilotFeature;
-import com.obddroid.services.VehicleManager;
-
-import com.obddroid.utils.VehicleData;
-
-import org.json.JSONException;
-import org.json.JSONObject;
 
 /**
  * Entry point for CoPilot conversations using OpenAI Agent API.
@@ -43,6 +37,7 @@ public final class CoPilotController {
         agentController.initialize(appContext);
     }
 
+    /** An adapter connected: CoPilot now talks about the car on it. Makes no call to OpenAI. */
     public synchronized void startSession(@Nullable String adapterName) {
         if (appContext == null) {
             return;
@@ -51,12 +46,8 @@ public final class CoPilotController {
             return;
         }
 
-        // Get VIN and vehicle data for persistent thread
-        String vin = VehicleManager.getInstance().getCurrentVIN();
-        VehicleData vehicleData = VehicleManager.getInstance().getCurrentVehicleData();
-
-        JSONObject metadata = buildVehicleMetadata(vehicleData, adapterName);
-        agentController.startSession(vin, metadata);
+        // Nothing is sent here: the conversation is made with the first message (obd-nxuk)
+        agentController.startSession(adapterName);
     }
 
     public synchronized void endSession(String reason) {
@@ -67,26 +58,5 @@ public final class CoPilotController {
 
     public void sendUserMessage(String message, CoPilotCallback callback) {
         agentController.sendUserMessage(message, callback);
-    }
-
-    private JSONObject buildVehicleMetadata(@Nullable VehicleData vehicleData, @Nullable String adapterName) {
-        JSONObject metadata = new JSONObject();
-        try {
-            if (vehicleData != null) {
-                if (vehicleData.make != null) metadata.put("make", vehicleData.make);
-                if (vehicleData.model != null) metadata.put("model", vehicleData.model);
-                if (vehicleData.modelYear != null) metadata.put("year", vehicleData.modelYear);
-                if (vehicleData.bodyClass != null) metadata.put("bodyClass", vehicleData.bodyClass);
-                if (vehicleData.engineCylinders != null) metadata.put("cylinders", vehicleData.engineCylinders);
-                if (vehicleData.displacementL != null) metadata.put("displacement", vehicleData.displacementL);
-                if (vehicleData.fuelTypePrimary != null) metadata.put("fuelType", vehicleData.fuelTypePrimary);
-            }
-            if (adapterName != null) {
-                metadata.put("adapter", adapterName);
-            }
-        } catch (JSONException e) {
-            // Ignore metadata errors
-        }
-        return metadata;
     }
 }

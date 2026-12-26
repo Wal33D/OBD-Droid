@@ -32,6 +32,19 @@ public final class CoPilotConsent {
         prefs(context).edit().putBoolean(KEY_FIRST_USE_ACK, true).apply();
     }
 
+    /**
+     * True when CoPilot may send anything at all to OpenAI: the build has it, the user has switched it
+     * on and has accepted the privacy dialog (obd-nxuk).
+     */
+    public static boolean allowsSending(Context context) {
+        return allowsSending(CoPilotFeature.isBuilt(), CoPilotSettings.isEnabled(context),
+            isAcknowledged(context));
+    }
+
+    static boolean allowsSending(boolean built, boolean switchedOn, boolean acknowledged) {
+        return built && switchedOn && acknowledged;
+    }
+
     /** True when a scan report may be uploaded to OpenAI with the user's next CoPilot message. */
     public static boolean allowsScanUpload(Context context) {
         return allowsScanUpload(CoPilotFeature.isBuilt(), CoPilotSettings.isEnabled(context),
@@ -40,7 +53,7 @@ public final class CoPilotConsent {
 
     static boolean allowsScanUpload(boolean built, boolean switchedOn, boolean acknowledged,
                                     boolean attachScans) {
-        return built && switchedOn && acknowledged && attachScans;
+        return allowsSending(built, switchedOn, acknowledged) && attachScans;
     }
 
     private static SharedPreferences prefs(Context context) {

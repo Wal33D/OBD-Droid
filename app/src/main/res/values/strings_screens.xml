@@ -78,6 +78,7 @@
 
     <!-- fault_code -->
     <string name="fault_code_with_description_format">%1$s - %2$s</string>
+    <string name="freeze_frame_stored_for_format">%1$s\nThis freeze frame was stored for %2$s</string>
     <string name="fault_code_connect_to_vehicle_first">Connect to vehicle first</string>
     <string name="fault_code_permanent_code">Permanent Code</string>
     <string name="fault_code_pending_code">Pending Code</string>

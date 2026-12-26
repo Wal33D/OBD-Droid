@@ -60,7 +60,6 @@ public final class PendingDtcStage implements ScanStage {
                 codeObj.put("code", code.code);
                 codeObj.put("description", code.description);
                 codeObj.put("ecu", code.ecu);
-                codeObj.put("hasFreeze", code.hasFreeze);
                 codesArray.put(codeObj);
             }
 

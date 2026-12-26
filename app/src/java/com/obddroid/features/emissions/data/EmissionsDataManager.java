@@ -218,6 +218,7 @@ public class EmissionsDataManager {
             monitor.readinessKnown = false;
             monitor.isAvailable = false;
             monitor.isReady = false;
+            monitor.countsRead = false;
             monitor.conditions = 0;
             monitor.completions = 0;
         }

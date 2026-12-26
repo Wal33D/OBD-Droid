@@ -55,7 +55,6 @@ public class EmissionsReportGenerator {
             if (monitor == null) {
                 continue;
             }
-            String completionPercent = monitor.getPercentageDisplay();
             String quality = monitor.getIUMPRQuality();
             // Avoid commas disrupting CSV by replacing with semicolons
             if (quality != null) {
@@ -65,13 +64,13 @@ public class EmissionsReportGenerator {
             }
 
             csv.append(String.format(Locale.US,
-                    "\"%s\",%s,%s,%d,%d,%s,%s\n",
+                    "\"%s\",%s,%s,%s,%s,%s,%s\n",
                     monitor.name,
                     formatYesNo(monitor.getAvailability()),
                     formatYesNo(readyOrNull(monitor)),
-                    monitor.completions,
-                    monitor.conditions,
-                    completionPercent,
+                    orEmpty(countOrNull(monitor, monitor.completions)),
+                    orEmpty(countOrNull(monitor, monitor.conditions)),
+                    orEmpty(monitor.getPercentageDisplay()),
                     quality));
         }
 
@@ -121,9 +120,9 @@ public class EmissionsReportGenerator {
             monitorObj.put("name", monitor.name);
             monitorObj.put("available", orNull(monitor.getAvailability()));
             monitorObj.put("ready", orNull(readyOrNull(monitor)));
-            monitorObj.put("completions", monitor.completions);
-            monitorObj.put("conditions", monitor.conditions);
-            monitorObj.put("completion_percentage", monitor.getPercentageDisplay());
+            monitorObj.put("completions", orNull(countOrNull(monitor, monitor.completions)));
+            monitorObj.put("conditions", orNull(countOrNull(monitor, monitor.conditions)));
+            monitorObj.put("completion_percentage", orNull(monitor.getPercentageDisplay()));
 
             String quality = monitor.getIUMPRQuality();
             monitorObj.put("iumpr_quality", quality != null ? quality : "");
@@ -147,6 +146,15 @@ public class EmissionsReportGenerator {
     /** Null when the readiness is unknown. */
     private static Boolean readyOrNull(MonitorData monitor) {
         return monitor.readinessKnown ? monitor.isReady : null;
+    }
+
+    /** Null when the vehicle gave no in-use counts for the monitor; a count read as 0 stays 0. */
+    private static Integer countOrNull(MonitorData monitor, int count) {
+        return monitor.countsRead ? count : null;
+    }
+
+    private static String orEmpty(Object value) {
+        return value == null ? "" : value.toString();
     }
 
     /** An unknown value stays in the JSON as an explicit null; put() would drop the key. */

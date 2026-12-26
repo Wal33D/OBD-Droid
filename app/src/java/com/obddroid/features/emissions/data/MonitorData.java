@@ -15,6 +15,7 @@ public class MonitorData {
     public boolean readinessKnown;  // PID 01 was read; without it isReady says nothing
     public boolean isReady;
     public boolean isAvailable;
+    public boolean countsRead;      // The vehicle gave in-use counts for it; without them both are 0
     public int conditions;      // IUMPR: Number of times conditions were met
     public int completions;     // IUMPR: Number of times monitor completed
 
@@ -23,6 +24,7 @@ public class MonitorData {
         this.readinessKnown = false;
         this.isReady = false;
         this.isAvailable = false;  // Default to NOT available - only mark available when we find data
+        this.countsRead = false;
         this.conditions = 0;
         this.completions = 0;
     }
@@ -68,9 +70,13 @@ public class MonitorData {
     /**
      * Get formatted percentage display string
      *
-     * @return Percentage string with "%" suffix, capped at "100%+"
+     * @return Percentage string with "%" suffix, capped at "100%+"; null when the conditions were
+     *         never met, or no counts were read: there is nothing to take a percentage of
      */
     public String getPercentageDisplay() {
+        if (conditions == 0) {
+            return null;
+        }
         int percentage = getPercentage();
         if (percentage > 100) {
             return "100%+";
@@ -84,11 +90,11 @@ public class MonitorData {
      * - Emissions Ready: Completed since the codes were last cleared, which only PID 01 tells
      * - IUMPR Quality: Measures how frequently the monitor runs
      *
-     * @return Quality indicator string or null if no completions
+     * @return Quality indicator string or null if no completions or no conditions
      */
     public String getIUMPRQuality() {
-        if (completions == 0) {
-            return null;  // No quality indicator if never completed
+        if (completions == 0 || conditions == 0) {
+            return null;  // No quality indicator if never completed, or without a ratio
         }
 
         float ratio = getRatio();

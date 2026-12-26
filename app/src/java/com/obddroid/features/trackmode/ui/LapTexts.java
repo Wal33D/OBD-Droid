@@ -40,7 +40,9 @@ public final class LapTexts {
                 sectors.size() + 1, LapTime.formatTime(millis)));
     }
 
+    /** The lap still open when the session ends has no time, so the last one stays. */
     public void completeLap(LapTime lap) {
+        if (lap.getStatus() == LapTime.LapStatus.DNF) return;
         last = lap.getFormattedLapTime();
         if (lap.isPurpleLap()) best = last;
     }

@@ -152,7 +152,7 @@ public class EmissionsVerdictTest {
         // Counts show that the catalyst monitor is there; without any, EGR may be there or not.
         assertTrue(csv, csv.contains("\"Misfire Detection\",Yes,Unknown,100,100,"));
         assertTrue(csv, csv.contains("\"Catalyst Efficiency\",Yes,Unknown,15,100,"));
-        assertTrue(csv, csv.contains("\"EGR System\",Unknown,Unknown,0,0,"));
+        assertTrue(csv, csv.contains("\"EGR System\",Unknown,Unknown,0,0,,\n"));
 
         data.setReadiness(Collections.singletonList(MonitorStatus.decode(ONE_INCOMPLETE, false)));
         csv = EmissionsReportGenerator.generateCSV(data);
@@ -177,7 +177,7 @@ public class EmissionsVerdictTest {
         for (int i = 0; i < monitors.length(); i++) {
             JSONObject monitor = monitors.getJSONObject(i);
             assertTrue(monitor.toString(), monitor.has("ready") && monitor.isNull("ready"));
-            if (monitor.getInt("conditions") > 0) {
+            if (monitor.optInt("conditions") > 0) {
                 assertTrue(monitor.toString(), monitor.getBoolean("available"));
             } else {
                 assertTrue(monitor.toString(), monitor.has("available") && monitor.isNull("available"));
@@ -192,6 +192,64 @@ public class EmissionsVerdictTest {
         assertEquals(1, summary.getInt("not_ready_monitors"));
         assertTrue(root.getJSONArray("monitors").getJSONObject(0).getBoolean("ready"));
         assertFalse(root.getJSONArray("monitors").getJSONObject(3).getBoolean("ready"));
+    }
+
+    private static JSONObject jsonRow(EmissionsDataManager data, String name) throws JSONException {
+        JSONArray monitors = EmissionsReportGenerator.generateJSON(data).getJSONArray("monitors");
+        for (int i = 0; i < monitors.length(); i++) {
+            if (name.equals(monitors.getJSONObject(i).getString("name"))) {
+                return monitors.getJSONObject(i);
+            }
+        }
+        throw new AssertionError("no row " + name);
+    }
+
+    private static void assertNull(JSONObject row, String... keys) {
+        for (String key : keys) {
+            assertTrue(key + " in " + row, row.has(key) && row.isNull(key));
+        }
+    }
+
+    /** obd-x5mv */
+    @Test
+    public void withoutCountersTheReportsHaveNoCountsAndNoPercentage() throws JSONException {
+        EmissionsDataManager data = car(COMPLETE);
+
+        String csv = EmissionsReportGenerator.generateCSV(data);
+        assertFalse(csv, csv.contains("0%"));
+        assertTrue(csv, csv.contains("\"Catalyst Efficiency\",Yes,Yes,,,,\n"));
+        for (MonitorData monitor : data.getMonitorDataMap().values()) {
+            assertNull(jsonRow(data, monitor.name), "completions", "conditions", "completion_percentage");
+        }
+    }
+
+    @Test
+    public void aCounterReadAsZeroStaysZeroInTheReports() throws JSONException {
+        EmissionsDataManager data = car(COMPLETE);
+        // Catalyst 0 of 600; secondary air 0 of 0; EVAP is not in this answer.
+        data.setIumprCounters(VehicleInfo.IPT_SPARK, new int[]{0, 900, 0, 600, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
+        String air = data.getMonitor("AIR").name;
+        String evap = data.getMonitor("EVAP").name;
+        String heater = data.getMonitor("O2HEATER").name;
+
+        String csv = EmissionsReportGenerator.generateCSV(data);
+        assertTrue(csv, csv.contains("\"Misfire Detection\",Yes,Yes,0,0,,\n"));
+        assertTrue(csv, csv.contains("\"Catalyst Efficiency\",Yes,Yes,0,600,0%,\n"));
+        assertTrue(csv, csv.contains("\"" + air + "\",No,No,0,0,,\n"));
+        assertTrue(csv, csv.contains("\"" + evap + "\",No,No,,,,\n"));
+        assertTrue(csv, csv.contains("\"" + heater + "\",No,No,,,,\n"));
+
+        JSONObject catalyst = jsonRow(data, "Catalyst Efficiency");
+        assertEquals(0, catalyst.getInt("completions"));
+        assertEquals(600, catalyst.getInt("conditions"));
+        assertEquals("0%", catalyst.getString("completion_percentage"));
+        assertEquals(0, jsonRow(data, air).getInt("conditions"));
+        assertNull(jsonRow(data, air), "completion_percentage");
+        assertNull(jsonRow(data, heater), "completions", "conditions", "completion_percentage");
+
+        // The counters of an earlier read do not stay behind.
+        data.reset();
+        assertNull(jsonRow(data, "Catalyst Efficiency"), "completions", "conditions");
     }
 
     @Test

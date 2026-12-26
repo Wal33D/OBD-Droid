@@ -613,7 +613,7 @@ public class TrackModeActivity extends AppCompatActivity implements
                         "New best lap! " + lap.getFormattedLapTime());
             }
 
-            if (!lap.isValid()) {
+            if (lap.isInvalidated()) {
                 SnackbarHelper.showWarning(this,
                         "Lap invalidated");
             }

@@ -5,9 +5,10 @@ import com.obddroid.features.fueleconomy.data.FuelEconomyDataManager.HistoricalD
 
 /**
  * What the fuel economy screen shows for the readings of this moment, and the only place that adds
- * them to the averages. Below 1 mph MPG is paused and the fuel flow is the idle flow; without
- * readings there is neither, and without a fuel level no range or time to empty. The averages belong
- * to one car: another one starts empty. No views, so it can be unit tested; used on the main thread.
+ * them to the averages. Below 1 mph MPG is paused and the fuel flow is the idle flow; without a
+ * speed there is neither, as the car may be moving, and without a fuel level no range or time to
+ * empty. The averages belong to one car: another one starts empty. No views, so it can be unit
+ * tested; used on the main thread.
  */
 final class FuelEconomyTracker {
 
@@ -95,7 +96,7 @@ final class FuelEconomyTracker {
             }
         } else {
             averages.pause();
-            if (obd.hasRpm()) {
+            if (!Float.isNaN(speed) && obd.hasRpm()) {
                 float rpm = obd.rpm();
                 flow = rpm > 0 ? rate.fuelRateGalH(rpm, obd.engineLoad(), speed) : 0f;
             }

@@ -14,7 +14,8 @@ import java.util.logging.Logger;
 
 /**
  * The live OBD values the fuel economy screen reads from the app's {@link ValueStore} (Service 01,
- * metric units), each with a fallback when the PID has no value yet.
+ * metric units). Without a value, what the screen shows is NaN or null, and what only goes into the fuel
+ * rate has a fallback.
  */
 final class FuelObdReader {
 
@@ -37,12 +38,12 @@ final class FuelObdReader {
         this.store = store;
     }
 
-    /** Vehicle speed (PID 0x0D) in mph; 0 without data. */
+    /** Vehicle speed (PID 0x0D) in mph; NaN without data, 0 only when the car says so. */
     float speedMph() {
         Double kmh = LiveValues.number(store, 0x0D);
         if (kmh == null) {
-            log.fine("Speed: returning 0 (no data)");
-            return 0f;
+            log.fine("Speed: no data");
+            return Float.NaN;
         }
         float mph = kmh.floatValue() * 0.621371f;
         log.fine("Speed: " + kmh + " km/h = " + mph + " mph");
@@ -85,10 +86,10 @@ final class FuelObdReader {
         return load.floatValue();
     }
 
-    /** Throttle position (PID 0x11) in percent; 0 without data. */
+    /** Throttle position (PID 0x11) in percent; NaN without data. */
     float throttle() {
         Double throttle = LiveValues.number(store, 0x11);
-        return throttle != null ? throttle.floatValue() : 0f;
+        return throttle != null ? throttle.floatValue() : Float.NaN;
     }
 
     /**

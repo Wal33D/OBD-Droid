@@ -31,10 +31,11 @@ public class FuelObdReaderTest {
 
     @Test
     public void fallbacksWithoutData() {
-        assertEquals(0f, reader.speedMph(), 0f);
+        assertTrue(Float.isNaN(reader.speedMph()));
+        assertEquals(-1L, reader.speedAtMillis());
         assertEquals(800f, reader.rpm(), 0f);
         assertEquals(20f, reader.engineLoad(), 0f);
-        assertEquals(0f, reader.throttle(), 0f);
+        assertTrue(Float.isNaN(reader.throttle()));
         assertEquals(101.3f, reader.manifoldPressureKpa(), 0f);
         assertEquals(25f, reader.intakeAirTempC(), 0f);
         assertFalse(reader.hasMapAndIat());
@@ -58,6 +59,15 @@ public class FuelObdReaderTest {
         assertEquals(30f, reader.intakeAirTempC(), 0f);
         assertTrue(reader.hasMapAndIat());
         assertEquals(75f, reader.fuelLevelPercent(), 0f);
+    }
+
+    /** obd-boy9 */
+    @Test
+    public void aRealZeroIsAReading() {
+        put(0x0D, 0);
+        put(0x11, 0);
+        assertEquals(0f, reader.speedMph(), 0f);
+        assertEquals(0f, reader.throttle(), 0f);
     }
 
     @Test

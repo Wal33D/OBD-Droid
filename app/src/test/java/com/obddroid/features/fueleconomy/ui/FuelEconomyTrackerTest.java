@@ -70,6 +70,19 @@ public class FuelEconomyTrackerTest {
         assertEquals(0f, tracker.update().fuelFlowGalH, 0f);
     }
 
+    /** obd-boy9: without a speed the car may be moving, so the flow is not that of a standing car. */
+    @Test
+    public void anUnknownSpeedIsNotAStandingCar() {
+        put(0x0C, 2500);
+        FuelEconomyTracker.Reading unknown = tracker.update();
+
+        assertTrue(Float.isNaN(unknown.fuelFlowGalH));
+        assertTrue(Float.isNaN(unknown.instantMpg));
+
+        put(0x0D, 0);
+        assertEquals("a real zero is", flow, tracker.update().fuelFlowGalH, 0f);
+    }
+
     @Test
     public void disconnectedShowsNoFlowAndNoInstantMpg() {
         drive(60, 3f);

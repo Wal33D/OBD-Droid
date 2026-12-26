@@ -36,6 +36,7 @@ import com.obddroid.features.trackmode.data.Track;
 import com.obddroid.features.trackmode.data.TrackDatabase;
 import com.obddroid.features.trackmode.data.TrackSession;
 import com.obddroid.features.trackmode.detection.LapTimingManager;
+import com.obddroid.features.trackmode.recording.ScreenRecording;
 import com.obddroid.features.trackmode.recording.TelemetryRecorder;
 import com.obddroid.features.trackmode.ui.GForceMeterView;
 import com.obddroid.features.trackmode.ui.LapTimerView;
@@ -90,6 +91,7 @@ public class TrackModeActivity extends AppCompatActivity implements
     private SessionSaver sessionSaver;
     private LapTimingManager lapTimingManager;
     private TelemetryRecorder telemetryRecorder;
+    private ScreenRecording screenRecording;
 
     // Update handler
     private Handler updateHandler = new Handler(Looper.getMainLooper());
@@ -117,10 +119,7 @@ public class TrackModeActivity extends AppCompatActivity implements
         lapTimingManager = new LapTimingManager();
         lapTimingManager.addListener(this);
         telemetryRecorder = new TelemetryRecorder(this, lapTimingManager);
-
-        // Start telemetry recorder to get GPS updates (even before session)
-        // This allows us to show the map and current location
-        telemetryRecorder.startRecording();
+        screenRecording = new ScreenRecording(telemetryRecorder);
 
         // Setup UI
         setupViews();
@@ -144,6 +143,10 @@ public class TrackModeActivity extends AppCompatActivity implements
     @Override
     protected void onResume() {
         super.onResume();
+
+        // Start telemetry recorder to get GPS updates (even before session)
+        // This allows us to show the map and current location
+        screenRecording.onShown();
         startUpdates();
 
         // Start polling the vehicle's live data. The PIDs Track Mode reads are polled even if
@@ -160,6 +163,7 @@ public class TrackModeActivity extends AppCompatActivity implements
     protected void onPause() {
         super.onPause();
         stopUpdates();
+        screenRecording.onHidden();
 
         // Only stop OBD polling if we're finishing (user leaving Track Mode)
         // Keep polling active if just pausing temporarily
@@ -179,9 +183,11 @@ public class TrackModeActivity extends AppCompatActivity implements
     protected void onDestroy() {
         super.onDestroy();
 
+        // Save a running session; there is no screen left to show its summary on
         if (isSessionActive) {
-            endSession();
+            finishSession();
         }
+        screenRecording.onClosed();
         lapTimingManager.removeListener(this);
     }
 
@@ -453,7 +459,7 @@ public class TrackModeActivity extends AppCompatActivity implements
      * Create and start a new session
      */
     private void createSession(TrackSession.SessionType type) {
-        if (!telemetryRecorder.startRecording()) {
+        if (!screenRecording.startSession()) {
             SnackbarHelper.showError(this,
                     "Session not started: GPS is not available, so no lap could be timed");
             return;
@@ -493,15 +499,7 @@ public class TrackModeActivity extends AppCompatActivity implements
     private void endSession() {
         if (!isSessionActive) return;
 
-        // Stop recording
-        lapTimingManager.stopSession();
-        telemetryRecorder.stopRecording();
-        currentSession.endSession();
-
-        // Final figures of the session, and any lap that could not be saved when it was completed
-        boolean saved = sessionSaver.save();
-
-        isSessionActive = false;
+        boolean saved = finishSession();
         btnStartSession.setEnabled(true);
         btnEndSession.setEnabled(false);
 
@@ -513,6 +511,21 @@ public class TrackModeActivity extends AppCompatActivity implements
 
         // Show session summary
         showSessionSummary();
+    }
+
+    /**
+     * Stop the running session and save it
+     *
+     * @return true when the session and all its laps are saved
+     */
+    private boolean finishSession() {
+        lapTimingManager.stopSession();
+        screenRecording.endSession();
+        currentSession.endSession();
+        isSessionActive = false;
+
+        // Final figures of the session, and any lap that could not be saved when it was completed
+        return sessionSaver.save();
     }
 
     /**

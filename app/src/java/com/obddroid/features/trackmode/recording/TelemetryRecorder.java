@@ -32,6 +32,7 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
 
     private static final String TAG = "TelemetryRecorder";
     private static final int RECORDING_RATE_HZ = 10; // 10 Hz recording rate
+    static final String THREAD_NAME = "track-telemetry";
 
     /**
      * The Service 01 PIDs Track Mode reads: those of {@link #updateObdData()}, which include the
@@ -163,7 +164,8 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
      * Start the recording thread that samples data at fixed rate
      */
     private void startRecordingThread() {
-        recordingExecutor = Executors.newSingleThreadScheduledExecutor();
+        recordingExecutor = Executors.newSingleThreadScheduledExecutor(
+                task -> new Thread(task, THREAD_NAME));
 
         recordingExecutor.scheduleAtFixedRate(() -> {
             if (!isRecording) return;

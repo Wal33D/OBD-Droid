@@ -43,6 +43,12 @@ public class SensorTelemetryManager implements SensorEventListener {
     private static final String TAG = "SensorTelemetry";
     private static final int CUSTOM_PID_BASE = 0xF120;
 
+    /**
+     * The end of a gauge's scale, in m/s²: twice gravity, which is always part of the reading.
+     * Only the scale ends here; a reading beyond it is published as it is.
+     */
+    private static final double SCALE_END = 2 * 9.81d;
+
     /** Acceleration along the phone's X axis, in m/s². */
     public static final ValueKey ACC_X = DataField.ACC_X.key();
     /** Acceleration along the phone's Y axis, in m/s². */
@@ -210,7 +216,7 @@ public class SensorTelemetryManager implements SensorEventListener {
             }
 
             ValueDefinition definition = SensorValues.define(field.pid(), field.mnemonic, description,
-                    field.units, field.decimals, field.min, field.max);
+                    field.units, field.decimals, -SCALE_END, SCALE_END);
             store.register(definition);
             definitions.put(field, definition);
         }
@@ -236,38 +242,23 @@ public class SensorTelemetryManager implements SensorEventListener {
         if (!definitions.containsKey(field)) {
             return;
         }
-        double clipped = clamp(value, field.min, field.max);
-        store.publish(ValueStore.RESERVED_SERVICE, field.pid(), field.field(), clipped, null);
-    }
-
-    private double clamp(double value, double min, double max) {
-        if (value < min) {
-            return min;
-        }
-        if (value > max) {
-            return max;
-        }
-        return value;
+        store.publish(ValueStore.RESERVED_SERVICE, field.pid(), field.field(), value, null);
     }
 
     private enum DataField {
-        ACC_X("ACC_X", R.string.sensor_field_acc_x, "m/s²", -9.81d, 9.81d, 2),
-        ACC_Y("ACC_Y", R.string.sensor_field_acc_y, "m/s²", -9.81d, 9.81d, 2),
-        ACC_Z("ACC_Z", R.string.sensor_field_acc_z, "m/s²", -9.81d, 9.81d, 2);
+        ACC_X("ACC_X", R.string.sensor_field_acc_x, "m/s²", 2),
+        ACC_Y("ACC_Y", R.string.sensor_field_acc_y, "m/s²", 2),
+        ACC_Z("ACC_Z", R.string.sensor_field_acc_z, "m/s²", 2);
 
         final String mnemonic;
         final int labelResId;
         final String units;
-        final double min;
-        final double max;
         final int decimals;
 
-        DataField(String mnemonic, int labelResId, String units, double min, double max, int decimals) {
+        DataField(String mnemonic, int labelResId, String units, int decimals) {
             this.mnemonic = mnemonic;
             this.labelResId = labelResId;
             this.units = units;
-            this.min = min;
-            this.max = max;
             this.decimals = decimals;
         }
 

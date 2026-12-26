@@ -68,6 +68,9 @@ public class RemoteTelemetryManager {
     private ScheduledExecutorService executor;
     private ScheduledFuture<?> publishTask;
     private boolean active = false;
+    private final Object runLock = new Object();
+    /** The topics of the run that is on, or null; tells the publisher thread its run was stopped. */
+    private RemoteTelemetryTopics currentRun;
 
     private String host;
     private int port;
@@ -125,6 +128,9 @@ public class RemoteTelemetryManager {
 
         RemoteTelemetryTopics topics =
                 new RemoteTelemetryTopics(LinkService.get().values(), topicPrefix, selectedMnemonics);
+        synchronized (runLock) {
+            currentRun = topics;
+        }
         publishTask = executor.scheduleWithFixedDelay(
             () -> publishSnapshotSafely(topics),
             publishPeriodSeconds,
@@ -152,6 +158,10 @@ public class RemoteTelemetryManager {
             return;
         }
 
+        // First, so that the publication interrupted here does not record that as a failure
+        synchronized (runLock) {
+            currentRun = null;
+        }
         if (publishTask != null) {
             publishTask.cancel(true);
             publishTask = null;
@@ -221,7 +231,7 @@ public class RemoteTelemetryManager {
     }
 
     private void publishSnapshotSafely(RemoteTelemetryTopics topics) {
-        if (!active) {
+        if (!isCurrent(topics)) {
             return;
         }
         try {
@@ -233,19 +243,19 @@ public class RemoteTelemetryManager {
 
             boolean success = publishSnapshot(topics, readings, gone);
             if (success) {
-                recordStatus(STATUS_SUCCESS, appContext.getString(R.string.remote_telemetry_status_publish_success));
+                recordRunStatus(topics, STATUS_SUCCESS, appContext.getString(R.string.remote_telemetry_status_publish_success));
             }
         } catch (Exception ex) {
             Log.e(TAG, "Remote Telemetry publish failed", ex);
-            recordStatus(STATUS_FAILURE, summarizeException(ex));
+            recordRunStatus(topics, STATUS_FAILURE, summarizeException(ex));
         }
     }
 
     /** Sends the readings, and an empty retained message to each topic whose value went away. */
     private boolean publishSnapshot(RemoteTelemetryTopics topics, Map<String, String> readings, Set<String> gone) {
-        Mqtt3BlockingClient client = buildClient();
+        Mqtt3BlockingClient client = buildClient(topics);
         if (client == null) {
-            recordStatus(STATUS_FAILURE, appContext.getString(R.string.remote_telemetry_status_error_client));
+            recordRunStatus(topics, STATUS_FAILURE, appContext.getString(R.string.remote_telemetry_status_error_client));
             return false;
         }
 
@@ -268,12 +278,12 @@ public class RemoteTelemetryManager {
                 if (retainMessages) {
                     topics.retaining(topic);
                 }
-                if (!send(client, topic, value.getBytes(StandardCharsets.UTF_8), mqttQos, retainMessages)) {
+                if (!send(topics, client, topic, value.getBytes(StandardCharsets.UTF_8), mqttQos, retainMessages)) {
                     hadFailure[0] = true;
                 }
             });
             for (String topic : gone) {
-                if (send(client, topic, new byte[0], mqttQos, true)) {
+                if (send(topics, client, topic, new byte[0], mqttQos, true)) {
                     topics.cleared(topic);
                 } else {
                     hadFailure[0] = true;
@@ -281,7 +291,7 @@ public class RemoteTelemetryManager {
             }
         } catch (Exception ex) {
             Log.e(TAG, "Remote Telemetry publish failed", ex);
-            recordStatus(STATUS_FAILURE, summarizeException(ex));
+            recordRunStatus(topics, STATUS_FAILURE, summarizeException(ex));
             hadFailure[0] = true;
         } finally {
             if (connected) {
@@ -300,7 +310,8 @@ public class RemoteTelemetryManager {
     }
 
     /** Publishes one message; a failure is recorded as the status and returned as false. */
-    private boolean send(Mqtt3BlockingClient client, String topic, byte[] payload, MqttQos mqttQos, boolean retain) {
+    private boolean send(RemoteTelemetryTopics topics, Mqtt3BlockingClient client, String topic, byte[] payload,
+            MqttQos mqttQos, boolean retain) {
         try {
             client.publishWith()
                 .topic(topic)
@@ -311,12 +322,12 @@ public class RemoteTelemetryManager {
             return true;
         } catch (Exception publishException) {
             Log.e(TAG, "Failed to publish Remote Telemetry topic", publishException);
-            recordStatus(STATUS_FAILURE, summarizeException(publishException));
+            recordRunStatus(topics, STATUS_FAILURE, summarizeException(publishException));
             return false;
         }
     }
 
-    private Mqtt3BlockingClient buildClient() {
+    private Mqtt3BlockingClient buildClient(RemoteTelemetryTopics topics) {
         try {
             MqttClientBuilder baseBuilder = MqttClient.builder()
                 .identifier(clientId)
@@ -327,13 +338,28 @@ public class RemoteTelemetryManager {
             return baseBuilder.useMqttVersion3().buildBlocking();
         } catch (Exception ex) {
             Log.e(TAG, "Unable to create Remote Telemetry client", ex);
-            recordStatus(STATUS_FAILURE, summarizeException(ex));
+            recordRunStatus(topics, STATUS_FAILURE, summarizeException(ex));
             return null;
         }
     }
 
     private boolean isEmpty(String value) {
         return value == null || value.trim().isEmpty();
+    }
+
+    private boolean isCurrent(RemoteTelemetryTopics run) {
+        synchronized (runLock) {
+            return run == currentRun;
+        }
+    }
+
+    /** Records how a publication went, unless its run was stopped meanwhile. */
+    private void recordRunStatus(RemoteTelemetryTopics run, String statusCode, String detail) {
+        synchronized (runLock) {
+            if (run == currentRun) {
+                recordStatus(statusCode, detail);
+            }
+        }
     }
 
     private void recordStatus(String statusCode, String detail) {

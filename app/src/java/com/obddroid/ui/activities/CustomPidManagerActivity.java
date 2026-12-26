@@ -433,19 +433,43 @@ public class CustomPidManagerActivity extends AppCompatActivity {
                 reader.close();
                 inputStream.close();
 
-                showImported(pidManager.importFromCSV(csv.toString()), "CSV");
-                refreshPidList();
-                notifyCustomPidsChanged();
+                finishImport(pidManager.importFromCSV(csv.toString()), "CSV");
             }
         } catch (IOException | SecurityException e) {
             Toast.makeText(this, "Import failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 
-    /** Says what an import did. What is missing is in a dialog: a toast cuts a long text off. */
+    /**
+     * Shows the PIDs an import added. If PIDs that were there have other settings in the file, asks
+     * once for all of them which settings to use, before the message.
+     */
+    private void finishImport(CustomPidManager.ImportResult result, String format) {
+        refreshPidList();
+        notifyCustomPidsChanged();
+        String question = result.question();
+        if (question == null) {
+            showImported(result, format);
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Import Custom PIDs")
+                .setMessage(question)
+                .setPositiveButton("Yes", (dialog, which) -> {
+                    CustomPidManager.ImportResult changed = pidManager.useSettingsFromFile(result);
+                    refreshPidList();
+                    notifyCustomPidsChanged();
+                    showImported(changed, format);
+                })
+                .setNegativeButton("No", (dialog, which) -> showImported(result, format))
+                .setOnCancelListener(dialog -> showImported(result, format))
+                .show();
+    }
+
+    /** Says what an import did. A long text is in a dialog: a toast cuts it off. */
     private void showImported(CustomPidManager.ImportResult result, String format) {
         String message = result.message(format);
-        if (result.isComplete()) {
+        if (result.isComplete() && result.otherSettings == 0) {
             Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
             return;
         }
@@ -469,9 +493,7 @@ public class CustomPidManagerActivity extends AppCompatActivity {
                 reader.close();
                 inputStream.close();
 
-                showImported(pidManager.importFromJSON(content.toString()), "JSON");
-                refreshPidList();
-                notifyCustomPidsChanged();
+                finishImport(pidManager.importFromJSON(content.toString()), "JSON");
             }
         } catch (IOException | SecurityException e) {
             Toast.makeText(this, "Import failed: " + e.getMessage(), Toast.LENGTH_LONG).show();

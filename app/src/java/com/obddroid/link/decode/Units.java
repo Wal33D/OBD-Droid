@@ -27,6 +27,7 @@ public final class Units {
     }
 
     public static final double KM_PER_MILE = 1.609344;
+    public static final double M_PER_FOOT = 0.3048;
     public static final double KPA_PER_PSI = 6.894757;
     public static final double LB_PER_MIN_PER_G_PER_S = 0.132277;
     public static final double LITRES_PER_US_GALLON = 3.785411784;
@@ -47,6 +48,8 @@ public final class Units {
                 return new Measurement(value / KM_PER_MILE, "mi");
             case "km/h":
                 return new Measurement(value / KM_PER_MILE, "mph");
+            case "m":
+                return new Measurement(value / M_PER_FOOT, "ft");
             case "°C":
                 return new Measurement(value * 9.0 / 5.0 + 32.0, "°F");
             case "kPa":

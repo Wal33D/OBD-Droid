@@ -176,6 +176,24 @@ public class ValueDisplayEditorTest {
     }
 
     @Test
+    public void uiDisp02_anAltitudeScaleTypedInFeetIsStoredInMetres() {
+        ValueKey altitude = ValueKey.of(0x01, 0xF102, "gps_altitude");
+        ValueDefinition definition = ValueDefinition
+                .builder(ValueDefinition.Source.SENSOR, 0x01, 0xF102, "gps_altitude")
+                .label("GPS Altitude").unitMetric("m").decimals(1).range(-500, 10000).build();
+        ValueDisplayEditor e = open(altitude, definition, Units.UnitSystem.IMPERIAL, Locale.US);
+        assertEquals("ft", e.scaleUnit());
+        assertEquals("32808.399", e.defaultMaxText());
+        e.setMinText("-100");
+        e.setMaxText("5000");
+        assertTrue(e.save().isValid());
+
+        DisplayPreferences p = store.get(altitude);
+        assertEquals(-30.48, p.scaleMin(), 1e-9);
+        assertEquals(1524, p.scaleMax(), 1e-9);
+    }
+
+    @Test
     public void uiDisp02_anUntouchedStoredEndKeepsItsExactMetricValue() {
         store.save(SPEED, DisplayPreferences.NONE.withScale(10, 100));
         ValueDisplayEditor e = open(SPEED, SPEED_DEF, Units.UnitSystem.IMPERIAL, Locale.US);

@@ -315,8 +315,8 @@ public class PidVectorTest {
     // ---- units, NIST SP 811 ----
 
     @Test
-    @Vector({"UNIT-02", "UNIT-03", "UNIT-04"})
-    public void unit01_to_unit05_imperial() {
+    @Vector({"UNIT-02", "UNIT-03", "UNIT-04", "UNIT-05"})
+    public void unit01_to_unit06_imperial() {
         Units.UnitSystem us = Units.UnitSystem.IMPERIAL;
         Units.Measurement m = Units.convert(60, "km/h", us);   // UNIT-01
         assertNumber("37.28", m.value);
@@ -327,6 +327,12 @@ public class PidVectorTest {
         assertNumber("14.65", Units.convert(101, "kPa", us).value);  // UNIT-03
         assertNumber("0.661", Units.convert(5.00, "g/s", us).value); // UNIT-04
         assertNumber("10.57", Units.convert(40.00, "L/h", us).value); // UNIT-05
+        m = Units.convert(100, "m", us);                       // UNIT-06
+        assertNumber("328.1", m.value);
+        assertEquals("ft", m.unit);
+        m = Units.convert(100, "m", Units.UnitSystem.METRIC);
+        assertEquals(100.0, m.value, 0.0);
+        assertEquals("m", m.unit);
         assertEquals(1726.0, Units.convert(1726.0, "rpm", us).value, 0.0);
         assertEquals("60 km/h", one("41 0D 3C").display(Units.UnitSystem.METRIC));
         assertEquals("37 mph", one("41 0D 3C").display(us));

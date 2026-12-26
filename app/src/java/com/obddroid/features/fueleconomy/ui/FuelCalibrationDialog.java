@@ -31,6 +31,9 @@ final class FuelCalibrationDialog {
         /** The app's MPG to compare with: the long-term average, 0 with no readings yet. */
         float appMpg();
 
+        /** A new VE was saved: the MPG readings so far were made with the old one. */
+        void onCalibrationSaved();
+
         void showSnackbar(String message, int duration);
     }
 
@@ -141,7 +144,7 @@ final class FuelCalibrationDialog {
                     return;
                 }
 
-                if (preferences.setCalibratedVE(vin, calculatedNewVE[0])) {
+                if (save(vin, calculatedNewVE[0])) {
                     log.info("Calibration saved successfully: VE=" + calculatedNewVE[0] + "%");
                     host.showSnackbar(String.format(Locale.getDefault(), "✅ Calibration saved! VE adjusted to %.1f%%", calculatedNewVE[0]),
                             Snackbar.LENGTH_LONG);
@@ -160,5 +163,14 @@ final class FuelCalibrationDialog {
         btnCancel.setOnClickListener(v -> dialog.dismiss());
 
         dialog.show();
+    }
+
+    /** Saves the VE for the VIN and tells the host, so the next calibration does not correct for the old VE again. */
+    boolean save(String vin, float newVE) {
+        if (!preferences.setCalibratedVE(vin, newVE)) {
+            return false;
+        }
+        host.onCalibrationSaved();
+        return true;
     }
 }

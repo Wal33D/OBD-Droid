@@ -177,6 +177,11 @@ public class FuelEconomyActivity extends AppCompatActivity {
                 }
 
                 @Override
+                public void onCalibrationSaved() {
+                    tracker.onCalibrationSaved();
+                }
+
+                @Override
                 public void showSnackbar(String message, int duration) {
                     FuelEconomyActivity.this.showSnackbar(message, duration);
                 }

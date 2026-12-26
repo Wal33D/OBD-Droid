@@ -96,6 +96,11 @@ final class FuelEconomyTracker {
         carUnconfirmed = false;
     }
 
+    /** A new VE was saved: averages made with the old one would be corrected for a second time. */
+    void onCalibrationSaved() {
+        averages.reset();
+    }
+
     /** The vehicle was forgotten: the next connection may be to another car. */
     void onVehicleForgotten() {
         averages.pause();

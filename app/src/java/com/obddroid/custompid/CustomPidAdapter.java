@@ -145,14 +145,25 @@ public class CustomPidAdapter {
      * @return true if valid, false otherwise
      */
     public static boolean isValid(CustomPid pid) {
-        if (pid == null) return false;
-        if (pid.getFormula() == null || pid.getFormula().isEmpty()) return false;
-        if (pid.getName() == null || pid.getName().isEmpty()) return false;
+        return pid != null && notReadReason(pid) == null;
+    }
 
-        // Check if the link sends the request
-        if (CustomPidRequest.refusal(pid.getPidHex()) != null) return false;
-
-        // Check if formula is valid
-        return PidFormulaParser.isValidFormula(pid.getFormula());
+    /**
+     * Why a saved custom PID can not be read, for the custom PID list. A PID saved by an earlier
+     * version can have a request or a formula that is refused now; it is kept as it was saved.
+     *
+     * @param pid Custom PID to check
+     * @return the reason, or null if the PID is valid ({@link #isValid})
+     */
+    public static String notReadReason(CustomPid pid) {
+        String request = CustomPidRequest.refusal(pid.getPidHex());
+        if (request != null) {
+            return request;
+        }
+        String formula = PidFormulaParser.refusal(pid.getFormula());
+        if (formula != null) {
+            return "the formula is not valid: " + formula;
+        }
+        return pid.getName() == null || pid.getName().isEmpty() ? "the PID has no name" : null;
     }
 }

@@ -70,12 +70,20 @@ public class PidFormulaParser {
      * Validate formula syntax without evaluating
      */
     public static boolean isValidFormula(String formula) {
+        String refusal = refusal(formula);
+        if (refusal != null) {
+            Log.w(TAG, "Invalid formula: " + formula + ": " + refusal);
+        }
+        return refusal == null;
+    }
+
+    /** Why this text is not a valid formula, or null if it is one. */
+    public static String refusal(String formula) {
         try {
             new Parser(formula).parse();
-            return true;
+            return null;
         } catch (FormulaException e) {
-            Log.w(TAG, "Invalid formula: " + formula, e);
-            return false;
+            return e.getMessage();
         }
     }
 

@@ -12,6 +12,7 @@ import androidx.activity.ComponentActivity;
 import androidx.activity.OnBackPressedCallback;
 
 import com.obddroid.utils.VehicleData;
+import com.obddroid.connection.LiveValues;
 import com.obddroid.connection.VehicleStatus;
 import com.obddroid.services.VehicleManager;
 import com.obddroid.utils.DebugLog;
@@ -339,11 +340,16 @@ public class VehicleInfoFooter extends LinearLayout
         header.animateArrow(isExpanded);
 
         if (isExpanded) {
-            detailsPanel.render(currentVehicleData, VehicleManager.getInstance().getVehicleInfo());
+            renderDetails();
             FooterExpandAnimator.expand(expandedContainer, overlayView, getWidth());
         } else {
             FooterExpandAnimator.collapse(expandedContainer, overlayView);
         }
+    }
+
+    private void renderDetails() {
+        detailsPanel.render(currentVehicleData, VehicleManager.getInstance().getVehicleInfo(),
+                LiveValues.unitSystem(getContext()));
     }
 
     /**
@@ -386,7 +392,7 @@ public class VehicleInfoFooter extends LinearLayout
             header.showVehicle(vin, vehicleData);
 
             if (isExpanded) {
-                detailsPanel.render(currentVehicleData, VehicleManager.getInstance().getVehicleInfo());
+                renderDetails();
             }
 
             notifyVehicleInfoReady();

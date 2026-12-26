@@ -4,13 +4,18 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import android.widget.LinearLayout;
+
+import com.obddroid.link.decode.Units;
 import com.obddroid.link.decode.VehicleInfo;
 import com.obddroid.link.decode.VehicleInfoDecoder;
 import com.obddroid.link.elm.EcuMessage;
+import com.obddroid.utils.VehicleData;
 
 import org.junit.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -40,5 +45,64 @@ public class VehicleDetailsPanelTest {
 
         assertTrue(VehicleDetailsPanel.systemCounters(mode9).isEmpty());
         assertTrue(VehicleDetailsPanel.systemCounters(null).isEmpty());
+    }
+
+    /** obd-18it: the decoder gives US units, the rows follow the Units setting. */
+    @Test
+    public void topSpeedFollowsTheUnitSystem() {
+        VehicleData vehicle = new VehicleData();
+        vehicle.topSpeed = "100";
+        assertRows(vehicle, Units.UnitSystem.METRIC, "Top Speed=161 km/h");
+        assertRows(vehicle, Units.UnitSystem.IMPERIAL, "Top Speed=100 mph");
+        assertEquals("100", vehicle.topSpeed);
+    }
+
+    @Test
+    public void wheelbaseFollowsTheUnitSystem() {
+        VehicleData vehicle = new VehicleData();
+        vehicle.wheelBase = "110.2";
+        assertRows(vehicle, Units.UnitSystem.METRIC, "Wheelbase=2799 mm");
+        assertRows(vehicle, Units.UnitSystem.IMPERIAL, "Wheelbase=110.2 inches");
+        assertEquals("110.2", vehicle.wheelBase);
+    }
+
+    @Test
+    public void curbWeightFollowsTheUnitSystem() {
+        VehicleData vehicle = new VehicleData();
+        vehicle.curbWeight = "3500";
+        assertRows(vehicle, Units.UnitSystem.METRIC, "Curb Weight=1588 kg");
+        assertRows(vehicle, Units.UnitSystem.IMPERIAL, "Curb Weight=3500 lbs");
+        assertEquals("3500", vehicle.curbWeight);
+    }
+
+    @Test
+    public void textThatIsNotANumberHasNoUnit() {
+        VehicleData vehicle = new VehicleData();
+        vehicle.wheelBase = "Requires internet"; // what VINDecoder fills in offline
+        for (Units.UnitSystem system : Units.UnitSystem.values()) {
+            assertRows(vehicle, system, "Wheelbase=Requires internet");
+        }
+    }
+
+    /** The rows with a value that the panel draws for the vehicle. */
+    private static void assertRows(VehicleData vehicle, Units.UnitSystem system, String... expected) {
+        List<String> rows = new ArrayList<>();
+        new VehicleDetailsPanel(new LinearLayout(null)) {
+            @Override
+            void addSectionHeader(String title) {
+            }
+
+            @Override
+            void addVehicleTypeHero(String emoji, String bodyClass) {
+            }
+
+            @Override
+            void addRow(String label, String value) {
+                if (value != null) {
+                    rows.add(label + "=" + value);
+                }
+            }
+        }.render(vehicle, null, system);
+        assertEquals(Arrays.asList(expected), rows);
     }
 }

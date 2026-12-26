@@ -9,8 +9,10 @@ import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import com.obddroid.link.decode.Units;
 import com.obddroid.link.decode.VehicleInfo;
 import com.obddroid.utils.VehicleData;
+import com.obddroid.utils.VehicleMeasures;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -19,8 +21,9 @@ import java.util.List;
  * The expanded part of {@link VehicleInfoFooter}: the decoded vehicle (identification, body, engine,
  * drivetrain, weight) and the Mode 9 system counters, drawn as styled rows into one layout. Without a
  * decoded vehicle it shows a single empty-state message. The text rules live in {@link VehicleInfoFormat}.
+ * Not final: the unit test overrides the methods that draw, to read the rows.
  */
-final class VehicleDetailsPanel {
+class VehicleDetailsPanel {
 
     private final Context context;
     private final LinearLayout content;
@@ -35,12 +38,13 @@ final class VehicleDetailsPanel {
      * Redraws the panel.
      * @param vehicle the decoded vehicle, or null before decoding
      * @param mode9 the Service 09 (vehicle information) answers read so far, or null
+     * @param system the units for top speed, wheelbase and curb weight
      */
-    void render(VehicleData vehicle, List<VehicleInfo> mode9) {
+    void render(VehicleData vehicle, List<VehicleInfo> mode9, Units.UnitSystem system) {
         content.removeAllViews();
 
         if (vehicle != null) {
-            addVehicle(vehicle, mode9);
+            addVehicle(vehicle, mode9, system);
             addSystemCounters(mode9);
         } else {
             addEmptyState("Vehicle Information",
@@ -48,7 +52,7 @@ final class VehicleDetailsPanel {
         }
     }
 
-    private void addVehicle(VehicleData vehicle, List<VehicleInfo> mode9) {
+    private void addVehicle(VehicleData vehicle, List<VehicleInfo> mode9, Units.UnitSystem system) {
         addSectionHeader("Vehicle Identification");
 
         // The NHTSA VIN, or the Mode 9 VIN when NHTSA returned none
@@ -80,9 +84,7 @@ final class VehicleDetailsPanel {
         addRow("Body Class", bodyClass);
         addRow("Vehicle Type", VehicleInfoFormat.vehicleType(vehicle.vehicleType));
         addRow("Doors", vehicle.doors);
-        if (notEmpty(vehicle.wheelBase)) {
-            addRow("Wheelbase", vehicle.wheelBase + " inches");
-        }
+        addRow("Wheelbase", VehicleMeasures.wheelbase(vehicle, system));
 
         addSectionHeader("Engine & Performance");
         if (notEmpty(vehicle.engineModel)) {
@@ -99,9 +101,7 @@ final class VehicleDetailsPanel {
         if (notEmpty(vehicle.engineBrakeHp)) {
             addRow("Horsepower", vehicle.engineBrakeHp + " hp");
         }
-        if (notEmpty(vehicle.topSpeed)) {
-            addRow("Top Speed", vehicle.topSpeed + " mph");
-        }
+        addRow("Top Speed", VehicleMeasures.topSpeed(vehicle, system));
         addRow("Fuel Type", vehicle.fuelTypePrimary);
         if (notEmpty(vehicle.fuelDeliveryType)) {
             addRow("Fuel Injection", vehicle.fuelDeliveryType);
@@ -128,9 +128,7 @@ final class VehicleDetailsPanel {
 
         if (vehicle.gvwr != null || vehicle.curbWeight != null) {
             addSectionHeader("Weight");
-            if (notEmpty(vehicle.curbWeight)) {
-                addRow("Curb Weight", vehicle.curbWeight + " lbs");
-            }
+            addRow("Curb Weight", VehicleMeasures.curbWeight(vehicle, system));
             if (notEmpty(vehicle.gvwr)) {
                 addRow("GVWR", vehicle.gvwr);
             }
@@ -205,7 +203,7 @@ final class VehicleDetailsPanel {
         content.addView(emptySubtitle, subtitleParams);
     }
 
-    private void addSectionHeader(String title) {
+    void addSectionHeader(String title) {
         View spacer = new View(context);
         content.addView(spacer, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(8)));
 
@@ -231,7 +229,7 @@ final class VehicleDetailsPanel {
     }
 
     /** A label/value row; skipped when the value is missing or "Not Applicable". */
-    private void addRow(String label, String value) {
+    void addRow(String label, String value) {
         if (value == null || value.isEmpty() || value.equals("Not Applicable")) {
             return;
         }
@@ -277,7 +275,7 @@ final class VehicleDetailsPanel {
     }
 
     /** A large vehicle emoji next to the body class. */
-    private void addVehicleTypeHero(String emoji, String bodyClass) {
+    void addVehicleTypeHero(String emoji, String bodyClass) {
         LinearLayout heroContainer = new LinearLayout(context);
         heroContainer.setOrientation(LinearLayout.HORIZONTAL);
         heroContainer.setGravity(Gravity.CENTER_VERTICAL);

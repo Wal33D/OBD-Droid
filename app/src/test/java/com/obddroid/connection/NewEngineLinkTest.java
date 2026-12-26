@@ -64,6 +64,8 @@ public class NewEngineLinkTest {
 
     /** What a fake vehicle returns to leave a command without any reply. */
     private static final String NO_REPLY = "(no reply)";
+    /** What a fake vehicle returns to have the adapter close the connection instead of answering. */
+    private static final String HANG_UP = "(hang up)";
     /** Recorded among the received commands when the link closes the connection. */
     private static final String CLOSED = "(closed)";
 
@@ -73,6 +75,8 @@ public class NewEngineLinkTest {
     private final List<ConnectionState> states = new CopyOnWriteArrayList<>();
     private final List<String> statuses = new CopyOnWriteArrayList<>();
     private final List<String> messages = new CopyOnWriteArrayList<>();
+    /** What {@link ObdLink#connectionEnd()} says while the listener is told of each state. */
+    private final List<ConnectionEnd> ends = new CopyOnWriteArrayList<>();
     private final List<Set<Integer>> ecuReports = new CopyOnWriteArrayList<>();
     private NewEngineLink link;
 
@@ -97,6 +101,7 @@ public class NewEngineLinkTest {
         link.addListener(new ObdLink.Listener() {
             @Override
             public void onConnectionState(ConnectionState state) {
+                ends.add(link.connectionEnd());
                 record(states, state);
             }
 
@@ -1255,6 +1260,155 @@ public class NewEngineLinkTest {
                 states);
     }
 
+    /** obd-rxb: the link keeps how its connection ended; a listener told of OFFLINE reads it at once. */
+    @Test
+    public void aConnectionThatNeverOpenedEndsAsSuch() throws Exception {
+        assertEquals(ConnectionEnd.NONE, link.connectionEnd());
+        link.connectNetwork("127.0.0.1", refusedPort());
+        await("the message", messages, () -> !messages.isEmpty());
+        assertEquals(Arrays.asList("unable to connect"), messages);
+        assertEquals(ConnectionEnd.NEVER_OPENED, link.connectionEnd());
+        assertEquals(Arrays.asList(ConnectionState.CONNECTING, ConnectionState.OFFLINE), states);
+        assertEquals(Arrays.asList(ConnectionEnd.NONE, ConnectionEnd.NEVER_OPENED), ends);
+    }
+
+    @Test
+    public void anAdapterThatNeverAnswersEndsAsSilent() throws Exception {
+        try (ServerSocket server = loopbackServer()) {
+            startAdapter(server, command -> NO_REPLY);
+            link.connectNetwork("127.0.0.1", server.getLocalPort());
+            await("the message", messages, () -> !messages.isEmpty());
+        }
+        assertEquals(Arrays.asList("adapter not responding"), messages);
+        assertEquals(ConnectionEnd.ADAPTER_SILENT, link.connectionEnd());
+        assertEquals(Arrays.asList(ConnectionEnd.NONE, ConnectionEnd.NONE, ConnectionEnd.ADAPTER_SILENT), ends);
+    }
+
+    /** The transport fails while the adapter is set up: lost, as the message says, not silent. */
+    @Test
+    public void aConnectionThatFailsDuringTheAdaptersSetupEndsAsLost() throws Exception {
+        try (ServerSocket server = loopbackServer()) {
+            startAdapter(server, command -> HANG_UP);
+            link.connectNetwork("127.0.0.1", server.getLocalPort());
+            await("the message", messages, () -> !messages.isEmpty());
+        }
+        assertFalse("statuses: " + statuses, statuses.contains("ADAPTER_READY"));
+        assertEquals("LINK_LOST", lastStatus());
+        assertEquals(Arrays.asList("connection lost"), messages);
+        assertEquals(ConnectionEnd.LOST, link.connectionEnd());
+        assertEquals(Arrays.asList(ConnectionEnd.NONE, ConnectionEnd.NONE, ConnectionEnd.LOST), ends);
+    }
+
+    @Test
+    public void aVehicleConnectionThatDropsEndsAsLostUntilTheNextOneStarts() throws Exception {
+        AtomicBoolean unplugged = new AtomicBoolean();
+        try (ServerSocket first = loopbackServer(); ServerSocket second = loopbackServer()) {
+            startAdapter(first, command -> unplugged.get() ? HANG_UP : vehicleReply(command));
+            startVehicle(second, new CopyOnWriteArrayList<>());
+            link.connectNetwork("127.0.0.1", first.getLocalPort());
+            awaitStatus("VEHICLE_CONNECTED");
+            awaitQueue();
+            assertEquals(ConnectionEnd.NONE, link.connectionEnd());
+
+            unplugged.set(true);
+            link.vehicleInfo(VehicleInfo.VIN, result -> { });
+            await("the message", messages, () -> !messages.isEmpty());
+            assertEquals(Arrays.asList("connection lost"), messages);
+            assertEquals(ConnectionEnd.LOST, link.connectionEnd());
+
+            // Nothing is open, so this ends nothing: how the last connection ended still holds.
+            link.disconnect();
+            assertEquals(ConnectionEnd.LOST, link.connectionEnd());
+
+            statuses.clear();
+            link.connectNetwork("127.0.0.1", second.getLocalPort());
+            assertEquals(ConnectionEnd.NONE, link.connectionEnd());
+            awaitStatus("VEHICLE_CONNECTED");
+            assertEquals(ConnectionEnd.NONE, link.connectionEnd());
+            assertEquals(Arrays.asList(ConnectionEnd.NONE, ConnectionEnd.NONE, ConnectionEnd.LOST,
+                    ConnectionEnd.NONE, ConnectionEnd.NONE), ends);
+        }
+    }
+
+    @Test
+    public void theUsersOwnDisconnectIsNoEnd() throws Exception {
+        List<String> received = new CopyOnWriteArrayList<>();
+        try (ServerSocket silent = loopbackServer(); ServerSocket second = loopbackServer()) {
+            // While the adapter and the vehicle are being set up
+            startSilentVehicle(silent, received);
+            link.connectNetwork("127.0.0.1", silent.getLocalPort());
+            await("0100", received, () -> received.contains("0100"));
+            link.disconnect();
+            assertEquals(ConnectionState.OFFLINE, link.state());
+            await("the socket to close", received, () -> received.contains(CLOSED));
+            awaitStatus("DISCONNECTED");
+            assertEquals(ConnectionEnd.NONE, link.connectionEnd());
+
+            // While a vehicle is connected
+            startVehicle(second, new CopyOnWriteArrayList<>());
+            link.connectNetwork("127.0.0.1", second.getLocalPort());
+            awaitStatus("VEHICLE_CONNECTED");
+            statuses.clear();
+            link.disconnect();
+            awaitStatus("DISCONNECTED");
+            assertEquals(ConnectionEnd.NONE, link.connectionEnd());
+        }
+        assertTrue("messages: " + messages, messages.isEmpty());
+    }
+
+    /** No screen listens to the service, as in the background; one that comes back asks it. */
+    @Test
+    public void anEndNobodyListensToIsKeptByTheService() throws Exception {
+        LinkService service = new LinkService();
+        assertEquals(ConnectionEnd.NONE, service.connectionEnd());
+        service.adopt(link);
+
+        link.connectNetwork("127.0.0.1", refusedPort());
+        await("the message", messages, () -> messages.size() == 1);
+        assertEquals(ConnectionState.OFFLINE, service.state());
+        assertEquals(ConnectionEnd.NEVER_OPENED, service.connectionEnd());
+
+        try (ServerSocket server = loopbackServer()) {
+            startAdapter(server, command -> NO_REPLY);
+            link.connectNetwork("127.0.0.1", server.getLocalPort());
+            assertEquals(ConnectionEnd.NONE, service.connectionEnd());
+            await("the message", messages, () -> messages.size() == 2);
+            assertEquals(ConnectionEnd.ADAPTER_SILENT, service.connectionEnd());
+        }
+
+        try (ServerSocket server = loopbackServer()) {
+            startAdapter(server, command -> HANG_UP);
+            link.connectNetwork("127.0.0.1", server.getLocalPort());
+            await("the message", messages, () -> messages.size() == 3);
+            assertEquals(ConnectionEnd.LOST, service.connectionEnd());
+        }
+    }
+
+    /** A port on 127.0.0.1 that nothing listens on. */
+    private static int refusedPort() throws IOException {
+        try (ServerSocket s = loopbackServer()) {
+            return s.getLocalPort();
+        }
+    }
+
+    /** Runs {@link #fakeElm} for {@code server} on its own thread. */
+    private void startAdapter(ServerSocket server, Function<String, String> vehicle) {
+        Thread adapter = new Thread(() -> fakeElm(server, new CopyOnWriteArrayList<>(), vehicle), "fake-elm");
+        adapter.setDaemon(true);
+        adapter.start();
+    }
+
+    /** What an engine ECU that supports PID 0C only answers; null for the adapter's own reply. */
+    private static String vehicleReply(String command) {
+        if (command.equals("ATDPN")) {
+            return "A6";
+        }
+        if (command.startsWith("0100")) {
+            return "41 00 00 10 00 00";
+        }
+        return command.startsWith("010C") ? "41 0C 1A F8" : null;
+    }
+
     /** Connects to a vehicle that supports PID 0C and waits until the engine is idle; clears {@code received}. */
     private void connectVehicle(ServerSocket server, List<String> received, HeldReply held) throws Exception {
         Thread adapter = new Thread(() -> fakeElm(server, received, command -> {
@@ -1442,6 +1596,9 @@ public class NewEngineLinkTest {
                 String reply;
                 if (NO_REPLY.equals(answer)) {
                     continue;
+                }
+                if (HANG_UP.equals(answer)) {
+                    break;
                 }
                 if (answer != null) {
                     reply = answer + "\r\r>";

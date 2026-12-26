@@ -98,10 +98,14 @@ final class MonitorCard {
             && (state == MonitorData.State.READY || state == MonitorData.State.NOT_READY);
     }
 
-    /** Layout weight of the bar's filled part. */
+    /** Layout weight of the bar's filled part, 0 to 1: a ratio can be above 1. */
     static float barWeight(MonitorData monitor) {
-        return monitor.getState() == MonitorData.State.READY
-            ? monitor.getRatio()
-            : Math.min(monitor.getRatio(), NOT_READY_BAR_LIMIT);
+        float limit = monitor.getState() == MonitorData.State.READY ? 1f : NOT_READY_BAR_LIMIT;
+        return Math.max(0f, Math.min(monitor.getRatio(), limit));
+    }
+
+    /** Layout weight of the bar's empty part: the two parts add up to 1. */
+    static float emptyBarWeight(MonitorData monitor) {
+        return 1f - barWeight(monitor);
     }
 }

@@ -816,6 +816,7 @@ public class EmissionsActivity extends AppCompatActivity {
         TextView statusText = cardView.findViewById(R.id.monitor_status_text);
         TextView performanceText = cardView.findViewById(R.id.monitor_performance_text);
         View performanceBar = cardView.findViewById(R.id.monitor_performance_bar);
+        View emptyBar = cardView.findViewById(R.id.monitor_performance_bar_empty);
 
         // Set monitor name
         nameText.setText(monitor.name);
@@ -830,14 +831,19 @@ public class EmissionsActivity extends AppCompatActivity {
         performanceText.setVisibility(performance == null ? View.GONE : View.VISIBLE);
 
         if (MonitorCard.hasBar(monitor)) {
-            LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) performanceBar.getLayoutParams();
-            params.weight = MonitorCard.barWeight(monitor);
-            performanceBar.setLayoutParams(params);
+            setWeight(performanceBar, MonitorCard.barWeight(monitor));
+            setWeight(emptyBar, MonitorCard.emptyBarWeight(monitor));
             performanceBar.setBackgroundColor(statusColor);
         } else {
             performanceBar.setVisibility(View.GONE);
         }
 
         monitorsContainer.addView(cardView);
+    }
+
+    private static void setWeight(View view, float weight) {
+        LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) view.getLayoutParams();
+        params.weight = weight;
+        view.setLayoutParams(params);
     }
 }

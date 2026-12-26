@@ -43,6 +43,7 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.UnaryOperator;
 import org.json.JSONException;
 
 /**
@@ -65,6 +66,14 @@ public class ScanOrchestrator extends Service {
      */
     private final AtomicReference<ScanProgressListener> progressListener = new AtomicReference<>();
     private volatile boolean isScanning = false;
+    /**
+     * Held while the progress moves on and the listener that is told of it is read, and while a
+     * listener registers. So a new listener finds each step either in the progress it is given or
+     * in a notification, never in both and never in neither (obd-ijwv).
+     */
+    private final Object progressLock = new Object();
+    /** How far the running scan is, or null when none runs. */
+    private ScanProgress progress;
 
     public interface ScanProgressListener {
         void onScanStarted(int totalStages);
@@ -102,8 +111,17 @@ public class ScanOrchestrator extends Service {
         return START_NOT_STICKY;
     }
 
-    public void setProgressListener(ScanProgressListener listener) {
-        progressListener.set(listener);
+    /**
+     * Registers the screen that shows the scan.
+     *
+     * @return how far the running scan is, or null when no scan runs or its stages are not known
+     *     yet; the listener is told of every step after that
+     */
+    public ScanProgress setProgressListener(ScanProgressListener listener) {
+        synchronized (progressLock) {
+            progressListener.set(listener);
+            return progress;
+        }
     }
 
     /**
@@ -159,13 +177,13 @@ public class ScanOrchestrator extends Service {
         }
 
         int totalStages = activeStages.size();
-        notifyProgress(listener -> listener.onScanStarted(totalStages));
+        moveOn(before -> ScanProgress.of(totalStages), listener -> listener.onScanStarted(totalStages));
 
         List<StageExecutionRecord> results = new ArrayList<>();
 
         for (int i = 0; i < activeStages.size(); i++) {
             if (scanContext.isCancelled()) {
-                notifyProgress(listener -> listener.onScanCancelled());
+                moveOn(before -> null, listener -> listener.onScanCancelled());
                 return;
             }
 
@@ -173,7 +191,8 @@ public class ScanOrchestrator extends Service {
             int stageIndex = i;
 
             updateNotification("Stage " + (i + 1) + "/" + totalStages + ": " + stage.getDisplayName());
-            notifyProgress(listener -> listener.onStageStarted(stageIndex, stage.getDisplayName()));
+            moveOn(before -> before.stageStarted(stage.getDisplayName()),
+                listener -> listener.onStageStarted(stageIndex, stage.getDisplayName()));
 
             try {
                 long startTime = System.currentTimeMillis();
@@ -181,7 +200,8 @@ public class ScanOrchestrator extends Service {
                 long duration = System.currentTimeMillis() - startTime;
 
                 results.add(new StageExecutionRecord(stage, result, startTime, duration));
-                notifyProgress(listener -> listener.onStageCompleted(stageIndex, result));
+                moveOn(before -> before.stageCompleted(result),
+                    listener -> listener.onStageCompleted(stageIndex, result));
 
                 if (result.isFatal()) {
                     Log.e(TAG, "Fatal error in stage " + stage.getId() + ", aborting scan");
@@ -190,19 +210,21 @@ public class ScanOrchestrator extends Service {
 
             } catch (InterruptedException e) {
                 Log.i(TAG, "Scan cancelled during stage: " + stage.getId());
-                notifyProgress(listener -> listener.onScanCancelled());
+                moveOn(before -> null, listener -> listener.onScanCancelled());
                 return;
             } catch (Exception e) {
                 Log.e(TAG, "Unexpected error in stage " + stage.getId(), e);
                 StageResult errorResult = StageResult.failed("Unexpected error: " + e.getMessage(), e);
                 results.add(new StageExecutionRecord(stage, errorResult,
                     System.currentTimeMillis(), 0));
+                moveOn(before -> before.stageCompleted(errorResult),
+                    listener -> listener.onStageCompleted(stageIndex, errorResult));
             }
         }
 
         // A cancel during the last stage has no next stage to stop at
         if (scanContext.isCancelled()) {
-            notifyProgress(listener -> listener.onScanCancelled());
+            moveOn(before -> null, listener -> listener.onScanCancelled());
             return;
         }
 
@@ -223,7 +245,7 @@ public class ScanOrchestrator extends Service {
         // screen is told: a screen that registers too late to be told finds the result stored.
         scanResults().storeScanReport(report);
 
-        notifyProgress(listener -> listener.onScanCompleted(report));
+        moveOn(before -> null, listener -> listener.onScanCompleted(report));
     }
 
     /** Where finished scans are stored; a test puts its own store here. */
@@ -265,8 +287,20 @@ public class ScanOrchestrator extends Service {
         }
     }
 
+    /** One step of the scan: the progress moves on and the screen, if there is one, is told. */
+    private void moveOn(UnaryOperator<ScanProgress> step, ProgressNotifier notifier) {
+        ScanProgressListener listener;
+        synchronized (progressLock) {
+            progress = step.apply(progress);
+            listener = progressListener.get();
+        }
+        if (listener != null) {
+            notifier.notify(listener);
+        }
+    }
+
     private void notifyFailed(Exception error) {
-        notifyProgress(listener -> listener.onScanFailed(error));
+        moveOn(before -> null, listener -> listener.onScanFailed(error));
     }
 
     interface ProgressNotifier {

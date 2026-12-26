@@ -115,6 +115,7 @@ public class ScanStoredWithoutScreenTest {
     /** A scan screen, reduced to how a scan ended and what was stored when it was told. */
     private final class Screen implements ScanOrchestrator.ScanProgressListener {
         final List<ScanReport> completed = new ArrayList<>();
+        final List<StageResult> stageResults = new ArrayList<>();
         int storedWhenTold = -1;
         int cancelled;
 
@@ -128,6 +129,7 @@ public class ScanStoredWithoutScreenTest {
 
         @Override
         public void onStageCompleted(int stageIndex, StageResult result) {
+            stageResults.add(result);
         }
 
         @Override
@@ -228,6 +230,59 @@ public class ScanStoredWithoutScreenTest {
 
         assertTrue(failed);
         assertFalse(results.hasScans());
+    }
+
+    /** obd-6o6j: without this the stage's row says "running" for good. */
+    @Test
+    public void aStageThatThrowsIsReportedToTheScreenAsFailed() {
+        Screen screen = new Screen();
+        service.setProgressListener(screen);
+        service.stages = Arrays.asList(new Stage("broken") {
+            @Override
+            public StageResult execute(ScanContext context) {
+                throw new IllegalStateException("broken");
+            }
+        }, new Stage("two"));
+
+        service.scan();
+
+        assertEquals(2, screen.stageResults.size());
+        assertEquals(StageResult.Status.FAILED, screen.stageResults.get(0).getStatus());
+        assertFalse(screen.completed.get(0).isSuccess());
+    }
+
+    /** obd-ijwv: the screen was never told that this scan started. */
+    @Test
+    public void aScreenOpenedDuringAScanGetsTheProgressAndTheStepsAfterIt() {
+        Screen screen = new Screen();
+        ScanProgress[] given = new ScanProgress[1];
+        service.stages = Arrays.asList(new Stage("one"), new Stage("two") {
+            @Override
+            public StageResult execute(ScanContext context) throws InterruptedException {
+                given[0] = service.setProgressListener(screen);
+                return super.execute(context);
+            }
+        }, new Stage("three"));
+
+        service.scan();
+
+        assertEquals(3, given[0].getTotalStages());
+        assertEquals(1, given[0].getCompletedStages());
+        assertEquals("one", given[0].getFinishedStages().get(0).getName());
+        assertEquals("two", given[0].getCurrentStage());
+        assertEquals("the stages that ended after the screen opened", 2, screen.stageResults.size());
+    }
+
+    @Test
+    public void withNoScanRunningThereIsNoProgress() {
+        assertNull(service.setProgressListener(new Screen()));
+
+        service.scan();
+        assertNull("after a finished scan", service.setProgressListener(new Screen()));
+
+        service.stages = Arrays.asList(cancelling());
+        service.scan();
+        assertNull("after a cancelled scan", service.setProgressListener(new Screen()));
     }
 
     @Test

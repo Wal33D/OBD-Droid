@@ -97,6 +97,11 @@
     <string name="scan_completed_successfully">Scan completed successfully</string>
     <string name="scan_duration_seconds_format">Duration: %1$s seconds</string>
     <string name="scan_scan_complete">Scan Complete!</string>
+    <plurals name="scan_finished_stages_not_read">
+        <item quantity="one">Scan finished, %1$d of %2$d stage could not be read</item>
+        <item quantity="other">Scan finished, %1$d of %2$d stages could not be read</item>
+    </plurals>
+    <string name="scan_results_incomplete">Scan results are incomplete - see the reasons below</string>
     <string name="scan_percent_done">100%</string>
     <string name="scan_all_stages_completed">All stages completed</string>
     <string name="scan_percent_format">%1$d%%</string>

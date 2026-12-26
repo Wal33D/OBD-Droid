@@ -33,6 +33,8 @@ import com.obddroid.scan.ReportArtifacts;
 import com.obddroid.scan.ReportBuilder;
 import com.obddroid.scan.ScanConfiguration;
 import com.obddroid.scan.ScanOrchestrator;
+import com.obddroid.scan.ScanOutcome;
+import com.obddroid.scan.ScanProgress;
 import com.obddroid.scan.ScanReport;
 import com.obddroid.scan.ScanResultsManager;
 import com.obddroid.scan.StageResult;
@@ -70,8 +72,7 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
 
     private ScanOrchestrator scanService;
     private boolean serviceBound = false;
-    private int totalStages = 0;
-    private int completedStages = 0;
+    private ScanProgress progress = ScanProgress.of(0);
     private Map<Integer, View> stageViews = new HashMap<>();
     private ScanReport lastReport;
     private Menu optionsMenu;
@@ -82,19 +83,20 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
         public void onServiceConnected(ComponentName name, IBinder service) {
             ScanOrchestrator.LocalBinder binder = (ScanOrchestrator.LocalBinder) service;
             scanService = binder.getService();
-            scanService.setProgressListener(ScanActivity.this);
+            ScanProgress running = scanService.setProgressListener(ScanActivity.this);
             serviceBound = true;
 
             // Asked after registering: a scan that finishes right now is either found here or
             // reported to this screen (obd-e04).
             ScanReport unseen = ScanResultsManager.getInstance(ScanActivity.this).takeUnshownScan();
             if (unseen != null) {
-                totalStages = unseen.getStageResults().size();
-                progressBar.setMax(totalStages);
                 showResult(unseen);
             } else if (scanService.isScanning()) {
                 // If scan is already running, update UI
                 onScanStartInProgress();
+                if (running != null) {
+                    showProgressSoFar(running);
+                }
             }
         }
 
@@ -255,9 +257,9 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
         // Reset UI
         stagesContainer.removeAllViews();
         stageViews.clear();
-        completedStages = 0;
-        totalStages = 0;
+        progress = ScanProgress.of(0);
         resultsCard.setVisibility(View.GONE);
+        setHeadlineWarning(false);
 
         // Update menu items - hide all during scan
         setMenuItemEnabled(R.id.action_start_scan, false);
@@ -294,13 +296,9 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
     @Override
     public void onScanStarted(int totalStages) {
         runOnUiThread(teardown.whileOpen(() -> {
-            this.totalStages = totalStages;
-            this.completedStages = 0;
-
-            progressBar.setMax(totalStages);
-            progressBar.setProgress(0);
+            progress = ScanProgress.of(totalStages);
+            showProgressCount();
             progressText.setText(R.string.scan_starting_scan);
-            progressPercentage.setText("0%");
             currentStageText.setText(getResources().getQuantityString(
                     R.plurals.scan_stages_to_complete, totalStages, totalStages));
 
@@ -314,38 +312,69 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
     @Override
     public void onStageStarted(int stageIndex, String stageName) {
         runOnUiThread(teardown.whileOpen(() -> {
-            // Add stage to UI if not already present
-            if (!stageViews.containsKey(stageIndex)) {
-                View stageView = createStageView(stageName, "in_progress");
-                stagesContainer.addView(stageView);
-                stageViews.put(stageIndex, stageView);
-            }
-
-            updateStageView(stageIndex, stageName, "in_progress", null);
-
-            currentStageText.setText(getString(R.string.scan_stage_format, stageIndex + 1, totalStages, stageName));
-            progressText.setText(getString(R.string.scan_stage_running_format, stageName));
+            progress = progress.stageStarted(stageName);
+            showStageRunning(stageIndex, stageName);
         }));
+    }
+
+    private void showStageRunning(int stageIndex, String stageName) {
+        // Add stage to UI if not already present
+        if (!stageViews.containsKey(stageIndex)) {
+            View stageView = createStageView(stageName, "in_progress");
+            stagesContainer.addView(stageView);
+            stageViews.put(stageIndex, stageView);
+        }
+
+        updateStageView(stageIndex, stageName, "in_progress", null);
+
+        currentStageText.setText(getString(R.string.scan_stage_format,
+                stageIndex + 1, progress.getTotalStages(), stageName));
+        progressText.setText(getString(R.string.scan_stage_running_format, stageName));
     }
 
     @Override
     public void onStageCompleted(int stageIndex, StageResult result) {
         runOnUiThread(teardown.whileOpen(() -> {
-            completedStages++;
+            progress = progress.stageCompleted(result);
+            showProgressCount();
+            showStageEnded(stageIndex, result);
 
-            int progress = (int) ((completedStages / (float) totalStages) * 100);
-            progressBar.setProgress(completedStages);
-            progressPercentage.setText(getString(R.string.scan_percent_format, progress));
-
-            String status = result.isSuccess() ? "success" :
-                           result.getStatus() == StageResult.Status.SKIPPED ? "skipped" : "failed";
-
-            updateStageView(stageIndex, null, status, result.getMessage());
-
-            if (completedStages == totalStages) {
+            if (progress.isAllCompleted()) {
                 currentStageText.setText(R.string.scan_all_stages_completed);
             }
         }));
+    }
+
+    private void showStageEnded(int stageIndex, StageResult result) {
+        String status = result.isSuccess() ? "success" :
+                       result.getStatus() == StageResult.Status.SKIPPED ? "skipped" : "failed";
+
+        updateStageView(stageIndex, null, status, ScanOutcome.reasonFor(result));
+    }
+
+    private void showProgressCount() {
+        progressBar.setMax(progress.getTotalStages());
+        progressBar.setProgress(progress.getCompletedStages());
+        progressPercentage.setText(getString(R.string.scan_percent_format, progress.getPercent()));
+    }
+
+    /** This screen opened in the middle of a scan: show what it was not told (obd-ijwv). */
+    private void showProgressSoFar(ScanProgress running) {
+        progress = running;
+        showProgressCount();
+        vehicleDetails.setText(R.string.scan_scanning_in_progress_please_wait);
+
+        stagesContainer.removeAllViews();
+        stageViews.clear();
+        int stageIndex = 0;
+        for (ScanProgress.FinishedStage stage : running.getFinishedStages()) {
+            showStageRunning(stageIndex, stage.getName());
+            showStageEnded(stageIndex, stage.getResult());
+            stageIndex++;
+        }
+        if (running.getCurrentStage() != null) {
+            showStageRunning(stageIndex, running.getCurrentStage());
+        }
     }
 
     @Override
@@ -361,12 +390,19 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
     private void showResult(ScanReport report) {
         this.lastReport = report;
 
-        progressBar.setProgress(totalStages);
+        ScanOutcome outcome = ScanOutcome.of(report);
+        progressBar.setMax(outcome.getTotalStages());
+        progressBar.setProgress(outcome.getTotalStages());
         progressPercentage.setText(R.string.scan_percent_done);
-        progressText.setText(R.string.scan_scan_complete);
+        String headline = outcome.hasFailures()
+                ? getResources().getQuantityString(R.plurals.scan_finished_stages_not_read,
+                        outcome.getTotalStages(), outcome.getFailedStages(), outcome.getTotalStages())
+                : getString(R.string.scan_scan_complete);
+        progressText.setText(headline);
+        setHeadlineWarning(outcome.hasFailures());
         currentStageText.setText(getString(R.string.scan_duration_seconds_format, String.valueOf(report.getTotalDurationMs() / 1000.0)));
 
-        vehicleDetails.setText(R.string.scan_completed_successfully);
+        vehicleDetails.setText(outcome.getDetail());
 
         // Show results
         resultsCard.setVisibility(View.VISIBLE);
@@ -374,8 +410,15 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
 
         enableResultActions(report);
 
-        showSnackbar("Scan complete! " + report.getStageResults().size() + " stages finished",
-            SnackbarHelper.MessageType.SUCCESS);
+        showSnackbar(outcome.hasFailures()
+                ? headline
+                : "Scan complete! " + outcome.getTotalStages() + " stages finished",
+            outcome.getMessageType());
+    }
+
+    /** The headline keeps its colour until the next scan starts. */
+    private void setHeadlineWarning(boolean warning) {
+        progressText.setTextColor(getColor(warning ? R.color.fault_warning : R.color.text_primary_dark));
     }
 
     private ReportArtifacts ensureReportArtifacts(ScanReport report) {
@@ -552,12 +595,14 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
         icon.setTextSize(16);
         icon.setTag("icon");
 
-        // Stage name
-        TextView nameText = new TextView(this);
-        LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
+        // Stage name, with the message under it
+        LinearLayout textColumn = new LinearLayout(this);
+        textColumn.setOrientation(LinearLayout.VERTICAL);
+        textColumn.setLayoutParams(new LinearLayout.LayoutParams(
             0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f
-        );
-        nameText.setLayoutParams(nameParams);
+        ));
+
+        TextView nameText = new TextView(this);
         nameText.setText(stageName);
         nameText.setTextColor(getColor(R.color.text_primary_dark));
         nameText.setTextSize(14);
@@ -575,7 +620,9 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
         messageText.setTag("message");
 
         stageLayout.addView(icon);
-        stageLayout.addView(nameText);
+        textColumn.addView(nameText);
+        textColumn.addView(messageText);
+        stageLayout.addView(textColumn);
 
         updateStageStatus(stageLayout, status, null);
 
@@ -597,6 +644,12 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
 
     private void updateStageStatus(LinearLayout stageLayout, String status, String message) {
         TextView icon = stageLayout.findViewWithTag("icon");
+        TextView messageText = stageLayout.findViewWithTag("message");
+
+        if (messageText != null) {
+            messageText.setText(message);
+            messageText.setVisibility(message != null ? View.VISIBLE : View.GONE);
+        }
 
         if (icon != null) {
             switch (status) {

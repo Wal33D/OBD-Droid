@@ -2,9 +2,9 @@ package com.obddroid.features.copilot.data.tools;
 
 import android.content.Context;
 
+import com.obddroid.features.copilot.data.VehicleScans;
 import com.obddroid.scan.DiagnosticAnalyzer;
 import com.obddroid.scan.ScanReport;
-import com.obddroid.scan.ScanResultsManager;
 
 import org.json.JSONObject;
 
@@ -15,6 +15,12 @@ import org.json.JSONObject;
  */
 public class AnalyzeDtcsTool implements AgentTool {
 
+    private final VehicleScans scans;
+
+    public AnalyzeDtcsTool(VehicleScans scans) {
+        this.scans = scans;
+    }
+
     @Override
     public String getName() {
         return "analyze_dtcs";
@@ -22,18 +28,20 @@ public class AnalyzeDtcsTool implements AgentTool {
 
     @Override
     public String execute(Context context, JSONObject parameters) throws Exception {
-        ScanResultsManager resultsManager = ScanResultsManager.getInstance(context);
-        ScanReport report = resultsManager.getLatestScan();
+        if (!scans.isSendingAllowed()) {
+            return scans.whyNotSent();
+        }
+        ScanReport report = scans.latest();
 
         if (report == null) {
-            return "No scan results available to analyze. Please run a full vehicle scan first using the run_full_scan tool.";
+            return scans.whyNone();
         }
 
         // Build comprehensive diagnostic prompt for the agent to analyze
         String diagnosticPrompt = DiagnosticAnalyzer.buildDiagnosticPrompt(report);
 
         // Return the prompt - the Agent API will analyze it within the conversation
-        return diagnosticPrompt;
+        return scans.heading(report) + "\n\n" + diagnosticPrompt;
     }
 
     @Override

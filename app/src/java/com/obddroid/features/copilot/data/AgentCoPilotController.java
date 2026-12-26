@@ -33,7 +33,8 @@ import java.util.concurrent.Executors;
  * - Each user message is one response; function calls are run here and their outputs
  *   sent back in the same conversation until the model answers in text
  * - The latest scan report is uploaded with the user's next message and attached as an
- *   input_file, only when CoPilot is on and its privacy dialog was accepted (obd-jln.6); the
+ *   input_file, only when CoPilot is on and its privacy dialog was accepted (obd-jln.6), and only
+ *   when its VIN is the connected car's (obd-vgb2, VehicleScans); the
  *   file is recorded against the conversation and deleted with it
  * - VIN-based conversation resumption
  */
@@ -58,6 +59,7 @@ public class AgentCoPilotController {
         "- Prioritize safety - warn about risks and recommend professional help when appropriate\n" +
         "- Use tools proactively - if a user asks about fault codes, offer to run a scan\n" +
         "- Reference specific PIDs, DTCs, and data from scans when providing diagnoses\n" +
+        "- Scan data is only of the connected car; if a tool has none, say so and never use another car's results\n" +
         "- Never guess - if you need scan data, use the tools to get it";
 
     private static AgentCoPilotController instance;
@@ -78,7 +80,6 @@ public class AgentCoPilotController {
     private Context appContext;
     private AgentApiClient apiClient;
     private AgentThreadManager threadManager;
-    private AgentToolExecutor toolExecutor;
     private ScanResultsManager scans;
 
     private volatile Session session;
@@ -122,7 +123,6 @@ public class AgentCoPilotController {
         this.appContext = context;
         this.apiClient = apiClient;
         this.threadManager = new AgentThreadManager(context, apiClient);
-        this.toolExecutor = new AgentToolExecutor(context);
         this.scans = scans;
     }
 
@@ -133,7 +133,6 @@ public class AgentCoPilotController {
         appContext = context.getApplicationContext();
         apiClient = new AgentApiClient(appContext);
         threadManager = new AgentThreadManager(appContext);
-        toolExecutor = new AgentToolExecutor(appContext);
         scans = ScanResultsManager.getInstance(appContext);
     }
 
@@ -186,7 +185,11 @@ public class AgentCoPilotController {
             try {
                 DebugLog.d(TAG, "User message: " + message);
                 openConversation(current, connectedVin, connectedCar);
-                String answer = runTurn(current.conversationId, current.conversationKey, message,
+                // Scans of the connected car go only into that car's own conversation
+                String scannedVin = current.conversationKey.equals(connectedVin) ? connectedVin : null;
+                VehicleScans vehicleScans = new VehicleScans(scans, scannedVin,
+                    CoPilotConsent.allowsScanUpload(appContext));
+                String answer = runTurn(current.conversationId, current.conversationKey, vehicleScans, message,
                     callback::confirmTool);
                 DebugLog.d(TAG, "Assistant response: " + answer.substring(0, Math.min(100, answer.length())));
                 callback.onResponse(answer);
@@ -241,14 +244,13 @@ public class AgentCoPilotController {
      * Every function call gets an output (an error or "not run" when the tool cannot run), so
      * the conversation is left without an unanswered call unless a request itself fails.
      */
-    private String runTurn(String conversationId, String vin, String message,
+    private String runTurn(String conversationId, String vin, VehicleScans vehicleScans, String message,
                            ToolConfirmation confirmation) throws Exception {
+        AgentToolExecutor toolExecutor = new AgentToolExecutor(appContext, vehicleScans);
         List<AgentApiClient.Tool> tools = toolExecutor.getToolSchemas();
 
-        ScanResultsManager.ScanSummary scan = CoPilotConsent.allowsScanUpload(appContext)
-            ? pendingScanFor(scans, vin)
-            : null;
-        String fileId = scan != null ? uploadScan(scans, scan, vin) : null;
+        ScanResultsManager.ScanSummary scan = vehicleScans.pendingAttachment();
+        String fileId = scan != null ? uploadScan(scan, vin) : null;
         JSONArray input = new JSONArray().put(AgentApiClient.userMessage(message, fileId));
 
         AgentApiClient.Response response =
@@ -302,9 +304,9 @@ public class AgentCoPilotController {
      * against the vehicle's conversation so deleting the conversation deletes it. Null if the
      * report cannot be uploaded; the message then goes without it.
      */
-    private String uploadScan(ScanResultsManager scans, ScanResultsManager.ScanSummary scan, String vin) {
+    private String uploadScan(ScanResultsManager.ScanSummary scan, String vin) {
         String fileId = scan.fileId;
-        if (TextUtils.isEmpty(fileId)) {
+        if (fileId == null || fileId.isEmpty()) {
             java.io.File json = scans.getReportJsonFile(scan.scanId);
             if (json == null) {
                 Log.w(TAG, "No scan_report.json to upload for scan " + scan.scanId);
@@ -321,19 +323,6 @@ public class AgentCoPilotController {
         }
         threadManager.recordFile(vin, fileId);
         return fileId;
-    }
-
-    /**
-     * The latest scan not yet sent to a conversation, unless it is for another vehicle.
-     */
-    private static ScanResultsManager.ScanSummary pendingScanFor(ScanResultsManager scans, String vin) {
-        ScanResultsManager.ScanSummary pending = scans.getLatestScanPendingAttachment();
-        if (pending == null) {
-            return null;
-        }
-        boolean otherVehicle = !TextUtils.isEmpty(pending.vin) && !TextUtils.isEmpty(vin)
-            && !vin.startsWith("session_") && !pending.vin.equalsIgnoreCase(vin);
-        return otherVehicle ? null : pending;
     }
 
     /**

@@ -4,6 +4,7 @@ import android.content.Context;
 import android.util.Log;
 
 import com.obddroid.features.copilot.data.AgentApiClient;
+import com.obddroid.features.copilot.data.VehicleScans;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -29,13 +30,14 @@ public class AgentToolExecutor {
     private final Map<String, AgentTool> tools;
     private final Context context;
 
-    public AgentToolExecutor(Context context) {
+    /** The tools for one message, which read only the scans given. */
+    public AgentToolExecutor(Context context, VehicleScans scans) {
         this(context.getApplicationContext(), Arrays.asList(
             new RunFullScanTool(),
-            new GetScanResultsTool(),
+            new GetScanResultsTool(scans),
             new ClearFaultCodesTool(),
-            new AnalyzeDtcsTool(),
-            new ExportReportTool(),
+            new AnalyzeDtcsTool(scans),
+            new ExportReportTool(scans),
             new OpenScreenTool()));
     }
 
@@ -72,8 +74,7 @@ public class AgentToolExecutor {
                 String output = executeTool(toolName, parameters, confirmation);
                 results.add(new ToolCallResult(toolCallId, output, true));
 
-                Log.i(TAG, "Tool " + toolName + " succeeded: " + output.substring(0,
-                    Math.min(100, output.length())));
+                Log.i(TAG, "Tool " + toolName + " succeeded: " + output.length() + " characters");
 
             } catch (Exception e) {
                 String error = "Tool execution failed: " + e.getMessage();

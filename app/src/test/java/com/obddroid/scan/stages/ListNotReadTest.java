@@ -109,6 +109,19 @@ public class ListNotReadTest {
         assertEquals("Failed to read freeze frames: frame 0 not read (BUS_ERROR)", result.getMessage());
     }
 
+    /** obd-mk5z: the frames that were read are in the freeze frame stage, with the code of each. */
+    @Test
+    public void theCodeListsDoNotSayWhetherThereIsAFreezeFrame() throws Exception {
+        ScanContext context = context();
+        StageResult all = faultCodes(context, STORED, FakeDtcLink.PENDING, NONE);
+        StageResult pending = new PendingDtcStage().execute(context);
+
+        assertEquals(2, all.getData().getJSONArray("codes").length());
+        assertFalse(all.getData().getJSONArray("codes").getJSONObject(0).has("hasFreeze"));
+        assertEquals(1, pending.getData().getJSONArray("codes").length());
+        assertFalse(pending.getData().getJSONArray("codes").getJSONObject(0).has("hasFreeze"));
+    }
+
     @Test
     public void aFreezeFrameRequestIsSentAgainAfterAReset() throws Exception {
         link.on("freezeFrame", error(ObdError.ADAPTER_RESET), error(ObdError.NO_DATA));

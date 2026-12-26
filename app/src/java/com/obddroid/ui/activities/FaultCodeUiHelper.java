@@ -35,8 +35,11 @@ import com.obddroid.utils.VehicleData;
 
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -105,7 +108,7 @@ final class FaultCodeUiHelper
         Button closeButton = dialogView.findViewById(R.id.btn_close);
 
         TextView freezeStatus = dialogView.findViewById(R.id.freeze_frame_status);
-        if (!isConnected || !faultCode.hasFreeze)
+        if (!isConnected || !faultCode.mayHaveFreeze)
         {
             if (freezeStatus != null)
             {
@@ -318,8 +321,8 @@ final class FaultCodeUiHelper
     }
 
     /**
-     * Shows freeze frame 0 for a code: the vehicle's values when the ECU stored the frame,
-     * read through the active link.
+     * Shows freeze frame 0: the vehicle's values when the ECU stored the frame, read through the
+     * active link. When another code stored it, the heading names that code.
      */
     private static void showFreezeFrameDialog(AppCompatActivity activity, String code, String description)
     {
@@ -329,7 +332,8 @@ final class FaultCodeUiHelper
             View dialogView = inflater.inflate(R.layout.dialog_freeze_frame_data, null);
 
             TextView codeText = dialogView.findViewById(R.id.freeze_frame_code);
-            codeText.setText(codeText.getContext().getString(R.string.fault_code_with_description_format, code, description));
+            String heading = activity.getString(R.string.fault_code_with_description_format, code, description);
+            codeText.setText(heading);
 
             View loadingContainer = dialogView.findViewById(R.id.loading_container);
             View dataContainer = dialogView.findViewById(R.id.data_container);
@@ -356,6 +360,7 @@ final class FaultCodeUiHelper
                 dataContainer.setVisibility(View.GONE);
                 noDataContainer.setVisibility(View.GONE);
                 dataList.removeAllViews();
+                codeText.setText(heading);
                 refreshButton.setVisibility(View.GONE);
 
                 // The callback runs on the main thread.
@@ -370,6 +375,12 @@ final class FaultCodeUiHelper
                     FreezeFrame frame = result.isOk() ? result.value() : null;
                     if (frame != null && frame.exists() && !frame.values().isEmpty())
                     {
+                        String owners = freezeFrameOwners(code, frame.values());
+                        if (owners != null)
+                        {
+                            codeText.setText(activity.getString(
+                                    R.string.freeze_frame_stored_for_format, heading, owners));
+                        }
                         populateFreezeFrameList(activity, dataList, frame);
                         dataContainer.setVisibility(View.VISIBLE);
                         noDataContainer.setVisibility(View.GONE);
@@ -398,6 +409,27 @@ final class FaultCodeUiHelper
             log.log(Level.SEVERE, "Show freeze frame modal", e);
             SnackbarHelper.showError(activity, "Error showing freeze frame data: " + e.getMessage());
         }
+    }
+
+    /**
+     * The codes a freeze frame was stored for, or null when it belongs to this code alone or names
+     * no code. Each control unit answers with its own frame, so there can be more than one.
+     */
+    static String freezeFrameOwners(String code, List<DecodedValue> frameValues)
+    {
+        Set<String> owners = new LinkedHashSet<>();
+        for (DecodedValue v : frameValues)
+        {
+            if (v.dtc() != null)
+            {
+                owners.add(v.dtc().code());
+            }
+        }
+        if (owners.isEmpty() || (owners.size() == 1 && owners.iterator().next().equalsIgnoreCase(code)))
+        {
+            return null;
+        }
+        return String.join(", ", owners);
     }
 
     private static void populateFreezeFrameList(Context context,

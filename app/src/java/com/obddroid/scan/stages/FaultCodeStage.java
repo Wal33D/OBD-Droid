@@ -74,7 +74,6 @@ public final class FaultCodeStage implements ScanStage {
                 codeObj.put("description", code.description);
                 codeObj.put("type", code.type.name());
                 codeObj.put("isPending", code.isPending);
-                codeObj.put("hasFreeze", code.hasFreeze);
                 codeObj.put("ecu", code.ecu);
                 codesArray.put(codeObj);
 
@@ -115,7 +114,7 @@ public final class FaultCodeStage implements ScanStage {
             context.putSharedData("faultCodesPending", pendingCodes);
             context.putSharedData("faultCodesPermanent", permanentCodes);
             context.putSharedData("hasFreezeFrameCandidates",
-                confirmedCodes.stream().anyMatch(info -> info.hasFreeze));
+                confirmedCodes.stream().anyMatch(info -> info.mayHaveFreeze));
 
             String message;
             if (!codes.isEmpty()) {

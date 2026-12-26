@@ -27,6 +27,8 @@ public class FaultCodeReportExporter {
     private static final String MIME_TYPE_CSV = "text/csv";
     private static final String MIME_TYPE_JSON = "application/json";
     static final String CSV_COLUMNS = "Code,Description,Status,Type,Freeze Frame,Control Unit";
+    /** The fault code scan reads no freeze frame, so the report cannot say whether there is one. */
+    static final String FREEZE_FRAME_NOT_CHECKED = "Not checked";
     private final Context context;
 
     public FaultCodeReportExporter(Context context) {
@@ -84,7 +86,7 @@ public class FaultCodeReportExporter {
                 csvEscape(code.isPending ? "Pending" :
                         code.type == FaultCodeService.CodeType.PERMANENT ? "Permanent" : "Confirmed"),
                 csvEscape(code.type.name()),
-                csvEscape(code.hasFreeze ? "Yes" : "No"),
+                FREEZE_FRAME_NOT_CHECKED,
                 csvEscape(code.ecuText()));
     }
 
@@ -112,21 +114,25 @@ public class FaultCodeReportExporter {
         JSONArray codesArray = new JSONArray();
         if (codes != null) {
             for (FaultCodeService.FaultCodeInfo code : codes) {
-                JSONObject item = new JSONObject();
-                item.put("code", code.code);
-                item.put("description", firstNonEmpty(code.description, "N/A"));
-                item.put("status", code.isPending ? "Pending" :
-                        code.type == FaultCodeService.CodeType.PERMANENT ? "Permanent" : "Confirmed");
-                item.put("type", code.type.name());
-                item.put("hasFreezeFrame", code.hasFreeze);
-                item.put("ecu", code.ecu);
-                codesArray.put(item);
+                codesArray.put(jsonItem(code));
             }
         }
         root.put("codes", codesArray);
 
         String jsonString = root.toString(2);
         return ReportFileWriter.writeText(context, filename, MIME_TYPE_JSON, jsonString);
+    }
+
+    /** One code in the JSON report. It has no freeze frame field: the scan did not ask for a frame. */
+    static JSONObject jsonItem(FaultCodeService.FaultCodeInfo code) throws JSONException {
+        JSONObject item = new JSONObject();
+        item.put("code", code.code);
+        item.put("description", firstNonEmpty(code.description, "N/A"));
+        item.put("status", code.isPending ? "Pending" :
+                code.type == FaultCodeService.CodeType.PERMANENT ? "Permanent" : "Confirmed");
+        item.put("type", code.type.name());
+        item.put("ecu", code.ecu);
+        return item;
     }
 
     private FaultCodeSummary buildSummary(List<FaultCodeService.FaultCodeInfo> codes) {

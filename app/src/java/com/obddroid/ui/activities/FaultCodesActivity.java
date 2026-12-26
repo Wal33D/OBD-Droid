@@ -125,7 +125,7 @@ public class FaultCodesActivity extends AppCompatActivity {
         intent.putExtra(FaultCodeDetailsActivity.EXTRA_FAULT_CODE, code.code);
         intent.putExtra(FaultCodeDetailsActivity.EXTRA_FAULT_DESCRIPTION, code.description);
         intent.putExtra(FaultCodeDetailsActivity.EXTRA_CODE_TYPE, code.type.name());
-        intent.putExtra(FaultCodeDetailsActivity.EXTRA_HAS_FREEZE, code.hasFreeze);
+        intent.putExtra(FaultCodeDetailsActivity.EXTRA_HAS_FREEZE, code.mayHaveFreeze);
         intent.putExtra(FaultCodeDetailsActivity.EXTRA_ECU, code.ecu);
         startActivity(intent);
     }

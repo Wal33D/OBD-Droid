@@ -105,21 +105,25 @@ public class FaultCodeService {
         public final String code;
         public final String description;
         public final boolean isPending;
-        public final boolean hasFreeze;
+        /**
+         * True when it makes sense to ask the vehicle for a freeze frame, as for every confirmed code.
+         * Not that there is one: a control unit normally keeps a frame for one code, or for none.
+         */
+        public final boolean mayHaveFreeze;
         /** The ECU that reported the code, or -1 when unknown. */
         public final int ecu;
         public final CodeType type;
 
-        public FaultCodeInfo(String code, String description, boolean isPending, boolean hasFreeze, int ecu) {
-            this(code, description, isPending, hasFreeze, ecu,
+        public FaultCodeInfo(String code, String description, boolean isPending, boolean mayHaveFreeze, int ecu) {
+            this(code, description, isPending, mayHaveFreeze, ecu,
                  isPending ? CodeType.PENDING : CodeType.CONFIRMED);
         }
 
-        public FaultCodeInfo(String code, String description, boolean isPending, boolean hasFreeze, int ecu, CodeType type) {
+        public FaultCodeInfo(String code, String description, boolean isPending, boolean mayHaveFreeze, int ecu, CodeType type) {
             this.code = code;
             this.description = description;
             this.isPending = isPending;
-            this.hasFreeze = hasFreeze;
+            this.mayHaveFreeze = mayHaveFreeze;
             this.ecu = ecu;
             this.type = type;
         }

@@ -71,6 +71,7 @@ public class FaultCodeListAdapter extends RecyclerView.Adapter<FaultCodeListAdap
         private final ImageView statusIcon;
         private final TextView codeText;
         private final TextView descriptionText;
+        private final TextView controlUnitText;
         private final TextView statusBadge;
 
         ViewHolder(View itemView) {
@@ -79,6 +80,7 @@ public class FaultCodeListAdapter extends RecyclerView.Adapter<FaultCodeListAdap
             statusIcon = itemView.findViewById(R.id.status_icon);
             codeText = itemView.findViewById(R.id.code_text);
             descriptionText = itemView.findViewById(R.id.description_text);
+            controlUnitText = itemView.findViewById(R.id.control_unit_text);
             statusBadge = itemView.findViewById(R.id.status_badge);
         }
 
@@ -87,6 +89,9 @@ public class FaultCodeListAdapter extends RecyclerView.Adapter<FaultCodeListAdap
 
             codeText.setText(code.code);
             descriptionText.setText(code.description);
+            String unit = code.ecuText();
+            controlUnitText.setVisibility(unit.isEmpty() ? View.GONE : View.VISIBLE);
+            controlUnitText.setText(context.getString(R.string.fault_codes_control_unit, unit));
 
             // Determine color and label based on code type
             int color;

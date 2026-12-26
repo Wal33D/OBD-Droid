@@ -80,6 +80,7 @@
     <string name="fault_codes_no_codes">No fault codes</string>
     <string name="fault_codes_engine_ok">Engine running normally</string>
     <string name="fault_codes_clear_button">Clear fault codes</string>
+    <string name="fault_codes_control_unit">Control unit %1$s</string>
     <string name="fault_codes_status_confirmed">STORED</string>
     <string name="fault_codes_status_pending">PENDING</string>
     <string name="fault_codes_status_permanent">PERMANENT</string>

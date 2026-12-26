@@ -26,6 +26,7 @@ public class FaultCodeReportExporter {
 
     private static final String MIME_TYPE_CSV = "text/csv";
     private static final String MIME_TYPE_JSON = "application/json";
+    static final String CSV_COLUMNS = "Code,Description,Status,Type,Freeze Frame,Control Unit";
     private final Context context;
 
     public FaultCodeReportExporter(Context context) {
@@ -63,25 +64,28 @@ public class FaultCodeReportExporter {
             writer.newLine();
 
             // Data header
-            writer.write("Code,Description,Status,Type,Freeze Frame");
+            writer.write(CSV_COLUMNS);
             writer.newLine();
 
             if (codes != null) {
                 for (FaultCodeService.FaultCodeInfo code : codes) {
-                    writer.write(csvEscape(code.code));
-                    writer.write(",");
-                    writer.write(csvEscape(code.description));
-                    writer.write(",");
-                    writer.write(csvEscape(code.isPending ? "Pending" :
-                            code.type == FaultCodeService.CodeType.PERMANENT ? "Permanent" : "Confirmed"));
-                    writer.write(",");
-                    writer.write(csvEscape(code.type.name()));
-                    writer.write(",");
-                    writer.write(csvEscape(code.hasFreeze ? "Yes" : "No"));
+                    writer.write(csvRow(code));
                     writer.newLine();
                 }
             }
         });
+    }
+
+    /** One code as a line under {@link #CSV_COLUMNS}. */
+    static String csvRow(FaultCodeService.FaultCodeInfo code) {
+        return String.join(",",
+                csvEscape(code.code),
+                csvEscape(code.description),
+                csvEscape(code.isPending ? "Pending" :
+                        code.type == FaultCodeService.CodeType.PERMANENT ? "Permanent" : "Confirmed"),
+                csvEscape(code.type.name()),
+                csvEscape(code.hasFreeze ? "Yes" : "No"),
+                csvEscape(code.ecuText()));
     }
 
     public String exportToJson(FaultCodeScan scan,

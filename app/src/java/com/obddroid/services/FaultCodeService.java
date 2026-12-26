@@ -124,6 +124,11 @@ public class FaultCodeService {
             this.type = type;
         }
 
+        /** The control unit that reported the code, as hex ("7E8"), or "" when unknown. */
+        public String ecuText() {
+            return ecu < 0 ? "" : String.format(Locale.ROOT, "%X", ecu);
+        }
+
         /** A screen entry for a DTC read from the vehicle, with its description. */
         public static FaultCodeInfo of(Dtc dtc) {
             CodeType type = CodeType.of(dtc.kind());
@@ -260,19 +265,21 @@ public class FaultCodeService {
                 }
                 continue;
             }
+            // Two control units can report the same code; the same unit reporting it twice is one code
             Set<String> seen = new HashSet<>();
             for (Dtc dtc : r.value()) {
-                if (seen.add(dtc.code())) {
+                if (seen.add(dtc.code() + "/" + dtc.ecu())) {
                     results.add(FaultCodeInfo.of(dtc));
                 }
             }
             log.info(type + ": " + seen.size() + " codes");
         }
 
-        // Permanent first, then confirmed, then pending; alphabetical within a type.
+        // Permanent first, then confirmed, then pending; alphabetical within a type, then by unit.
         results.sort(Comparator
             .comparing((FaultCodeInfo code) -> getTypePriority(code.type))
-            .thenComparing(code -> code.code));
+            .thenComparing(code -> code.code)
+            .thenComparing(code -> code.ecu));
         FaultCodeScan scan = new FaultCodeScan(results, types, errors, unreadParts);
         log.info("Scan complete: " + scan.countsText());
         return scan;

@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
 import java.util.logging.Logger;
@@ -56,6 +57,7 @@ public final class LinkService {
     private volatile ConnectionMedium medium = ConnectionMedium.BLUETOOTH;
     private List<ObdLink.CustomValue> customValues = Collections.emptyList();
     private volatile VehicleStatus vehicleStatus = VehicleStatus.NONE;
+    private volatile String connectionId;
 
     /**
      * The app's one value store, shared by every link the process creates, so observers keep
@@ -70,6 +72,7 @@ public final class LinkService {
             if (state == ConnectionState.OFFLINE) {
                 vehicleStatus = VehicleStatus.DISCONNECTED;
             }
+            markConnection(state);
             for (ObdLink.Listener l : listeners) {
                 l.onConnectionState(state);
             }
@@ -276,6 +279,25 @@ public final class LinkService {
     public ConnectionEnd connectionEnd() {
         ObdLink l = current();
         return l != null ? l.connectionEnd() : ConnectionEnd.NONE;
+    }
+
+    /**
+     * Names the adapter connection that is open or opening now, or null without one; the demo has
+     * none. No two connections share a name, also not across app starts, so what was read on one can
+     * be told from what was read on another, for a car that reports no VIN (obd-dw35).
+     */
+    public String connectionId() {
+        return connectionId;
+    }
+
+    /** Runs before the service's listeners hear of the state, so they see the new connection's name. */
+    private void markConnection(ConnectionState state) {
+        if (state == ConnectionState.CONNECTING
+                || (state == ConnectionState.CONNECTED && connectionId == null)) {
+            connectionId = UUID.randomUUID().toString();
+        } else if (state != ConnectionState.CONNECTED) {
+            connectionId = null;
+        }
     }
 
     /** True when requests can reach a vehicle: it answers, or the demo runs. */

@@ -5,6 +5,7 @@ import android.content.Context;
 import android.text.TextUtils;
 import android.util.Log;
 
+import com.obddroid.connection.LinkService;
 import com.obddroid.features.copilot.data.CoPilotCallback;
 import com.obddroid.features.copilot.data.tools.AgentToolExecutor;
 import com.obddroid.features.copilot.data.tools.ToolConfirmation;
@@ -23,6 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Supplier;
 
 /**
  * CoPilot controller on the OpenAI Responses API.
@@ -34,7 +36,7 @@ import java.util.concurrent.Executors;
  *   sent back in the same conversation until the model answers in text
  * - The latest scan report is uploaded with the user's next message and attached as an
  *   input_file, only when CoPilot is on and its privacy dialog was accepted (obd-jln.6), and only
- *   when its VIN is the connected car's (obd-vgb2, VehicleScans); the
+ *   when it is certainly of the connected car (obd-vgb2, obd-dw35, VehicleScans); the
  *   file is recorded against the conversation and deleted with it
  * - VIN-based conversation resumption
  */
@@ -81,6 +83,8 @@ public class AgentCoPilotController {
     private AgentApiClient apiClient;
     private AgentThreadManager threadManager;
     private ScanResultsManager scans;
+    /** Names the open adapter connection, or gives null. */
+    private Supplier<String> connection = () -> LinkService.get().connectionId();
 
     private volatile Session session;
 
@@ -90,6 +94,8 @@ public class AgentCoPilotController {
         final String openedKey;
         final JSONObject openedMetadata;
         final String adapterName;
+        /** The adapter connection open when the session began, or null. */
+        final String connectionId;
         /** Key for a car whose VIN is not known. */
         final String keyWithoutVin = "session_" + System.currentTimeMillis();
 
@@ -97,10 +103,12 @@ public class AgentCoPilotController {
         String conversationKey;
         String conversationId;
 
-        Session(String openedKey, JSONObject openedMetadata, String adapterName) {
+        Session(String openedKey, JSONObject openedMetadata, String adapterName,
+                String connectionId) {
             this.openedKey = openedKey;
             this.openedMetadata = openedMetadata;
             this.adapterName = adapterName;
+            this.connectionId = connectionId;
         }
 
         /** The conversation a message goes to, given the connected car's VIN (null if not known). */
@@ -113,17 +121,29 @@ public class AgentCoPilotController {
             }
             return conversationKey != null ? conversationKey : keyWithoutVin;
         }
+
+        /**
+         * Whether the conversation of the message is about the connected car. Without a VIN that is
+         * certain only for a session that began on the connection open now, not for an opened one.
+         */
+        boolean isAbout(@Nullable String connectedVin, @Nullable String openConnection) {
+            return connectedVin != null
+                ? conversationKey.equals(connectedVin)
+                : openedKey == null && openConnection != null && openConnection.equals(connectionId);
+        }
     }
 
     private AgentCoPilotController() {
     }
 
-    /** For tests: a controller on the given client and scan store. */
-    AgentCoPilotController(Context context, AgentApiClient apiClient, ScanResultsManager scans) {
+    /** For tests: a controller on the given client, scan store and adapter connection. */
+    AgentCoPilotController(Context context, AgentApiClient apiClient, ScanResultsManager scans,
+                           Supplier<String> connection) {
         this.appContext = context;
         this.apiClient = apiClient;
         this.threadManager = new AgentThreadManager(context, apiClient);
         this.scans = scans;
+        this.connection = connection;
     }
 
     public synchronized void initialize(Context context) {
@@ -141,12 +161,12 @@ public class AgentCoPilotController {
      * a message is sent: the VIN is not read yet on connect. Makes no call to OpenAI.
      */
     public synchronized void startSession(@Nullable String adapterName) {
-        begin(new Session(null, null, adapterName));
+        begin(new Session(null, null, adapterName, connection.get()));
     }
 
     /** The user opened a stored conversation; messages go there. Makes no call to OpenAI. */
     public synchronized void startSession(String conversationKey, JSONObject vehicleMetadata) {
-        begin(new Session(conversationKey, vehicleMetadata, null));
+        begin(new Session(conversationKey, vehicleMetadata, null, connection.get()));
     }
 
     private void begin(Session started) {
@@ -170,7 +190,10 @@ public class AgentCoPilotController {
 
         // The car as it is when the user sends the message
         Session current = session;
-        String connectedVin = VehicleManager.getInstance().getCurrentVIN();
+        String reportedVin = VehicleManager.getInstance().getCurrentVIN();
+        // The filler of a blank control unit names no car, so it names no conversation either
+        String connectedVin = VehicleScans.isKnown(reportedVin) ? reportedVin : null;
+        String openConnection = connection.get();
         VehicleData connectedCar = VehicleManager.getInstance().getCurrentVehicleData();
 
         executor.execute(() -> {
@@ -186,9 +209,9 @@ public class AgentCoPilotController {
                 DebugLog.d(TAG, "User message: " + message);
                 openConversation(current, connectedVin, connectedCar);
                 // Scans of the connected car go only into that car's own conversation
-                String scannedVin = current.conversationKey.equals(connectedVin) ? connectedVin : null;
-                VehicleScans vehicleScans = new VehicleScans(scans, scannedVin,
-                    CoPilotConsent.allowsScanUpload(appContext));
+                boolean ownConversation = current.isAbout(connectedVin, openConnection);
+                VehicleScans vehicleScans = new VehicleScans(scans, ownConversation ? connectedVin : null,
+                    ownConversation ? openConnection : null, CoPilotConsent.allowsScanUpload(appContext));
                 String answer = runTurn(current.conversationId, current.conversationKey, vehicleScans, message,
                     callback::confirmTool);
                 DebugLog.d(TAG, "Assistant response: " + answer.substring(0, Math.min(100, answer.length())));

@@ -166,25 +166,31 @@ public class ScanOrchestrator extends Service {
         progressListener.compareAndSet(owner, null);
     }
 
-    public void startScan(ScanConfiguration configuration) {
+    /**
+     * Starts a scan, unless one runs. Call on the main thread. When it cannot start, the registered
+     * screen is told too ({@link ScanProgressListener#onScanFailed}), except when another scan runs.
+     */
+    public ScanStart startScan(ScanConfiguration configuration) {
         if (isScanning) {
-            throw new IllegalStateException("Scan already in progress");
+            return ScanStart.ALREADY_RUNNING;
         }
 
         ObdLink link = vehicleLink();
         if (link == null) {
             notifyFailed(new IllegalStateException("No vehicle connection available"));
-            return;
+            return ScanStart.NO_VEHICLE;
         }
 
         isScanning = true;
         try {
             enterForeground();
             executor.execute(() -> runScan(link, configuration));
+            return ScanStart.STARTED;
         } catch (RuntimeException e) {
             Log.e(TAG, "Android refused to start the scan", e);
             endScan();
             notifyFailed(new IllegalStateException("Android did not allow the scan to start", e));
+            return ScanStart.NOT_ALLOWED;
         }
     }
 
@@ -217,8 +223,14 @@ public class ScanOrchestrator extends Service {
         return links.isVehicleReachable() ? links.link() : null;
     }
 
+    /** The adapter connection open now, or null; a test gives its own. */
+    String connectionId() {
+        return LinkService.get().connectionId();
+    }
+
     /** Runs the whole scan on the calling thread. */
     void executeScan(ObdLink link, ScanConfiguration configuration) {
+        String connectionId = connectionId();
         String scanId = generateScanId();
         scanContext = new ScanContext(this, scanId, link, configuration);
 
@@ -300,7 +312,9 @@ public class ScanOrchestrator extends Service {
 
         // Stored here, not by the screen, which may be closed by now (obd-e04). Stored before the
         // screen is told: a screen that registers too late to be told finds the result stored.
-        scanResults().storeScanReport(report);
+        // The connection is recorded only when the whole scan was made on it (obd-dw35).
+        boolean sameConnection = connectionId != null && connectionId.equals(connectionId());
+        scanResults().storeScanReport(report, sameConnection ? connectionId : null);
 
         moveOn(before -> null, listener -> listener.onScanCompleted(report));
     }

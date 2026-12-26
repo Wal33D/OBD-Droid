@@ -58,6 +58,12 @@ public class ScanStoredWithoutScreenTest {
     /** The scan service with its own stages and store, run on the test's thread. */
     private final class Service extends ScanOrchestrator {
         List<ScanStage> stages = Arrays.asList(new Stage("one"), new Stage("two"));
+        String connection;
+
+        @Override
+        String connectionId() {
+            return connection;
+        }
 
         @Override
         public File getExternalFilesDir(String type) {
@@ -271,6 +277,34 @@ public class ScanStoredWithoutScreenTest {
         assertEquals("one", given[0].getFinishedStages().get(0).getName());
         assertEquals("two", given[0].getCurrentStage());
         assertEquals("the stages that ended after the screen opened", 2, screen.stageResults.size());
+    }
+
+    /** obd-dw35: the only thing that tells whose scan it is when the car reports no VIN. */
+    @Test
+    public void aScanIsStoredWithTheConnectionItWasMadeOn() {
+        service.connection = "connection 1";
+
+        service.scan();
+
+        assertEquals("connection 1", results.getLatestScanSummaryModel().connectionId);
+        assertEquals("after a restart", "connection 1", openStore().getLatestScanSummaryModel().connectionId);
+    }
+
+    @Test
+    public void aScanThatSawTwoConnectionsIsStoredWithNeither() {
+        service.connection = "connection 1";
+        service.stages = Arrays.asList(new Stage("one"), new Stage("two") {
+            @Override
+            public StageResult execute(ScanContext context) throws InterruptedException {
+                service.connection = "connection 2";
+                return super.execute(context);
+            }
+        });
+
+        service.scan();
+
+        assertNull(results.getLatestScanSummaryModel().connectionId);
+        assertNull(openStore().getLatestScanSummaryModel().connectionId);
     }
 
     @Test

@@ -24,7 +24,6 @@ import androidx.preference.PreferenceManager;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import java.io.IOException;
-import java.io.StringWriter;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -35,14 +34,12 @@ import com.obddroid.connection.LiveSelection;
 import com.obddroid.connection.LiveValues;
 import com.obddroid.legacybridge.LegacyValueScreens;
 import com.obddroid.link.decode.DecodedValue;
-import com.obddroid.link.value.ValueDefinition;
 import com.obddroid.link.value.ValueKey;
 import com.obddroid.link.value.ValueStore;
 import com.obddroid.telemetry.GpsTelemetryManager;
 import com.obddroid.telemetry.SensorTelemetryManager;
 import com.obddroid.ui.adapters.ObdRecyclerAdapter;
 import com.obddroid.ui.adapters.RowUpdates;
-import com.obddroid.ui.model.ValueKeys;
 import com.obddroid.ui.components.VehicleInfoFooter;
 import com.obddroid.utils.ReportFileWriter;
 import com.obddroid.utils.SnackbarHelper;
@@ -97,8 +94,8 @@ public class LiveDataActivity extends AppCompatActivity {
 
     /**
      * Rebuilds the list when a value arrives under a key it does not show yet (vehicle discovery,
-     * a sensor switched on), values are cleared, or the connection to the vehicle ends. Called
-     * on the link's thread.
+     * a sensor switched on), a value stops answering, values are cleared, or the connection to
+     * the vehicle ends. Called on the link's thread.
      */
     private final ValueStore.Observer valueObserver = new ValueStore.Observer() {
         @Override
@@ -111,6 +108,11 @@ public class LiveDataActivity extends AppCompatActivity {
             if (!listed && value.supportedPids() == null && selection.includes(store, key)) {
                 postRefresh();
             }
+        }
+
+        @Override
+        public void onUnavailable(int service, int pid) {
+            postRefresh();
         }
 
         @Override
@@ -647,29 +649,8 @@ public class LiveDataActivity extends AppCompatActivity {
             String timestamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
             String filename = "live_data_" + timestamp + ".csv";
             // Built in memory, then saved through MediaStore (Documents/OBD-Droid) on Android 10+.
-            StringWriter writer = new StringWriter();
-
-            // CSV Header
-            writer.append("PID,Description,Value,Units\n");
-
-            // Write all PIDs
-            for (DecodedValue v : LiveValues.shown(store, selection)) {
-                String pid = ValueKeys.format(ValueKey.of(v));
-                String desc = labelOf(v);
-                String val = valueText(v);
-                String unit = v.unit() != null ? v.unit() : "";
-
-                // Escape CSV special characters
-                desc = escapeCsv(desc);
-                val = escapeCsv(val);
-                unit = escapeCsv(unit);
-
-                writer.append(String.format("\"%s\",\"%s\",\"%s\",\"%s\"\n", pid, desc, val, unit));
-            }
-
-            writer.flush();
-            writer.close();
-            ReportFileWriter.writeText(this, filename, ReportFileWriter.MIME_CSV, writer.toString());
+            String csv = new LiveDataReport(store, selection).csv();
+            ReportFileWriter.writeText(this, filename, ReportFileWriter.MIME_CSV, csv);
 
             SnackbarHelper.showSuccess(this, "Saved to Documents/OBD-Droid/" + filename);
             log.info("Live data exported to CSV: " + filename);
@@ -688,17 +669,7 @@ public class LiveDataActivity extends AppCompatActivity {
             String filename = "live_data_" + timestamp + ".json";
 
             // Build JSON structure
-            java.util.Map<String, java.util.Map<String, Object>> data = new java.util.HashMap<>();
-            for (DecodedValue v : LiveValues.shown(store, selection)) {
-                String pid = ValueKeys.format(ValueKey.of(v));
-
-                java.util.Map<String, Object> pidData = new java.util.HashMap<>();
-                pidData.put("description", labelOf(v));
-                pidData.put("value", v.hasNumber() ? (Object) v.value() : v.text());
-                pidData.put("units", v.unit());
-
-                data.put(pid, pidData);
-            }
+            java.util.Map<String, java.util.Map<String, Object>> data = new LiveDataReport(store, selection).pids();
 
             // Create wrapper object with metadata
             java.util.Map<String, Object> report = new java.util.HashMap<>();
@@ -719,31 +690,6 @@ public class LiveDataActivity extends AppCompatActivity {
             log.severe("Error exporting JSON: " + e.getMessage());
             SnackbarHelper.showError(this, "Failed to export JSON: " + e.getMessage());
         }
-    }
-
-    /** The label of a value: its definition's, else the name it came with. */
-    private String labelOf(DecodedValue v) {
-        ValueDefinition d = store.definition(v.service(), v.pid(), v.field());
-        if (d != null && d.label() != null) {
-            return d.label();
-        }
-        return v.name() != null ? v.name() : "";
-    }
-
-    /** A value as exported: the metric number, else its text. */
-    private static String valueText(DecodedValue v) {
-        if (v.hasNumber()) {
-            return String.valueOf(v.value());
-        }
-        return v.text() != null ? v.text() : "";
-    }
-
-    /**
-     * Escape CSV special characters
-     */
-    private String escapeCsv(String value) {
-        if (value == null) return "";
-        return value.replace("\"", "\"\"");
     }
 
     private void showInfoDialog() {

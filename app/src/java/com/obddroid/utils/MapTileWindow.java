@@ -63,6 +63,13 @@ final class MapTileWindow {
         return tiles;
     }
 
+    /** True when the position {@code other} is centred on lies in this window's square. */
+    boolean containsCentreOf(MapTileWindow other) {
+        long x = other.left + SIZE / 2 - left;
+        long y = other.top + SIZE / 2 - top;
+        return zoom == other.zoom && x >= 0 && x < SIZE && y >= 0 && y < SIZE;
+    }
+
     @Override
     public boolean equals(Object other) {
         if (!(other instanceof MapTileWindow)) {

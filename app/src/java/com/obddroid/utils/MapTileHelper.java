@@ -36,6 +36,9 @@ import java.util.concurrent.Executors;
  * tile it has not got: tiles are kept in a small memory cache, a view that already shows (or is
  * fetching) a window is left alone, a view has one fetch in flight at a time, and a tile that failed
  * is not asked for again for a while.
+ * <p>
+ * A picture is never left up as the current position once its successor cannot be drawn: it is taken off
+ * when a tile of the new window failed, or when the position leaves the picture while tiles are fetched.
  */
 public class MapTileHelper {
     private static final String TAG = "MapTileHelper";
@@ -46,7 +49,7 @@ public class MapTileHelper {
     private static final ExecutorService executor = Executors.newSingleThreadExecutor();
     private static final Handler mainHandler = new Handler(Looper.getMainLooper());
     private static final LruCache<String, Bitmap> cache = new LruCache<>(CACHE_TILES);
-    private static final Map<String, Long> failedAt = new ConcurrentHashMap<>();
+    static final Map<String, Long> failedAt = new ConcurrentHashMap<>();
 
     /**
      * Load map tile centered on GPS coordinates
@@ -84,14 +87,20 @@ public class MapTileHelper {
     }
 
     /**
-     * Takes the map off the view: there is no position to show now. A fetch in flight for the view then
-     * draws nothing. Main thread.
+     * Takes the map off the view: there is no position to show now, or no map of it. A fetch in flight for
+     * the view then draws nothing. Main thread.
      */
     public static void clearMap(ImageView imageView) {
         if (imageView == null) {
             return;
         }
-        stateOf(imageView).wanted = null;
+        ViewState state = stateOf(imageView);
+        state.wanted = null;
+        takePictureOff(imageView, state);
+    }
+
+    private static void takePictureOff(ImageView imageView, ViewState state) {
+        state.shown = null;
         if (imageView.getDrawable() != null) {
             imageView.setImageDrawable(null);
         }
@@ -111,7 +120,7 @@ public class MapTileHelper {
      * Draws the window the view wants if every tile it needs is cached; otherwise fetches the missing
      * tiles (one fetch per view at a time) and comes back here when they are in. Main thread.
      */
-    private static void show(ImageView imageView, ViewState state) {
+    static void show(ImageView imageView, ViewState state) {
         MapTileWindow window = state.wanted;
         if (window == null) {
             return;
@@ -124,7 +133,7 @@ public class MapTileHelper {
             Bitmap bitmap = cache.get(url);
             if (bitmap == null) {
                 if (failedRecently(url)) {
-                    state.wanted = null; // retry once RETRY_AFTER_FAILURE_MS has passed
+                    clearMap(imageView); // retry once RETRY_AFTER_FAILURE_MS has passed
                     return;
                 }
                 missing.add(url);
@@ -133,7 +142,11 @@ public class MapTileHelper {
         }
         if (missing.isEmpty()) {
             imageView.setImageBitmap(compose(tiles, bitmaps));
+            state.shown = window;
             return;
+        }
+        if (state.shown != null && !state.shown.containsCentreOf(window)) {
+            takePictureOff(imageView, state); // a slow fetch can take many seconds to fail
         }
         if (state.fetching) {
             return; // the fetch in flight calls show() again when it is done
@@ -258,6 +271,8 @@ public class MapTileHelper {
     /** What an ImageView wants from this helper; kept in its {@code R.id.map_tile_state} tag. Main thread. */
     static final class ViewState {
         MapTileWindow wanted;
+        /** The window of the picture in the view; null without one. */
+        MapTileWindow shown;
         boolean fetching;
     }
 }

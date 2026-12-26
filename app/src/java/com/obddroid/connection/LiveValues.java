@@ -76,6 +76,21 @@ public final class LiveValues {
     }
 
     /**
+     * What a listed value reads now: the newest reading under its key, or the same value without
+     * number and text (not {@link DecodedValue#isAvailable available}) when its PID stopped
+     * answering or the reading is gone. The store keeps the last reading of a PID it marks
+     * unavailable, so a screen that shows values as live must ask here.
+     */
+    public static DecodedValue current(ValueStore store, DecodedValue listed) {
+        DecodedValue now = store.get(ValueKey.of(listed));
+        if (now != null && !store.isUnavailable(listed.service(), listed.pid())) {
+            return now;
+        }
+        return DecodedValue.replayed(listed.service(), listed.pid(), listed.field(), listed.name(),
+                listed.unit(), listed.decimals(), Double.NaN, null, listed.ecu());
+    }
+
+    /**
      * Every Service 01 value the live data list shows: vehicle values, custom values and phone
      * sensors, ordered by PID. Left out: the supported-PID bitmaps, and any custom or sensor value
      * without a definition. The store drops those readings with their definition (a sensor switched

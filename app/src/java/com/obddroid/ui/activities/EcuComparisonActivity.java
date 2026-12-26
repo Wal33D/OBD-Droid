@@ -18,18 +18,16 @@ import com.google.android.material.snackbar.Snackbar;
 import com.obddroid.R;
 import com.obddroid.ui.components.VehicleInfoFooter;
 import com.obddroid.ecu.EcuInfo;
+import com.obddroid.ecu.EcuReport;
 import com.obddroid.ecu.EcuScan;
-import com.obddroid.services.VehicleManager;
 import com.obddroid.utils.ReportFileWriter;
 import com.obddroid.utils.SystemBarColors;
 
 import java.io.IOException;
 import java.io.Serializable;
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
-import java.util.Locale;
 import java.util.logging.Logger;
 
 /**
@@ -41,6 +39,8 @@ public class EcuComparisonActivity extends AppCompatActivity {
 
     public static final String EXTRA_BASELINE_SCAN = "baseline_scan";
     public static final String EXTRA_CURRENT_ECUS = "current_ecus";
+    /** VIN of the car the current ECUs were read from; absent if it is not known. */
+    public static final String EXTRA_CURRENT_VIN = "current_vin";
     public static final String EXTRA_IS_FROM_IMPORT = "is_from_import";
     public static final String EXTRA_IMPORT_FILENAME = "import_filename";
 
@@ -54,6 +54,7 @@ public class EcuComparisonActivity extends AppCompatActivity {
     // Store comparison data for export
     private EcuScan baselineScan;
     private List<EcuInfo> currentEcus;
+    private String currentVin;
     private boolean isCurrentFromImport;
     private String currentImportFilename;
 
@@ -99,6 +100,7 @@ public class EcuComparisonActivity extends AppCompatActivity {
             }
             this.currentEcus = ecus;
         }
+        this.currentVin = getIntent().getStringExtra(EXTRA_CURRENT_VIN);
         this.isCurrentFromImport = getIntent().getBooleanExtra(EXTRA_IS_FROM_IMPORT, false);
         this.currentImportFilename = getIntent().getStringExtra(EXTRA_IMPORT_FILENAME);
 
@@ -109,8 +111,7 @@ public class EcuComparisonActivity extends AppCompatActivity {
         }
 
         // Set current date label
-        SimpleDateFormat sdf = new SimpleDateFormat("MMM dd, yyyy HH:mm", Locale.US);
-        baselineDate.setText(sdf.format(baselineScan.getDate()));
+        baselineDate.setText(baselineScan.dateText());
 
         if (isCurrentFromImport && currentImportFilename != null) {
             currentDate.setText(currentImportFilename); // Already formatted timestamp from filename
@@ -229,17 +230,7 @@ public class EcuComparisonActivity extends AppCompatActivity {
         }
 
         try {
-            // Get VIN and extract last 6 digits
-            String vin = VehicleManager.getInstance(this).getCurrentVIN();
-            String vinSuffix = "UNKNOWN";
-            if (vin != null && vin.length() >= 6) {
-                vinSuffix = vin.substring(vin.length() - 6);
-            }
-
-            // Create filename with VIN suffix and timestamp
-            SimpleDateFormat sdf = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US);
-            String timestamp = sdf.format(new Date());
-            String filename = vinSuffix + "-ecu_comparison-" + timestamp + ".csv";
+            String filename = EcuReport.exportName(currentVin, "ecu_comparison", new Date(), "csv");
 
             ReportFileWriter.Result saved = ReportFileWriter.export(this, filename,
                 ReportFileWriter.MIME_CSV, this::writeComparisonCSV);
@@ -254,14 +245,8 @@ public class EcuComparisonActivity extends AppCompatActivity {
     }
 
     private void writeComparisonCSV(Appendable writer) throws IOException {
-        SimpleDateFormat sdf = new SimpleDateFormat("MMM dd, yyyy HH:mm", Locale.US);
-
-        // Write metadata
-        writer.append("# ECU Comparison Report\n");
-        writer.append("# Baseline Scan: ").append(sdf.format(baselineScan.getDate())).append("\n");
-        writer.append("# Current Scan: Live Data\n");
-        writer.append("# VIN: ").append(csvEscape(baselineScan.getVin())).append("\n");
-        writer.append("\n");
+        EcuReport.writeComparisonHeader(writer, baselineScan, currentVin,
+            isCurrentFromImport ? currentImportFilename : null);
 
         // Write header
         writer.append("ECU Address,Name,Status,Baseline Cal ID,Current Cal ID,Baseline CVN,Current CVN\n");
@@ -500,10 +485,9 @@ public class EcuComparisonActivity extends AppCompatActivity {
         ecuAddressSubtitle.setText(String.format("0x%X", displayEcu.getAddress()));
 
         // Set timestamps
-        SimpleDateFormat sdf = new SimpleDateFormat("MMM dd, yyyy HH:mm", Locale.US);
         TextView baselineTimestamp = dialogView.findViewById(R.id.baseline_timestamp);
         TextView currentTimestamp = dialogView.findViewById(R.id.current_timestamp);
-        baselineTimestamp.setText(sdf.format(baselineScan.getDate()));
+        baselineTimestamp.setText(baselineScan.dateText());
 
         // Set current scan timestamp - either parsed timestamp or "Live Data"
         if (isCurrentFromImport && currentImportFilename != null) {

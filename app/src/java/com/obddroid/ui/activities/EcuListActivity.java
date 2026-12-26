@@ -30,6 +30,7 @@ import com.obddroid.ui.components.VehicleInfoFooter;
 import com.obddroid.ecu.EcuCacheManager;
 import com.obddroid.ecu.EcuInfo;
 import com.obddroid.ecu.EcuManager;
+import com.obddroid.ecu.EcuReport;
 import com.obddroid.ecu.EcuScan;
 import com.obddroid.ecu.EcuScanHistoryManager;
 import com.obddroid.services.VehicleManager;
@@ -39,18 +40,13 @@ import com.obddroid.utils.SystemBarColors;
 import android.content.Intent;
 import android.net.Uri;
 
-import org.json.JSONArray;
 import org.json.JSONException;
-import org.json.JSONObject;
 
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
-import java.text.ParseException;
-import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.logging.Level;
@@ -75,8 +71,7 @@ public class EcuListActivity extends AppCompatActivity implements EcuManager.Ecu
     private EcuScanHistoryManager scanHistoryManager;
     private VehicleInfoFooter vehicleInfoFooter;
     private boolean allowAutoUpdates = false;  // Don't show auto-discovered ECUs until scan is done
-    private boolean isDataFromImport = false;  // Track if current data is from CSV import
-    private String importedFileName = null;  // Track imported file name
+    private EcuReport report = EcuReport.NONE;  // The ECUs shown, with the VIN of the car they came from
 
     private final ActivityResultLauncher<Intent> csvPicker = registerForDocument(this::importCSVFile);
     private final ActivityResultLauncher<Intent> jsonPicker = registerForDocument(this::importJSONFile);
@@ -282,52 +277,21 @@ public class EcuListActivity extends AppCompatActivity implements EcuManager.Ecu
      * Export ECU data to JSON format
      */
     private void exportToJSON() {
-        // Get ECU data from adapter
-        List<EcuInfo> ecuList = adapter.getEcuList();
-        if (ecuList.isEmpty()) {
+        EcuReport shown = report;
+        if (shown.ecus().isEmpty()) {
             showSnackbar("No ECU data to export", Snackbar.LENGTH_SHORT);
             return;
         }
 
         try {
-            // Get VIN and extract last 6 digits
-            String vin = VehicleManager.getInstance(this).getCurrentVIN();
-            String vinSuffix = "UNKNOWN";
-            if (vin != null && vin.length() >= 6) {
-                vinSuffix = vin.substring(vin.length() - 6);
-            }
+            Date now = new Date();
+            String jsonString = shown.toJson(now);
 
-            // Create filename with VIN suffix and timestamp
-            SimpleDateFormat sdf = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US);
-            String timestamp = sdf.format(new Date());
-            String filename = vinSuffix + "-ecu_modules-" + timestamp + ".json";
-
-            // Build JSON structure
-            JSONObject root = new JSONObject();
-            root.put("export_date", new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).format(new Date()));
-            root.put("vin", vin != null ? vin : "");
-            root.put("ecu_count", ecuList.size());
-
-            JSONArray ecusArray = new JSONArray();
-            for (EcuInfo ecu : ecuList) {
-                JSONObject ecuJson = new JSONObject();
-                ecuJson.put("address", String.format("0x%X", ecu.getAddress()));
-                ecuJson.put("address_decimal", ecu.getAddress());
-                ecuJson.put("name", ecu.getName() != null ? ecu.getName() : "");
-                ecuJson.put("type", ecu.getEcuType() != null ? ecu.getEcuType() : "");
-                ecuJson.put("calibration_id", ecu.getCalibrationId() != null ? ecu.getCalibrationId() : "");
-                ecuJson.put("cvn", ecu.getCalibrationVerification() != null ? ecu.getCalibrationVerification() : "");
-                ecusArray.put(ecuJson);
-            }
-            root.put("ecus", ecusArray);
-
-            String jsonString = root.toString(2);  // Pretty print with 2-space indent
-
-            ReportFileWriter.Result saved = ReportFileWriter.export(this, filename,
+            ReportFileWriter.Result saved = ReportFileWriter.export(this, shown.exportName(now, "json"),
                 ReportFileWriter.MIME_JSON, writer -> writer.write(jsonString));
 
-            log.info("Exported " + ecuList.size() + " ECUs to: " + saved.location());
-            showSnackbar("Exported " + ecuList.size() + " ECU(s) to:\n" + saved.displayPath(),
+            log.info("Exported " + shown.ecus().size() + " ECUs to: " + saved.location());
+            showSnackbar("Exported " + shown.ecus().size() + " ECU(s) to:\n" + saved.displayPath(),
                 Snackbar.LENGTH_LONG);
 
         } catch (IOException | JSONException e) {
@@ -338,13 +302,11 @@ public class EcuListActivity extends AppCompatActivity implements EcuManager.Ecu
     }
 
     /**
-     * Load existing ECU data from manager
+     * Show a report's ECUs; the exports and the comparison use the same report
      */
-    private void loadEcuData() {
-        List<EcuInfo> ecuList = ecuManager.getEcuList();
-        log.info("Loading ECU data: " + ecuList.size() + " ECUs found");
-
-        adapter.setEcuList(ecuList);
+    private void show(EcuReport shown) {
+        report = shown;
+        adapter.setEcuList(shown.ecus());
         updateEmptyView();
     }
 
@@ -368,11 +330,10 @@ public class EcuListActivity extends AppCompatActivity implements EcuManager.Ecu
 
         // Clear existing data
         ecuManager.clear();
-        adapter.setEcuList(null);
+        show(EcuReport.NONE);
 
-        // Reset import flags since we're scanning live
-        isDataFromImport = false;
-        importedFileName = null;
+        // The car being read: another one can be connected by the time the list is saved
+        String vinAtStart = VehicleManager.getInstance(this).getCurrentVIN();
 
         showSnackbar("Scanning for ECUs with detailed discovery...", Snackbar.LENGTH_SHORT);
 
@@ -403,12 +364,13 @@ public class EcuListActivity extends AppCompatActivity implements EcuManager.Ecu
                     allowAutoUpdates = true;
 
                     List<EcuInfo> ecuList = ecuManager.getEcuList();
-                    loadEcuData();  // Refresh display
+                    EcuReport scanned = EcuReport.scanned(vinAtStart,
+                        VehicleManager.getInstance(this).getCurrentVIN(), ecuList);
+                    show(scanned);
 
                     // Save scan results to cache
-                    String vin = VehicleManager.getInstance().getCurrentVIN();
-                    if (vin != null && !vin.isEmpty() && !ecuList.isEmpty()) {
-                        cacheManager.saveScanResults(vin, ecuList);
+                    if (scanned.vin() != null && !ecuList.isEmpty()) {
+                        cacheManager.saveScanResults(scanned.vin(), ecuList);
                         log.info("Saved " + ecuList.size() + " ECUs to cache for VIN");
                     }
 
@@ -420,7 +382,7 @@ public class EcuListActivity extends AppCompatActivity implements EcuManager.Ecu
                             Snackbar.LENGTH_SHORT);
 
                         // Auto-save scan to history
-                        saveScanToHistory(ecuList);
+                        saveScanToHistory(scanned);
                     }
                 });
 
@@ -459,9 +421,7 @@ public class EcuListActivity extends AppCompatActivity implements EcuManager.Ecu
         if (cachedEcus != null && !cachedEcus.isEmpty()) {
             log.info("Loading " + cachedEcus.size() + " cached ECUs for VIN");
 
-            // Populate adapter with cached data directly
-            adapter.setEcuList(cachedEcus);
-            updateEmptyView();
+            show(EcuReport.scanned(vin, null, cachedEcus));
 
             // Enable auto-updates since we have valid data
             allowAutoUpdates = true;
@@ -475,40 +435,18 @@ public class EcuListActivity extends AppCompatActivity implements EcuManager.Ecu
      * Export ECU data to CSV file
      */
     private void exportToCSV() {
-        // Get ECU data from adapter (which shows cached or scanned data)
-        List<EcuInfo> ecuList = adapter.getEcuList();
-        if (ecuList.isEmpty()) {
+        EcuReport shown = report;
+        if (shown.ecus().isEmpty()) {
             showSnackbar("No ECU data to export", Snackbar.LENGTH_SHORT);
             return;
         }
 
         try {
-            // Get VIN and extract last 6 digits
-            String vin = VehicleManager.getInstance(this).getCurrentVIN();
-            String vinSuffix = "UNKNOWN";
-            if (vin != null && vin.length() >= 6) {
-                vinSuffix = vin.substring(vin.length() - 6);
-            }
+            ReportFileWriter.Result saved = ReportFileWriter.export(this, shown.exportName(new Date(), "csv"),
+                ReportFileWriter.MIME_CSV, shown::writeCsv);
 
-            // Create filename with VIN suffix and timestamp
-            SimpleDateFormat sdf = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US);
-            String timestamp = sdf.format(new Date());
-            String filename = vinSuffix + "-ecu_modules-" + timestamp + ".csv";
-
-            ReportFileWriter.Result saved = ReportFileWriter.export(this, filename,
-                ReportFileWriter.MIME_CSV, writer -> {
-                    writer.append("ECU Address,Name,Type,Calibration ID,CVN\n");
-                    for (EcuInfo ecu : ecuList) {
-                        writer.append(String.format("0x%X", ecu.getAddress())).append(",");
-                        writer.append(csvEscape(ecu.getName())).append(",");
-                        writer.append(csvEscape(ecu.getEcuType())).append(",");
-                        writer.append(csvEscape(ecu.getCalibrationId())).append(",");
-                        writer.append(csvEscape(ecu.getCalibrationVerification())).append("\n");
-                    }
-                });
-
-            log.info("Exported " + ecuList.size() + " ECUs to: " + saved.location());
-            showSnackbar("Exported " + ecuList.size() + " ECU(s) to:\n" + saved.displayPath(),
+            log.info("Exported " + shown.ecus().size() + " ECUs to: " + saved.location());
+            showSnackbar("Exported " + shown.ecus().size() + " ECU(s) to:\n" + saved.displayPath(),
                 Snackbar.LENGTH_LONG);
 
         } catch (IOException e) {
@@ -583,56 +521,13 @@ public class EcuListActivity extends AppCompatActivity implements EcuManager.Ecu
      */
     private void importCSVFile(Uri uri) {
         try {
-            BufferedReader reader = new BufferedReader(
-                new InputStreamReader(getContentResolver().openInputStream(uri)));
+            EcuReport imported = EcuReport.fromCsv(readText(uri), getFileNameFromUri(uri));
+            show(imported);
 
-            List<EcuInfo> importedEcus = new java.util.ArrayList<>();
-            String line;
-            boolean isFirstLine = true;
-
-            while ((line = reader.readLine()) != null) {
-                if (isFirstLine) {
-                    isFirstLine = false;  // Skip header
-                    continue;
-                }
-
-                String[] parts = csvParse(line);
-                if (parts.length >= 5) {
-                    try {
-                        // Parse: ECU Address, Name, Type (ignored - auto-derived), Calibration ID, CVN
-                        String addressStr = parts[0].trim();
-                        int address = Integer.decode(addressStr);  // Handles 0x prefix
-                        String name = parts[1].trim();
-                        // Skip parts[2] - type is auto-derived from name/address
-                        String calId = parts[3].trim();
-                        String cvn = parts[4].trim();
-
-                        EcuInfo ecu = new EcuInfo(address);
-                        if (!name.isEmpty()) ecu.setName(name);
-                        if (!calId.isEmpty()) ecu.setCalibrationId(calId);
-                        if (!cvn.isEmpty()) ecu.setCalibrationVerification(cvn);
-
-                        importedEcus.add(ecu);
-                    } catch (NumberFormatException e) {
-                        log.warning("Skipping invalid line: " + line);
-                    }
-                }
-            }
-
-            reader.close();
-
-            // Update adapter with imported data
-            adapter.setEcuList(importedEcus);
-            updateEmptyView();
-
-            // Mark data as imported
-            isDataFromImport = true;
-            importedFileName = extractTimestampFromFilename(getFileNameFromUri(uri)); // Extract timestamp from filename
-
-            showSnackbar("Imported " + importedEcus.size() + " ECU(s)",
+            showSnackbar("Imported " + imported.ecus().size() + " ECU(s)",
                 Snackbar.LENGTH_LONG);
 
-            log.info("Successfully imported " + importedEcus.size() + " ECUs from: " + importedFileName);
+            log.info("Successfully imported " + imported.ecus().size() + " ECUs from CSV");
 
         } catch (IOException e) {
             log.severe("Error importing CSV: " + e.getMessage());
@@ -656,57 +551,16 @@ public class EcuListActivity extends AppCompatActivity implements EcuManager.Ecu
      */
     private void importCSVFileForComparison(Uri uri) {
         try {
-            BufferedReader reader = new BufferedReader(
-                new InputStreamReader(getContentResolver().openInputStream(uri)));
-
-            List<EcuInfo> importedEcus = new java.util.ArrayList<>();
-            String line;
-            boolean isFirstLine = true;
-
-            while ((line = reader.readLine()) != null) {
-                if (isFirstLine) {
-                    isFirstLine = false;  // Skip header
-                    continue;
-                }
-
-                String[] parts = csvParse(line);
-                if (parts.length >= 5) {
-                    try {
-                        // Parse: ECU Address, Name, Type (ignored - auto-derived), Calibration ID, CVN
-                        String addressStr = parts[0].trim();
-                        int address = Integer.decode(addressStr);  // Handles 0x prefix
-                        String name = parts[1].trim();
-                        // Skip parts[2] - type is auto-derived from name/address
-                        String calId = parts[3].trim();
-                        String cvn = parts[4].trim();
-
-                        EcuInfo ecu = new EcuInfo(address);
-                        if (!name.isEmpty()) ecu.setName(name);
-                        if (!calId.isEmpty()) ecu.setCalibrationId(calId);
-                        if (!cvn.isEmpty()) ecu.setCalibrationVerification(cvn);
-
-                        importedEcus.add(ecu);
-                    } catch (NumberFormatException e) {
-                        log.warning("Skipping invalid line: " + line);
-                    }
-                }
-            }
-
-            reader.close();
-
-            if (importedEcus.isEmpty()) {
+            EcuReport imported = EcuReport.fromCsv(readText(uri), getFileNameFromUri(uri));
+            if (imported.ecus().isEmpty()) {
                 showSnackbar("No ECU data found in CSV", Snackbar.LENGTH_SHORT);
                 return;
             }
 
-            // Create an EcuScan from imported data (use current time as timestamp)
-            String vin = VehicleManager.getInstance(this).getCurrentVIN();
-            EcuScan importedScan = new EcuScan(vin, importedEcus);
-
             // Compare against current data
-            compareAgainstCurrentData(importedScan);
+            compareAgainstCurrentData(imported.asScan());
 
-            log.info("Imported " + importedEcus.size() + " ECUs from CSV for comparison");
+            log.info("Imported " + imported.ecus().size() + " ECUs from CSV for comparison");
 
         } catch (IOException e) {
             log.severe("Error importing CSV: " + e.getMessage());
@@ -720,56 +574,13 @@ public class EcuListActivity extends AppCompatActivity implements EcuManager.Ecu
      */
     private void importJSONFile(Uri uri) {
         try {
-            BufferedReader reader = new BufferedReader(
-                new InputStreamReader(getContentResolver().openInputStream(uri)));
+            EcuReport imported = EcuReport.fromJson(readText(uri), getFileNameFromUri(uri));
+            show(imported);
 
-            StringBuilder jsonBuilder = new StringBuilder();
-            String line;
-            while ((line = reader.readLine()) != null) {
-                jsonBuilder.append(line);
-            }
-            reader.close();
-
-            JSONObject root = new JSONObject(jsonBuilder.toString());
-            JSONArray ecusArray = root.getJSONArray("ecus");
-
-            List<EcuInfo> importedEcus = new java.util.ArrayList<>();
-            for (int i = 0; i < ecusArray.length(); i++) {
-                JSONObject ecuJson = ecusArray.getJSONObject(i);
-
-                // Parse address - try hex first, then decimal
-                int address;
-                if (ecuJson.has("address")) {
-                    String addressStr = ecuJson.getString("address");
-                    address = Integer.decode(addressStr);  // Handles 0x prefix
-                } else {
-                    address = ecuJson.getInt("address_decimal");
-                }
-
-                String name = ecuJson.optString("name", "");
-                String calId = ecuJson.optString("calibration_id", "");
-                String cvn = ecuJson.optString("cvn", "");
-
-                EcuInfo ecu = new EcuInfo(address);
-                if (!name.isEmpty()) ecu.setName(name);
-                if (!calId.isEmpty()) ecu.setCalibrationId(calId);
-                if (!cvn.isEmpty()) ecu.setCalibrationVerification(cvn);
-
-                importedEcus.add(ecu);
-            }
-
-            // Update adapter with imported data
-            adapter.setEcuList(importedEcus);
-            updateEmptyView();
-
-            // Mark data as imported
-            isDataFromImport = true;
-            importedFileName = extractTimestampFromFilename(getFileNameFromUri(uri));
-
-            showSnackbar("Imported " + importedEcus.size() + " ECU(s) from JSON",
+            showSnackbar("Imported " + imported.ecus().size() + " ECU(s) from JSON",
                 Snackbar.LENGTH_LONG);
 
-            log.info("Successfully imported " + importedEcus.size() + " ECUs from JSON: " + importedFileName);
+            log.info("Successfully imported " + imported.ecus().size() + " ECUs from JSON");
 
         } catch (IOException | JSONException e) {
             log.severe("Error importing JSON: " + e.getMessage());
@@ -782,7 +593,7 @@ public class EcuListActivity extends AppCompatActivity implements EcuManager.Ecu
      * Compare a baseline scan against current live ECU data
      */
     private void compareAgainstCurrentData(EcuScan baseline) {
-        List<EcuInfo> currentEcus = adapter.getEcuList();
+        List<EcuInfo> currentEcus = report.ecus();
         if (currentEcus.isEmpty()) {
             showSnackbar("No current ECU data to compare against", Snackbar.LENGTH_SHORT);
             return;
@@ -792,44 +603,22 @@ public class EcuListActivity extends AppCompatActivity implements EcuManager.Ecu
         Intent intent = new Intent(this, EcuComparisonActivity.class);
         intent.putExtra(EcuComparisonActivity.EXTRA_BASELINE_SCAN, baseline);
         intent.putExtra(EcuComparisonActivity.EXTRA_CURRENT_ECUS, new java.util.ArrayList<>(currentEcus));
-        intent.putExtra(EcuComparisonActivity.EXTRA_IS_FROM_IMPORT, isDataFromImport);
-        intent.putExtra(EcuComparisonActivity.EXTRA_IMPORT_FILENAME, importedFileName);
+        intent.putExtra(EcuComparisonActivity.EXTRA_CURRENT_VIN, report.vin());
+        intent.putExtra(EcuComparisonActivity.EXTRA_IS_FROM_IMPORT, report.isFromFile());
+        intent.putExtra(EcuComparisonActivity.EXTRA_IMPORT_FILENAME, report.fileLabel());
         startActivity(intent);
     }
 
-    /**
-     * Parse CSV line handling quoted values
-     */
-    private String[] csvParse(String line) {
-        java.util.ArrayList<String> result = new java.util.ArrayList<>();
-        boolean inQuotes = false;
-        StringBuilder current = new StringBuilder();
-
-        for (int i = 0; i < line.length(); i++) {
-            char c = line.charAt(i);
-            if (c == '"') {
-                inQuotes = !inQuotes;
-            } else if (c == ',' && !inQuotes) {
-                result.add(current.toString());
-                current = new StringBuilder();
-            } else {
-                current.append(c);
+    private String readText(Uri uri) throws IOException {
+        StringBuilder text = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(getContentResolver().openInputStream(uri)))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                text.append(line).append("\n");
             }
         }
-        result.add(current.toString());
-
-        return result.toArray(new String[0]);
-    }
-
-    /**
-     * Escape CSV values (handle commas and quotes)
-     */
-    private String csvEscape(String value) {
-        if (value == null) return "";
-        if (value.contains(",") || value.contains("\"")) {
-            return "\"" + value.replace("\"", "\"\"") + "\"";
-        }
-        return value;
+        return text.toString();
     }
 
     /**
@@ -887,13 +676,11 @@ public class EcuListActivity extends AppCompatActivity implements EcuManager.Ecu
     /**
      * Save scan to history for later comparison
      */
-    private void saveScanToHistory(List<EcuInfo> ecuList) {
+    private void saveScanToHistory(EcuReport scanned) {
         try {
-            String vin = VehicleManager.getInstance(this).getCurrentVIN();
-            EcuScan scan = new EcuScan(vin, ecuList);
-            boolean saved = scanHistoryManager.saveScan(scan);
+            boolean saved = scanHistoryManager.saveScan(scanned.asScan());
             if (saved) {
-                log.info("Saved ECU scan to history: " + ecuList.size() + " ECUs");
+                log.info("Saved ECU scan to history: " + scanned.ecus().size() + " ECUs");
             } else {
                 log.warning("Failed to save ECU scan to history");
             }
@@ -907,8 +694,7 @@ public class EcuListActivity extends AppCompatActivity implements EcuManager.Ecu
      */
     private void openCompareScans() {
         // Check if we have current ECU data
-        List<EcuInfo> currentEcus = adapter.getEcuList();
-        if (currentEcus.isEmpty()) {
+        if (report.ecus().isEmpty()) {
             showSnackbar("No current ECU data. Perform a scan first.", Snackbar.LENGTH_LONG);
             return;
         }
@@ -930,15 +716,13 @@ public class EcuListActivity extends AppCompatActivity implements EcuManager.Ecu
      * Show comparison results in a dialog
      */
     private void showComparisonResult(EcuScan baseline, List<EcuInfo> currentEcus) {
-        SimpleDateFormat sdf = new SimpleDateFormat("MMM dd, yyyy HH:mm", Locale.US);
-
         // Inflate custom dialog layout
         View dialogView = getLayoutInflater().inflate(R.layout.dialog_ecu_comparison, null);
 
         // Set baseline and current dates
         TextView baselineDate = dialogView.findViewById(R.id.baseline_date);
         TextView currentDate = dialogView.findViewById(R.id.current_date);
-        baselineDate.setText(sdf.format(baseline.getDate()));
+        baselineDate.setText(baseline.dateText());
         currentDate.setText(R.string.common_live_data);
 
         // Get comparison list container
@@ -1117,40 +901,5 @@ public class EcuListActivity extends AppCompatActivity implements EcuManager.Ecu
         }
 
         return fileName;
-    }
-
-    /**
-     * Extract and format timestamp from imported CSV filename
-     * Expects format: {VIN}-ecu_modules-{yyyyMMdd_HHmmss}.csv
-     * Returns formatted date string like "Oct 18, 2025 21:34"
-     */
-    private String extractTimestampFromFilename(String filename) {
-        if (filename == null || filename.isEmpty()) {
-            return "Unknown";
-        }
-
-        try {
-            // Extract timestamp portion from filename (e.g., "20251018_213443")
-            // Pattern: {something}-{yyyyMMdd_HHmmss}.csv
-            String[] parts = filename.split("-");
-            if (parts.length >= 3) {
-                String lastPart = parts[parts.length - 1]; // "20251018_213443.csv"
-                String timestampStr = lastPart.replace(".csv", ""); // "20251018_213443"
-
-                // Parse the timestamp
-                SimpleDateFormat inputFormat = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US);
-                SimpleDateFormat outputFormat = new SimpleDateFormat("MMM dd, yyyy HH:mm", Locale.US);
-
-                java.util.Date date = inputFormat.parse(timestampStr);
-                if (date != null) {
-                    return outputFormat.format(date);
-                }
-            }
-        } catch (ParseException e) {
-            log.warning("Could not extract timestamp from filename: " + filename + " - " + e.getMessage());
-        }
-
-        // Fallback to filename if parsing fails
-        return filename;
     }
 }

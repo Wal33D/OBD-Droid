@@ -88,14 +88,10 @@ final class FuelEconomyViews {
         showVehicleStatus(speedMph);
     }
 
+    /** NaN: no fuel level to show. */
     void showFuelLevel(float percent) {
         fuelLevelPercent = percent;
         fuelLevelValue.setText(FuelEconomyFormat.number(percent, 1));
-    }
-
-    /** The fuel level shown; NaN before the first reading. */
-    float fuelLevel() {
-        return fuelLevelPercent;
     }
 
     /** NaN: no fuel flow to show, as for the MPG values and the range below. */
@@ -103,11 +99,6 @@ final class FuelEconomyViews {
         fuelFlowGalH = galH;
         fuelFlowValue.setText(FuelEconomyFormat.number(units.volume(galH), 1));
         fuelFlowGauge.setValue(Float.isNaN(galH) ? 0f : galH);
-    }
-
-    /** The fuel flow shown, in gal/h; NaN without one. */
-    float fuelFlow() {
-        return fuelFlowGalH;
     }
 
     void showInstantMpg(float mpg) {

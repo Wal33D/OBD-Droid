@@ -6,8 +6,8 @@ import com.obddroid.features.fueleconomy.data.FuelEconomyDataManager.HistoricalD
 /**
  * What the fuel economy screen shows for the readings of this moment, and the only place that adds
  * them to the averages. Below 1 mph MPG is paused and the fuel flow is the idle flow; without
- * readings there is neither. The averages belong to one car: another one starts empty. No views,
- * so it can be unit tested; used on the main thread.
+ * readings there is neither, and without a fuel level no range or time to empty. The averages belong
+ * to one car: another one starts empty. No views, so it can be unit tested; used on the main thread.
  */
 final class FuelEconomyTracker {
 
@@ -23,11 +23,13 @@ final class FuelEconomyTracker {
     static final class Reading {
         final float fuelFlowGalH;
         final float instantMpg;
+        final float fuelLevelPercent;
         final HistoricalData history;
 
-        Reading(float fuelFlowGalH, float instantMpg, HistoricalData history) {
+        Reading(float fuelFlowGalH, float instantMpg, float fuelLevelPercent, HistoricalData history) {
             this.fuelFlowGalH = fuelFlowGalH;
             this.instantMpg = instantMpg;
+            this.fuelLevelPercent = fuelLevelPercent;
             this.history = history;
         }
 
@@ -42,6 +44,20 @@ final class FuelEconomyTracker {
                 return history.mediumAverage;
             }
             return history.longTermAverage > 0 ? history.longTermAverage : instantMpg;
+        }
+
+        /** The miles to go on the fuel left; NaN without a fuel level or MPG. */
+        float rangeMiles(float tankGallons) {
+            return gallonsLeft(tankGallons) * rangeMpg();
+        }
+
+        /** Time to empty as text; "--" without a fuel level or a fuel flow. */
+        String timeToEmpty(float tankGallons) {
+            return FuelEconomyFormat.timeToEmpty(gallonsLeft(tankGallons), fuelFlowGalH);
+        }
+
+        private float gallonsLeft(float tankGallons) {
+            return (fuelLevelPercent / 100f) * tankGallons;
         }
     }
 
@@ -84,7 +100,9 @@ final class FuelEconomyTracker {
                 flow = rpm > 0 ? rate.fuelRateGalH(rpm, obd.engineLoad(), speed) : 0f;
             }
         }
-        return new Reading(flow, instantMpg, averages.getHistoricalData());
+        Float fuelLevel = obd.fuelLevelPercent();
+        return new Reading(flow, instantMpg, fuelLevel != null ? fuelLevel : Float.NaN,
+                averages.getHistoricalData());
     }
 
     /** The VIN was read: the averages of another car are dropped, those of the same car stay. */

@@ -139,6 +139,22 @@ public class FuelEconomyNoReadingsTest {
         assertEquals("one caller", first, tracker.lastIndexOf("addReading("));
     }
 
+    /**
+     * obd-zfp6: the activity shows the fuel level of the tracker's reading, also when there is none, and
+     * takes range and time to empty from that reading, not from what the views still show.
+     */
+    @Test
+    public void fuelLevelRangeAndTimeToEmptyComeFromTheReading() throws Exception {
+        String activity = source("FuelEconomyActivity.java");
+        String show = "views.showFuelLevel(";
+        int first = activity.indexOf(show);
+        assertTrue(activity.startsWith(show + "reading.fuelLevelPercent)", first));
+        assertEquals("one caller", first, activity.lastIndexOf(show));
+        assertTrue(activity.contains("views.showRange(reading.rangeMiles("));
+        assertTrue(activity.contains("views.showTimeToEmpty(reading.timeToEmpty("));
+        assertFalse(activity.contains("views.fuelLevel()"));
+    }
+
     private static String source(String name) throws Exception {
         File file = new File("src/java/com/obddroid/features/fueleconomy/ui/" + name);
         return new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);

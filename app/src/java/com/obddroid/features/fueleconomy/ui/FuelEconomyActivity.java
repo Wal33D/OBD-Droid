@@ -378,67 +378,40 @@ public class FuelEconomyActivity extends AppCompatActivity {
     private void updateFromOBDData(DecodedValue value) {
         if (!value.hasNumber()) return;
 
-        int pid = value.pid();
-        String valueStr = String.valueOf(value.value());
-
-        try {
-            switch (pid) {
-                case 0x2F: // Fuel tank level (%)
-                    float fuelLevel = Float.parseFloat(valueStr);
-                    views.showFuelLevel(fuelLevel);
-                    log.info("Fuel level updated: " + fuelLevel + "%");
-                    break;
-
-                case 0x0D: // Vehicle speed (km/h)
-                case 0x0C: // Engine RPM
-                case 0x04: // Engine load
-                    // Trigger MPG calculation when any of these update
-                    updateMPGCalculation();
-                    break;
-            }
-        } catch (NumberFormatException e) {
-            log.warning("Invalid number format for PID " + Integer.toHexString(pid) + ": " + valueStr);
+        switch (value.pid()) {
+            case 0x0D: // Vehicle speed (km/h)
+            case 0x0C: // Engine RPM
+            case 0x04: // Engine load
+            case 0x2F: // Fuel tank level (%)
+                updateMPGCalculation();
+                break;
         }
     }
 
     /**
-     * Fuel flow, instant and average MPG, chart and range from the current readings. MPG is paused
-     * below 1 mph.
+     * Fuel flow, instant and average MPG, chart, fuel level and range from the current readings. MPG is
+     * paused below 1 mph; what has no reading now, as after a disconnect, is shown as "--".
      */
-    private void updateMPGCalculation() {
+    private FuelEconomyTracker.Reading updateMPGCalculation() {
         FuelEconomyTracker.Reading reading = tracker.update();
         views.showFuelFlow(reading.fuelFlowGalH);
         views.showInstantMpg(reading.instantMpg);
         views.showAverageMpg(reading.averageMpg());
         views.showHistory(reading.history);
-        updateRange(reading.rangeMpg());
+        views.showFuelLevel(reading.fuelLevelPercent);
+        views.showRange(reading.rangeMiles(tankCapacity.gallons()));
+        return reading;
     }
 
-    /** The range is NaN, nothing to show, without a fuel level or MPG. */
-    private void updateRange(float mpg) {
-        views.showRange((views.fuelLevel() / 100f) * tankCapacity.gallons() * mpg);
-    }
-
-    /** Once a second: status, MPG, throttle, time to empty and fuel level, pulled as a backup to the listener. */
+    /** Once a second: status, MPG, fuel level, throttle and time to empty, pulled as a backup to the listener. */
     private void updateDisplayedValues() {
         try {
             views.showVehicleStatus(obd.speedMph());
-            updateMPGCalculation();
+            FuelEconomyTracker.Reading reading = updateMPGCalculation();
             views.showThrottle(obd.throttle());
-            updateTimeToEmpty();
-
-            Float fuelLevel = obd.fuelLevelPercent();
-            if (fuelLevel != null) {
-                views.showFuelLevel(fuelLevel);
-                log.info("Fuel level updated: " + fuelLevel + "%");
-            }
+            views.showTimeToEmpty(reading.timeToEmpty(tankCapacity.gallons()));
         } catch (Exception e) {
             log.warning("updateDisplayedValues error: " + e.getMessage());
         }
-    }
-
-    private void updateTimeToEmpty() {
-        float remainingFuel = (views.fuelLevel() / 100f) * tankCapacity.gallons();
-        views.showTimeToEmpty(FuelEconomyFormat.timeToEmpty(remainingFuel, views.fuelFlow()));
     }
 }

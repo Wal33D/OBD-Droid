@@ -13,7 +13,7 @@ public class TelemetryRecorderTest {
     private final FakeFeed gps = new FakeFeed();
     private final FakeFeed motion = new FakeFeed();
     private final TelemetryRecorder recorder =
-            new TelemetryRecorder(new LapTimingManager(), gps, motion);
+            new TelemetryRecorder(new LapTimingManager(), () -> null, gps, motion);
 
     @After
     public void stop() {

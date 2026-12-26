@@ -14,7 +14,7 @@ public class ScreenRecordingTest {
     private final FakeFeed gps = new FakeFeed();
     private final FakeFeed motion = new FakeFeed();
     private final TelemetryRecorder recorder =
-            new TelemetryRecorder(new LapTimingManager(), gps, motion);
+            new TelemetryRecorder(new LapTimingManager(), () -> null, gps, motion);
     private final ScreenRecording screen = new ScreenRecording(recorder);
 
     @After

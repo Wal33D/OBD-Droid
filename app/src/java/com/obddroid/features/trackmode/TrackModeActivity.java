@@ -40,6 +40,7 @@ import com.obddroid.features.trackmode.recording.ScreenRecording;
 import com.obddroid.features.trackmode.recording.TelemetryRecorder;
 import com.obddroid.features.trackmode.ui.GForceMeterView;
 import com.obddroid.features.trackmode.ui.LapTimerView;
+import com.obddroid.features.trackmode.ui.ReadingText;
 import com.obddroid.ui.components.VehicleInfoFooter;
 import com.obddroid.utils.PermissionManager;
 import com.obddroid.utils.SnackbarHelper;
@@ -83,6 +84,10 @@ public class TrackModeActivity extends AppCompatActivity implements
     private TextView tvTrackDistance;
     private AwesomeSpeedometer gaugeRpm;
     private AwesomeSpeedometer gaugeSpeed;
+
+    // What the gauges show; null: the vehicle gives no reading now
+    private Float liveRpm;
+    private Float liveSpeed;
 
     // Track components
     private TrackDatabase trackDatabase;
@@ -255,6 +260,12 @@ public class TrackModeActivity extends AppCompatActivity implements
         tvTrackDistance = findViewById(R.id.tv_track_distance);
         gaugeRpm = findViewById(R.id.gauge_rpm);
         gaugeSpeed = findViewById(R.id.gauge_speed);
+        if (gaugeRpm != null) {
+            gaugeRpm.setSpeedTextListener(needle -> ReadingText.of(liveRpm == null ? null : needle, 1));
+        }
+        if (gaugeSpeed != null) {
+            gaugeSpeed.setSpeedTextListener(needle -> ReadingText.of(liveSpeed == null ? null : needle, 1));
+        }
 
         // Set initial states
         btnEndSession.setEnabled(false);
@@ -333,16 +344,15 @@ public class TrackModeActivity extends AppCompatActivity implements
         if (!isSessionActive || telemetryRecorder == null) return;
 
         // Update speed
-        float speed = telemetryRecorder.getCurrentSpeed();
-        tvSpeed.setText(String.format(Locale.US, "%.0f", speed));
+        Float speed = telemetryRecorder.getCurrentSpeed();
+        tvSpeed.setText(ReadingText.of(speed, 0));
 
         // Update RPM
-        float rpm = telemetryRecorder.getCurrentRpm();
-        tvRpm.setText(String.format(Locale.US, "%.0f", rpm));
+        Float rpm = telemetryRecorder.getCurrentRpm();
+        tvRpm.setText(ReadingText.of(rpm, 0));
 
         // Update gear
-        int gear = calculateGear(speed, rpm);
-        tvGear.setText(gear > 0 ? String.valueOf(gear) : "N");
+        showGear(speed, rpm);
 
         // Update G-force meter
         if (gForceMeter != null) {
@@ -373,10 +383,19 @@ public class TrackModeActivity extends AppCompatActivity implements
         }
     }
 
+    private void showGear(Float speedKmh, Float rpm) {
+        if (speedKmh == null || rpm == null) {
+            tvGear.setText(ReadingText.NONE);
+            return;
+        }
+        int gear = calculateGear(speedKmh, rpm);
+        tvGear.setText(gear > 0 ? String.valueOf(gear) : "N");
+    }
+
     /**
      * Calculate gear from speed and RPM
      */
-    private int calculateGear(float speedKmh, float rpm) {
+    private static int calculateGear(float speedKmh, float rpm) {
         if (rpm < 500) return 0;
         float ratio = (speedKmh * 1000 / 60) / (float)(rpm * 2 * Math.PI * 0.3);
 
@@ -696,39 +715,39 @@ public class TrackModeActivity extends AppCompatActivity implements
     }
 
     /**
-     * Update gauges and displays with live OBD data from the app's value store
+     * Update gauges and displays with live OBD data from the app's value store. A value that is not
+     * there, as after the adapter drops, shows as no reading.
      */
     private void updateLiveData() {
+        Double rpm = null;
+        Double speed = null;
         try {
             ValueStore store = LinkService.get().values();
-
-            // RPM (PID 0x0C)
-            Double rpm = LiveValues.number(store, 0x0C);
-            if (rpm != null) {
-                if (gaugeRpm != null) {
-                    gaugeRpm.speedTo(rpm.floatValue(), 500); // Animate to new value
-                }
-                tvRpm.setText(String.format(Locale.US, "%.0f", rpm));
-            }
-
-            // Vehicle speed (PID 0x0D)
-            Double speed = LiveValues.number(store, 0x0D);
-            if (speed != null) {
-                if (gaugeSpeed != null) {
-                    gaugeSpeed.speedTo(speed.floatValue(), 500); // Animate to new value
-                }
-                tvSpeed.setText(String.format(Locale.US, "%.0f", speed));
-
-                // Calculate gear if we have RPM
-                if (rpm != null) {
-                    int gear = calculateGear(speed.floatValue(), rpm.floatValue());
-                    tvGear.setText(gear > 0 ? String.valueOf(gear) : "N");
-                }
-            }
-
-            // GPS data and G-forces come from TelemetryRecorder's own location and motion sensors
+            rpm = LiveValues.number(store, 0x0C); // Engine speed
+            speed = LiveValues.number(store, 0x0D); // Vehicle speed
         } catch (Exception e) {
             Log.e(TAG, "Error updating live data", e);
         }
+
+        Float oldRpm = liveRpm;
+        Float oldSpeed = liveSpeed;
+        liveRpm = rpm == null ? null : rpm.floatValue();
+        liveSpeed = speed == null ? null : speed.floatValue();
+
+        moveGauge(gaugeRpm, oldRpm, liveRpm);
+        moveGauge(gaugeSpeed, oldSpeed, liveSpeed);
+        tvRpm.setText(ReadingText.of(liveRpm, 0));
+        tvSpeed.setText(ReadingText.of(liveSpeed, 0));
+        showGear(liveSpeed, liveRpm);
+
+        // GPS data and G-forces come from TelemetryRecorder's own location and motion sensors
+    }
+
+    private static void moveGauge(AwesomeSpeedometer gauge, Float old, Float reading) {
+        if (gauge == null) return;
+
+        gauge.speedTo(reading == null ? 0 : reading, 500); // Animate to new value
+        // The text changes between a number and none even if the needle stays where it is
+        if ((old == null) != (reading == null)) gauge.invalidate();
     }
 }

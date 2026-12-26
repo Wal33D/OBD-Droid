@@ -26,10 +26,10 @@ public class LapTime implements Serializable, Comparable<LapTime> {
     // Telemetry summary
     private float maxSpeed; // km/h
     private float avgSpeed; // km/h
-    private float maxRpm;
+    private Float maxRpm; // null: no reading in this lap
     private float maxGForce;
     private float maxBraking; // Max deceleration
-    private float maxThrottle; // Max throttle percentage
+    private Float maxThrottle; // Max throttle percentage; null: no reading in this lap
     private double totalDistance; // Lap distance in meters
 
     // Detailed telemetry data points. The recorder's thread adds to the list while the main and
@@ -79,11 +79,18 @@ public class LapTime implements Serializable, Comparable<LapTime> {
 
         // Update max values in real-time
         if (point.speed > maxSpeed) maxSpeed = point.speed;
-        if (point.rpm > maxRpm) maxRpm = point.rpm;
+        maxRpm = larger(maxRpm, point.rpm);
         if (Math.abs(point.gForceLateral) > maxGForce) maxGForce = Math.abs(point.gForceLateral);
         if (Math.abs(point.gForceLongitudinal) > maxGForce) maxGForce = Math.abs(point.gForceLongitudinal);
-        if (point.throttlePosition > maxThrottle) maxThrottle = point.throttlePosition;
+        maxThrottle = larger(maxThrottle, point.throttlePosition);
         if (point.gForceLongitudinal < -maxBraking) maxBraking = -point.gForceLongitudinal;
+    }
+
+    /** The larger of two readings; null is no reading and never counts. */
+    static Float larger(Float a, Float b) {
+        if (a == null) return b;
+        if (b == null) return a;
+        return Math.max(a, b);
     }
 
     /**
@@ -191,14 +198,15 @@ public class LapTime implements Serializable, Comparable<LapTime> {
         public float bearing; // degrees
         public float accuracy; // meters
 
-        // OBD Data
-        public float rpm;
-        public float throttlePosition; // percentage
-        public float engineLoad; // percentage
-        public float coolantTemp; // celsius
-        public float oilTemp; // celsius
-        public float intakeTemp; // celsius
-        public int gear; // calculated or from OBD
+        // OBD data. Null is no reading: none has arrived yet, or the adapter is gone. The stored
+        // JSON leaves such a field out.
+        public Float rpm;
+        public Float throttlePosition; // percentage
+        public Float engineLoad; // percentage
+        public Float coolantTemp; // celsius
+        public Float oilTemp; // celsius
+        public Float intakeTemp; // celsius
+        public Integer gear; // calculated or from OBD
 
         // Motion sensors
         public float gForceLateral; // G
@@ -265,8 +273,9 @@ public class LapTime implements Serializable, Comparable<LapTime> {
     public float getAvgSpeed() { return avgSpeed; }
     public void setAvgSpeed(float avgSpeed) { this.avgSpeed = avgSpeed; }
 
-    public float getMaxRpm() { return maxRpm; }
-    public void setMaxRpm(float maxRpm) { this.maxRpm = maxRpm; }
+    /** Null when the lap has no engine speed reading. */
+    public Float getMaxRpm() { return maxRpm; }
+    public void setMaxRpm(Float maxRpm) { this.maxRpm = maxRpm; }
 
     public float getMaxGForce() { return maxGForce; }
     public void setMaxGForce(float maxGForce) { this.maxGForce = maxGForce; }
@@ -274,8 +283,9 @@ public class LapTime implements Serializable, Comparable<LapTime> {
     public float getMaxBraking() { return maxBraking; }
     public void setMaxBraking(float maxBraking) { this.maxBraking = maxBraking; }
 
-    public float getMaxThrottle() { return maxThrottle; }
-    public void setMaxThrottle(float maxThrottle) { this.maxThrottle = maxThrottle; }
+    /** Null when the lap has no throttle reading. */
+    public Float getMaxThrottle() { return maxThrottle; }
+    public void setMaxThrottle(Float maxThrottle) { this.maxThrottle = maxThrottle; }
 
     public double getTotalDistance() { return totalDistance; }
     public void setTotalDistance(double totalDistance) { this.totalDistance = totalDistance; }

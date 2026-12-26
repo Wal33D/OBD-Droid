@@ -29,7 +29,7 @@ public class TrackSession implements Serializable {
     private long bestLapTime;
     private int bestLapNumber;
     private float maxSpeed;
-    private float maxRpm;
+    private Float maxRpm; // null: no reading in any valid lap
     private double totalDistance;
 
     // Lap data
@@ -177,14 +177,14 @@ public class TrackSession implements Serializable {
         totalLaps = laps.size();
         validLaps = 0;
         maxSpeed = 0;
-        maxRpm = 0;
+        maxRpm = null;
         totalDistance = 0;
 
         for (LapTime lap : laps) {
             if (lap.isValid()) {
                 validLaps++;
                 if (lap.getMaxSpeed() > maxSpeed) maxSpeed = lap.getMaxSpeed();
-                if (lap.getMaxRpm() > maxRpm) maxRpm = lap.getMaxRpm();
+                maxRpm = LapTime.larger(maxRpm, lap.getMaxRpm());
                 totalDistance += lap.getTotalDistance();
             }
         }
@@ -329,8 +329,9 @@ public class TrackSession implements Serializable {
     public float getMaxSpeed() { return maxSpeed; }
     public void setMaxSpeed(float maxSpeed) { this.maxSpeed = maxSpeed; }
 
-    public float getMaxRpm() { return maxRpm; }
-    public void setMaxRpm(float maxRpm) { this.maxRpm = maxRpm; }
+    /** Null when no valid lap has an engine speed reading. */
+    public Float getMaxRpm() { return maxRpm; }
+    public void setMaxRpm(Float maxRpm) { this.maxRpm = maxRpm; }
 
     public double getTotalDistance() { return totalDistance; }
     public void setTotalDistance(double totalDistance) { this.totalDistance = totalDistance; }

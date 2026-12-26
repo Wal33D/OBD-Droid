@@ -124,9 +124,8 @@ public class ScanActivity extends AppCompatActivity implements ScanOrchestrator.
         setupListeners();
         loadVehicleInfo();
 
-        // Bind to scan service
+        // Only bind: the service starts itself when a scan starts (obd-qjwv)
         Intent intent = new Intent(this, ScanOrchestrator.class);
-        startService(intent); // Ensure service is created
         teardown.onBindRequested(bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE));
     }
 

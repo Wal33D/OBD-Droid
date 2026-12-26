@@ -49,6 +49,9 @@ import org.json.JSONException;
 /**
  * Foreground service that orchestrates a full vehicle scan.
  * Runs multiple diagnostic stages sequentially and generates a comprehensive report.
+ *
+ * <p>A screen only binds. The service is started and in the foreground exactly while a scan runs:
+ * {@link #startScan} puts it there and the end of that scan takes it out again (obd-qjwv).
  */
 public class ScanOrchestrator extends Service {
 
@@ -103,12 +106,43 @@ public class ScanOrchestrator extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        // Start foreground to prevent being killed during scan
+        // startScan() has already put its own start in the foreground. A start that finds no scan
+        // running must not keep the service alive.
+        if (!isScanning) {
+            endStart(startId);
+        }
+        return START_NOT_STICKY;
+    }
+
+    @Override
+    public void onDestroy() {
+        // A scan still running is finished and stored; its thread ends after it.
+        executor.shutdown();
+        super.onDestroy();
+    }
+
+    /**
+     * Keeps the scan alive when the screen closes: the service is started, not only bound, and in
+     * the foreground. Not startForegroundService: the scan is started from an open screen, and
+     * when Android refuses the foreground state that call would crash the app.
+     */
+    void enterForeground() {
+        startService(new Intent(this, ScanOrchestrator.class));
         // connectedDevice: the scan talks to the OBD adapter (manifest foregroundServiceType).
         ServiceCompat.startForeground(this, NOTIFICATION_ID, createNotification("Scan in progress..."),
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
                         ? ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE : 0);
-        return START_NOT_STICKY;
+    }
+
+    /** Takes the notification away and ends the start; a bound screen keeps the service. */
+    void leaveForeground() {
+        stopForeground(Service.STOP_FOREGROUND_REMOVE);
+        stopSelf();
+    }
+
+    /** Ends one start, unless the service was started again after it. */
+    void endStart(int startId) {
+        stopSelf(startId);
     }
 
     /**
@@ -137,27 +171,50 @@ public class ScanOrchestrator extends Service {
             throw new IllegalStateException("Scan already in progress");
         }
 
-        LinkService links = LinkService.get();
-        if (!links.isVehicleReachable()) {
+        ObdLink link = vehicleLink();
+        if (link == null) {
             notifyFailed(new IllegalStateException("No vehicle connection available"));
             return;
         }
-        ObdLink link = links.link();
 
         isScanning = true;
+        try {
+            enterForeground();
+            executor.execute(() -> runScan(link, configuration));
+        } catch (RuntimeException e) {
+            Log.e(TAG, "Android refused to start the scan", e);
+            endScan();
+            notifyFailed(new IllegalStateException("Android did not allow the scan to start", e));
+        }
+    }
 
-        executor.execute(() -> {
-            try {
-                executeScan(link, configuration);
-            } catch (Exception e) {
-                Log.e(TAG, "Scan failed", e);
-                notifyFailed(e);
-            } finally {
-                isScanning = false;
-                stopForeground(Service.STOP_FOREGROUND_REMOVE);
-                stopSelf();
-            }
-        });
+    private void runScan(ObdLink link, ScanConfiguration configuration) {
+        try {
+            executeScan(link, configuration);
+        } catch (Exception e) {
+            Log.e(TAG, "Scan failed", e);
+            notifyFailed(e);
+        } finally {
+            endScan();
+        }
+    }
+
+    /**
+     * The foreground state goes first: once isScanning is false the next scan can start on the
+     * main thread, and this one must not take that scan's foreground state away.
+     */
+    private void endScan() {
+        try {
+            leaveForeground();
+        } finally {
+            isScanning = false;
+        }
+    }
+
+    /** The link to scan through, or null when no vehicle is reachable; a test gives its own. */
+    ObdLink vehicleLink() {
+        LinkService links = LinkService.get();
+        return links.isVehicleReachable() ? links.link() : null;
     }
 
     /** Runs the whole scan on the calling thread. */

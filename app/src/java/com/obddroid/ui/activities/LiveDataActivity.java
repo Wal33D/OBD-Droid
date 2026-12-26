@@ -539,19 +539,14 @@ public class LiveDataActivity extends AppCompatActivity {
 
     // ========== Visualization Launchers ==========
 
-    private int[] getSelectedPositions() {
-        return recyclerAdapter.getSelectedPositions();
-    }
-
     private void launchChartView() {
-        int[] selectedPositions = getSelectedPositions();
-        if (selectedPositions.length == 0) {
+        List<ValueKey> selectedItems = recyclerAdapter.getSelectedItems();
+        if (selectedItems.isEmpty()) {
             SnackbarHelper.showWarning(this, "Please select items to chart");
             return;
         }
 
         // The chart still takes the old engine's values
-        List<ValueKey> selectedItems = recyclerAdapter.getSelectedItems();
         int shown = LegacyValueScreens.openChart(this, selectedItems);
         if (shown == 0) {
             SnackbarHelper.showWarning(this, "The chart cannot show the selected values yet");
@@ -559,14 +554,13 @@ public class LiveDataActivity extends AppCompatActivity {
     }
 
     private void launchDashboardView() {
-        int[] selectedPositions = getSelectedPositions();
-        if (selectedPositions.length == 0) {
+        List<ValueKey> selectedItems = recyclerAdapter.getSelectedItems();
+        if (selectedItems.isEmpty()) {
             SnackbarHelper.showWarning(this, "Please select items for dashboard");
             return;
         }
 
         // The dashboard still takes the old engine's values
-        List<ValueKey> selectedItems = recyclerAdapter.getSelectedItems();
         int shown = LegacyValueScreens.openDashboard(this, selectedItems);
         if (shown == 0) {
             SnackbarHelper.showWarning(this, "The dashboard cannot show the selected values yet");
@@ -576,19 +570,19 @@ public class LiveDataActivity extends AppCompatActivity {
     }
 
     private void launchHudView() {
-        int[] selectedPositions = getSelectedPositions();
-        if (selectedPositions.length == 0) {
+        List<ValueKey> selectedItems = recyclerAdapter.getSelectedItems();
+        if (selectedItems.isEmpty()) {
             SnackbarHelper.showWarning(this, "Please select items for HUD");
             return;
         }
 
         SnackbarHelper.showInfo(this, "HUD view needs adapter compatibility update");
-        log.info("HUD view requested with " + selectedPositions.length + " items");
+        log.info("HUD view requested with " + selectedItems.size() + " items");
     }
 
     private void applyFilter() {
-        int[] selectedPositions = getSelectedPositions();
-        if (selectedPositions.length == 0) {
+        List<ValueKey> selectedItems = recyclerAdapter.getSelectedItems();
+        if (selectedItems.isEmpty()) {
             SnackbarHelper.showWarning(this, "Please select items to filter");
             return;
         }
@@ -596,7 +590,7 @@ public class LiveDataActivity extends AppCompatActivity {
         // Set list to filtered mode showing only selected items
         // TODO: Actually implement filtering by hiding non-selected items
         SnackbarHelper.showInfo(this, "Filter functionality coming soon");
-        log.info("Filter requested for " + selectedPositions.length + " items");
+        log.info("Filter requested for " + selectedItems.size() + " items");
     }
 
     // ========== Save Report ==========

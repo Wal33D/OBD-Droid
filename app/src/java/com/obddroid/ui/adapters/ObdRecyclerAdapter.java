@@ -29,10 +29,8 @@ import com.obddroid.ui.rows.ValueRow;
 import com.obddroid.utils.DebugLog;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 
 /**
  * RecyclerView adapter for displaying live values from the app's {@link ValueStore} in a staggered
@@ -48,8 +46,7 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
     private final Context context;
     private final ValueStore store;
     private List<ListItem> items = new ArrayList<>();
-    private final Set<Integer> selectedPositions = new HashSet<>();
-    private OnSelectionChangedListener selectionListener;
+    private final TickedValues ticked;
 
     public interface OnSelectionChangedListener {
         void onSelectionChanged(int selectedCount);
@@ -104,7 +101,7 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
     public ObdRecyclerAdapter(Context context, List<DecodedValue> pvList, OnSelectionChangedListener listener) {
         this.context = context;
         this.store = LinkService.get().values();
-        this.selectionListener = listener;
+        this.ticked = new TickedValues(listener);
         updateData(pvList);
     }
 
@@ -131,6 +128,7 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         if (pvList == null || pvList.isEmpty()) {
             DebugLog.d("ObdRecyclerAdapter", "updateData: pvList is null or empty");
             RowUpdates.replaced(this, oldCount);
+            ticked.retain(listedKeys());
             return;
         }
 
@@ -303,6 +301,7 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
             gpsItems.size(), motionItems.size(), items.size()));
 
         RowUpdates.replaced(this, oldCount);
+        ticked.retain(listedKeys());
     }
 
     @Override
@@ -387,8 +386,9 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
             layoutParams.setFullSpan(item.isFullWidth);
 
             // The value now, in the unit system chosen in settings
-            boolean isSelected = selectedPositions.contains(position);
-            ValueRow row = row(store, item.dataPv, ValuePalette.shared(context).colourFor(ValueKey.of(item.dataPv)),
+            ValueKey key = ValueKey.of(item.dataPv);
+            boolean isSelected = ticked.contains(key);
+            ValueRow row = row(store, item.dataPv, ValuePalette.shared(context).colourFor(key),
                 LiveValues.unitSystem(context), isSelected);
             itemHolder.label.setText(row.label());
             itemHolder.value.setText(row.valueText());
@@ -404,66 +404,43 @@ public class ObdRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
                 ContextCompat.getColor(context, R.color.background_secondary));
 
             // Click and long-click to toggle selection
-            View.OnClickListener toggleListener = v -> toggleSelection(itemHolder.getBindingAdapterPosition());
-            itemHolder.itemView.setOnClickListener(toggleListener);
+            itemHolder.itemView.setOnClickListener(v -> toggleSelection(key));
             itemHolder.itemView.setOnLongClickListener(v -> {
-                toggleSelection(itemHolder.getBindingAdapterPosition());
+                toggleSelection(key);
                 return true;
             });
         }
     }
 
-    public void toggleSelection(int position) {
-        if (position < 0 || position >= items.size()) {
-            return;
+    /** Ticks a listed value, or takes its tick away. */
+    void toggleSelection(ValueKey key) {
+        int position = listedKeys().indexOf(key);
+        if (position < 0) {
+            return; // it left the list between the bind and the tap
         }
-
-        // Don't allow selection of headers
-        if (items.get(position).isHeader) {
-            return;
-        }
-
-        if (selectedPositions.contains(position)) {
-            selectedPositions.remove(position);
-        } else {
-            selectedPositions.add(position);
-        }
-
         RowUpdates.refreshed(this, position);
-
-        if (selectionListener != null) {
-            selectionListener.onSelectionChanged(selectedPositions.size());
-        }
+        ticked.toggle(key);
     }
 
     public void clearSelection() {
-        selectedPositions.clear();
+        ticked.clear();
         RowUpdates.refreshed(this);
     }
 
-    public int[] getSelectedPositions() {
-        int[] positions = new int[selectedPositions.size()];
-        int i = 0;
-        for (int pos : selectedPositions) {
-            positions[i++] = pos;
+    /** The key of each row, in list order; null for a row without a value (header, map, tilt). */
+    private List<ValueKey> listedKeys() {
+        List<ValueKey> keys = new ArrayList<>(items.size());
+        for (ListItem item : items) {
+            keys.add(item.dataPv != null ? ValueKey.of(item.dataPv) : null);
         }
-        return positions;
+        return keys;
     }
 
-    /**
-     * The keys of the values at the selected positions
-     */
+    /** The keys of the ticked values, in list order. */
     public List<ValueKey> getSelectedItems() {
-        List<ValueKey> selectedItems = new ArrayList<>();
-        for (int pos : selectedPositions) {
-            if (pos >= 0 && pos < items.size()) {
-                ListItem item = items.get(pos);
-                if (!item.isHeader && item.dataPv != null) {
-                    selectedItems.add(ValueKey.of(item.dataPv));
-                }
-            }
-        }
-        return selectedItems;
+        List<ValueKey> selected = listedKeys();
+        selected.removeIf(key -> !ticked.contains(key));
+        return selected;
     }
 
     @Override

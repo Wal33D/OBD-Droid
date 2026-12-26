@@ -25,27 +25,29 @@ public class EmissionsReportGenerator {
     /**
      * Generate CSV report content
      *
-     * @param monitorDataMap Map of monitors
+     * @param data Everything read from the vehicle
      * @return CSV content as string
      */
-    public static String generateCSV(Map<String, MonitorData> monitorDataMap) {
+    public static String generateCSV(EmissionsDataManager data) {
         StringBuilder csv = new StringBuilder();
         String displayTimestamp = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
 
         // Compute summary stats
         EmissionsCalculator.ReadinessStatus status =
-            EmissionsCalculator.calculateReadiness(monitorDataMap);
+            EmissionsCalculator.calculateReadiness(data);
 
         // Header
         csv.append(String.format(Locale.US,
                 "OBD-Droid Emissions Report,%s\n", displayTimestamp));
+        csv.append(String.format(Locale.US, "Data Read,%s\n", formatReadAt(data)));
+        csv.append(String.format(Locale.US, "Status,%s\n", status.getStatusText()));
         csv.append(String.format(Locale.US,
                 "Available Monitors,%d\nReady Monitors,%d\nMonitors Needing Drive Cycle,%d\n\n",
                 status.availableCount, status.readyCount, status.notReadyCount));
         csv.append("Monitor,Available,Ready,Completions,Conditions,Completion %,IUMPR Quality\n");
 
         // Monitor data rows
-        for (MonitorData monitor : getOrderedMonitorList(monitorDataMap)) {
+        for (MonitorData monitor : getOrderedMonitorList(data.getMonitorDataMap())) {
             if (monitor == null) {
                 continue;
             }
@@ -75,22 +77,23 @@ public class EmissionsReportGenerator {
     /**
      * Generate JSON report content
      *
-     * @param monitorDataMap Map of monitors
+     * @param data Everything read from the vehicle
      * @return JSONObject containing report data
      * @throws JSONException if JSON creation fails
      */
-    public static JSONObject generateJSON(Map<String, MonitorData> monitorDataMap) throws JSONException {
+    public static JSONObject generateJSON(EmissionsDataManager data) throws JSONException {
         String displayTimestamp = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
 
         // Compute summary stats
         EmissionsCalculator.ReadinessStatus status =
-            EmissionsCalculator.calculateReadiness(monitorDataMap);
+            EmissionsCalculator.calculateReadiness(data);
 
         // Build JSON structure
         JSONObject root = new JSONObject();
         root.put("report_type", "OBD-Droid Emissions Report");
         root.put("generated_at", displayTimestamp);
         root.put("timestamp", new Date().getTime());
+        root.put("data_read_at", formatReadAt(data));
 
         // Summary section
         JSONObject summary = new JSONObject();
@@ -98,12 +101,16 @@ public class EmissionsReportGenerator {
         summary.put("ready_monitors", status.readyCount);
         summary.put("not_ready_monitors", status.notReadyCount);
         summary.put("is_ready_for_test", status.isReady);
-        summary.put("passes_epa_standards", status.isReady);
+        summary.put("status", status.getStatusText());
+        if (data.hasReadiness()) {
+            summary.put("mil_on", data.isMilOn());
+            summary.put("emission_dtc_count", data.getDtcCount());
+        }
         root.put("summary", summary);
 
         // Monitors array
         JSONArray monitorsArray = new JSONArray();
-        for (MonitorData monitor : getOrderedMonitorList(monitorDataMap)) {
+        for (MonitorData monitor : getOrderedMonitorList(data.getMonitorDataMap())) {
             if (monitor == null) continue;
 
             JSONObject monitorObj = new JSONObject();
@@ -122,6 +129,12 @@ public class EmissionsReportGenerator {
         root.put("monitors", monitorsArray);
 
         return root;
+    }
+
+    /** When the vehicle gave the data, which can be long before the export; "" when it never did. */
+    public static String formatReadAt(EmissionsDataManager data) {
+        long readAt = data.getReadAt();
+        return readAt == 0 ? "" : new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date(readAt));
     }
 
     /**

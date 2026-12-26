@@ -6,44 +6,72 @@ import java.util.Map;
 /**
  * Calculator for OBD-II emissions readiness status
  *
- * Implements EPA standards for emissions test readiness:
- * - For 2001+ vehicles: ≤1 monitor may be "not ready"
- * - Vehicle is ready if at least some monitors are available
- *   AND no more than 1 monitor is not ready
+ * The one place that decides the verdict; the screen and every export show the same one:
+ * - A check engine light (MIL) that is on fails an OBD inspection, whatever the monitors say
+ * - EPA readiness guideline for 2001+ vehicles: no more than 1 monitor may be "not ready"
  *
  * This class has no Android dependencies and can be unit tested independently.
  */
 public class EmissionsCalculator {
 
+    /** What the data says about an emissions test. */
+    public enum Verdict {
+        /** Nothing read yet. */
+        NO_DATA,
+        /** The check engine light is on, which fails the test by itself. */
+        MIL_ON,
+        /** Too many monitors are incomplete. */
+        NOT_READY,
+        READY
+    }
+
     /**
      * Emissions readiness status
      */
     public static class ReadinessStatus {
+        public final Verdict verdict;
         public final boolean isReady;
-        public final boolean hasData;
         public final int availableCount;
         public final int readyCount;
         public final int notReadyCount;
+        public final int dtcCount;
 
-        public ReadinessStatus(boolean isReady, boolean hasData, int availableCount,
-                               int readyCount, int notReadyCount) {
-            this.isReady = isReady;
-            this.hasData = hasData;
+        ReadinessStatus(Verdict verdict, int availableCount, int readyCount, int dtcCount) {
+            this.verdict = verdict;
+            this.isReady = verdict == Verdict.READY;
             this.availableCount = availableCount;
             this.readyCount = readyCount;
-            this.notReadyCount = notReadyCount;
+            this.notReadyCount = availableCount - readyCount;
+            this.dtcCount = dtcCount;
+        }
+
+        /** One-character symbol shown beside the status text. */
+        public String getSymbol() {
+            switch (verdict) {
+                case READY:
+                    return "✓";
+                case MIL_ON:
+                    return "✗";
+                case NOT_READY:
+                    return "⚠";
+                default:
+                    return "?";
+            }
         }
 
         /**
-         * Get status description for UI display
+         * Get status description for the screen and the exports
          */
         public String getStatusText() {
-            if (isReady) {
-                return "READY FOR EMISSIONS TEST";
-            } else if (!hasData) {
-                return "WAITING FOR DATA";
-            } else {
-                return "NOT READY FOR EMISSIONS TEST";
+            switch (verdict) {
+                case READY:
+                    return "READY FOR EMISSIONS TEST";
+                case MIL_ON:
+                    return "CHECK ENGINE LIGHT ON - WILL NOT PASS";
+                case NOT_READY:
+                    return "NOT READY FOR EMISSIONS TEST";
+                default:
+                    return "WAITING FOR DATA";
             }
         }
 
@@ -51,29 +79,37 @@ public class EmissionsCalculator {
          * Get status subtext for UI display
          */
         public String getSubtext() {
-            if (isReady) {
-                return String.format(Locale.getDefault(), "%d of %d monitors complete • Passes EPA standards",
-                    readyCount, availableCount);
-            } else if (!hasData) {
-                return "Connect to vehicle to retrieve emissions monitor status";
-            } else {
-                return String.format(Locale.getDefault(), "%d of %d monitors complete • %d monitor(s) need drive cycle",
-                    readyCount, availableCount, notReadyCount);
+            String monitors = String.format(Locale.getDefault(), "%d of %d monitors complete",
+                readyCount, availableCount);
+            switch (verdict) {
+                case READY:
+                    return monitors + " • Meets the EPA readiness guideline";
+                case MIL_ON:
+                    return String.format(Locale.getDefault(), "%d fault code(s) stored • ", dtcCount) + monitors;
+                case NOT_READY:
+                    return monitors + String.format(Locale.getDefault(), " • %d monitor(s) need drive cycle",
+                        notReadyCount);
+                default:
+                    return "Connect to vehicle to retrieve emissions monitor status";
             }
         }
     }
 
+    /** The verdict for everything the manager holds. */
+    public static ReadinessStatus calculateReadiness(EmissionsDataManager data) {
+        return calculateReadiness(data.getMonitorDataMap(), data.isMilOn(), data.getDtcCount());
+    }
+
     /**
-     * Calculate overall emissions test readiness based on EPA standards
-     *
-     * EPA standard for 2001+ vehicles:
-     * - At least some monitors must be available
-     * - No more than 1 monitor may be "not ready"
+     * Calculate overall emissions test readiness
      *
      * @param monitorDataMap Map of monitor keys to MonitorData objects
+     * @param milOn true if any ECU commands the check engine light on
+     * @param dtcCount emission-related fault codes stored, over all ECUs
      * @return ReadinessStatus with calculation results
      */
-    public static ReadinessStatus calculateReadiness(Map<String, MonitorData> monitorDataMap) {
+    public static ReadinessStatus calculateReadiness(Map<String, MonitorData> monitorDataMap,
+                                                     boolean milOn, int dtcCount) {
         int availableCount = 0;
         int readyCount = 0;
 
@@ -87,16 +123,17 @@ public class EmissionsCalculator {
             }
         }
 
-        int notReadyCount = availableCount - readyCount;
-
-        // Determine overall status
-        // EPA standard: For 2001+ vehicles, 1 monitor may be not ready
-        // Vehicle is ready if: (1) at least some monitors are available, AND
-        //                      (2) no more than 1 monitor is not ready
-        boolean hasData = availableCount > 0;
-        boolean isReady = hasData && (notReadyCount <= 1);
-
-        return new ReadinessStatus(isReady, hasData, availableCount, readyCount, notReadyCount);
+        Verdict verdict;
+        if (milOn) {
+            verdict = Verdict.MIL_ON;
+        } else if (availableCount == 0) {
+            verdict = Verdict.NO_DATA;
+        } else if (availableCount - readyCount > 1) {
+            verdict = Verdict.NOT_READY;
+        } else {
+            verdict = Verdict.READY;
+        }
+        return new ReadinessStatus(verdict, availableCount, readyCount, dtcCount);
     }
 
     /**
@@ -129,16 +166,5 @@ public class EmissionsCalculator {
             }
         }
         return count;
-    }
-
-    /**
-     * Check if vehicle is ready for emissions test (EPA standards)
-     *
-     * @param monitorDataMap Map of monitors
-     * @return true if ready
-     */
-    public static boolean isEmissionsTestReady(Map<String, MonitorData> monitorDataMap) {
-        ReadinessStatus status = calculateReadiness(monitorDataMap);
-        return status.isReady;
     }
 }

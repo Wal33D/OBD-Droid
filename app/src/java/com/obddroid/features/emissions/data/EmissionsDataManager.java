@@ -1,5 +1,7 @@
 package com.obddroid.features.emissions.data;
 
+import com.obddroid.connection.LinkRequests;
+import com.obddroid.link.ObdResult;
 import com.obddroid.link.decode.MonitorStatus;
 import com.obddroid.link.decode.VehicleInfo;
 
@@ -27,6 +29,11 @@ public class EmissionsDataManager {
     private List<MonitorStatus> readiness = new ArrayList<>();
     private int iumprInfoType;
     private int[] iumprCounters;
+    /** When the readiness and the counters were read, in epoch milliseconds; 0 without them. */
+    private long readinessReadAt;
+    private long iumprReadAt;
+    /** The car the data is from; null until its VIN is known. */
+    private String vin;
 
     public EmissionsDataManager() {
         this.monitorDataMap = new LinkedHashMap<>();
@@ -90,6 +97,7 @@ public class EmissionsDataManager {
             }
         }
         readiness = copy;
+        readinessReadAt = copy.isEmpty() ? 0 : now();
         recompute();
     }
 
@@ -105,11 +113,61 @@ public class EmissionsDataManager {
         }
     }
 
+    /**
+     * Takes the outcome of an IUMPR read. A vehicle that has no counters clears them; a read that
+     * failed says nothing about the vehicle and keeps them.
+     *
+     * @return true if the vehicle answered the question, with or without counters
+     */
+    public boolean applyIumprResult(ObdResult<List<VehicleInfo>> result) {
+        if (result.isOk()) {
+            setIumpr(EmissionsDataParser.pickIumprAnswer(result.value()));
+            return true;
+        }
+        log.info("IUMPR not read: " + result.error());
+        if (LinkRequests.vehicleDeclined(result.error())) {
+            setIumpr(null);
+            return true;
+        }
+        return false;
+    }
+
     /** Stores IUMPR counters in INFOTYPE order; null means none. */
     public void setIumprCounters(int infoType, int[] counters) {
         iumprInfoType = infoType;
         iumprCounters = counters == null ? null : counters.clone();
+        iumprReadAt = counters == null ? 0 : now();
         recompute();
+    }
+
+    /**
+     * When the data on screen was read, in epoch milliseconds: the readiness, which decides the
+     * verdict, or the counters when there is nothing else. 0 when nothing was read.
+     */
+    public long getReadAt() {
+        return hasReadiness() ? readinessReadAt : iumprReadAt;
+    }
+
+    long now() {
+        return System.currentTimeMillis();
+    }
+
+    /**
+     * The connected car's VIN is known. Data read before the first VIN is that car's own, since a
+     * new connection resets; data of another VIN is dropped.
+     *
+     * @return true if the data was dropped
+     */
+    public boolean setVehicle(String newVin) {
+        if (newVin == null || newVin.equals(vin)) {
+            return false;
+        }
+        boolean otherCar = vin != null;
+        if (otherCar) {
+            reset();
+        }
+        vin = newVin;
+        return otherCar;
     }
 
     /** True once PID 01 readiness was read. */
@@ -172,13 +230,16 @@ public class EmissionsDataManager {
     }
 
     /**
-     * Reset all monitor data to default state
+     * Reset all monitor data to default state: the car it came from is gone
      */
     public void reset() {
         monitorDataMap.clear();
         readiness = new ArrayList<>();
         iumprInfoType = 0;
         iumprCounters = null;
+        readinessReadAt = 0;
+        iumprReadAt = 0;
+        vin = null;
         initializeMonitors();
         log.info("Reset all monitor data");
     }

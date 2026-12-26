@@ -252,7 +252,7 @@
                             android:id="@+id/tv_track_position"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="@string/track_mode_position_start_finish"
+                            android:text="@string/value_placeholder"
                             android:textColor="@android:color/white"
                             android:textSize="11sp"/>
 

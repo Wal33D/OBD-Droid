@@ -338,7 +338,13 @@ public class TrackModeActivity extends AppCompatActivity implements
         // Update map with GPS location
         if (telemetryRecorder != null) {
             Location currentLoc = telemetryRecorder.getCurrentLocation();
-            if (currentLoc != null && mapPreview != null) {
+            if (tvTrackPosition != null) {
+                tvTrackPosition.setText(TrackText.position(currentLoc));
+            }
+            if (currentLoc == null) {
+                // The map would go on showing the last position as the current one
+                MapTileHelper.clearMap(mapPreview);
+            } else if (mapPreview != null) {
                 // Load the map tile for the current location (none when the build has no tile source)
                 MapTileHelper.loadMapTile(
                     currentLoc.getLatitude(),
@@ -346,14 +352,6 @@ public class TrackModeActivity extends AppCompatActivity implements
                     16, // Zoom level 16 for detailed street view
                     mapPreview
                 );
-
-                // Update position text
-                if (tvTrackPosition != null) {
-                    tvTrackPosition.setText(String.format(Locale.US,
-                        "Lat: %.6f, Lon: %.6f",
-                        currentLoc.getLatitude(),
-                        currentLoc.getLongitude()));
-                }
 
                 // Update distance if in session
                 if (isSessionActive && tvTrackDistance != null) {

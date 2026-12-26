@@ -68,6 +68,7 @@ import com.obddroid.ecu.EcuDataItem;
 import com.obddroid.ecu.EcuDataItems;
 import com.obddroid.ecu.EcuDataPv;
 import com.obddroid.legacybridge.LegacyCodeList;
+import com.obddroid.legacybridge.LinkSettings;
 import com.obddroid.obd.ElmProt;
 import com.obddroid.obd.ObdProt;
 import com.obddroid.common.ProcessVariables.ProcessVar;
@@ -1818,9 +1819,7 @@ public class MainActivity extends AppCompatActivity
         if (key == null || ELM_ADAPTIVE_TIMING.equals(key))
         {
             CommService.elm.mAdaptiveTiming.setMode(
-                    ElmProt.AdaptTimingMode.valueOf(
-                            prefs.getString(ELM_ADAPTIVE_TIMING,
-                                    ElmProt.AdaptTimingMode.OFF.toString())));
+                    ElmProt.AdaptTimingMode.valueOf(LinkSettings.oldTimingName(prefs)));
         }
 
         // set protocol flag to initiate immediate reset on NRC reception

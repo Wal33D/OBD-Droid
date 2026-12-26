@@ -2,15 +2,19 @@ package com.obddroid;
 
 import android.app.Activity;
 import android.app.Application;
+import android.content.SharedPreferences;
 import android.os.Bundle;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.preference.PreferenceManager;
 
 import com.obddroid.connection.LinkService;
 import com.obddroid.custompid.CustomPidLoader;
+import com.obddroid.legacybridge.LinkSettings;
 import com.obddroid.services.VehicleManager;
 import com.obddroid.ui.activities.SettingsActivity;
+import com.obddroid.ui.settings.AppSettingsActivity;
 import com.obddroid.utils.EdgeToEdgeInsets;
 
 /**
@@ -33,8 +37,20 @@ public class ObdDroidApplication extends Application {
     }
 
     /**
+     * Carries choices saved by the old settings screen over before the new one shows them. Not
+     * done for any other screen: the old settings screen, while it is the one in use, knows only
+     * its own names.
+     */
+    static void carryOverSettings(Class<? extends Activity> screen, SharedPreferences prefs) {
+        if (AppSettingsActivity.class.isAssignableFrom(screen)) {
+            LinkSettings.carryOverTiming(prefs);
+        }
+    }
+
+    /**
      * Has the custom PIDs loaded before Settings lists the values: waits for a load that has not
-     * finished, and tries one that failed again. Live Data does this itself.
+     * finished, and tries one that failed again. Live Data does this itself. Also carries old
+     * choices over before the new settings screen reads them.
      */
     private static final class SettingsCallbacks implements ActivityLifecycleCallbacks {
         private static void ensureLoaded(Activity activity) {
@@ -45,6 +61,7 @@ public class ObdDroidApplication extends Application {
 
         @Override
         public void onActivityCreated(@NonNull Activity activity, @Nullable Bundle savedInstanceState) {
+            carryOverSettings(activity.getClass(), PreferenceManager.getDefaultSharedPreferences(activity));
             ensureLoaded(activity);
         }
 

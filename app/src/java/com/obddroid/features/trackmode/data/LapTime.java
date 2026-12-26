@@ -62,10 +62,10 @@ public class LapTime implements Serializable, Comparable<LapTime> {
     }
 
     /**
-     * Complete the lap and calculate final time
+     * Complete the lap and calculate final time. The lap ends now, unless its end time is already set.
      */
     public void completeLap() {
-        this.endTime = System.currentTimeMillis();
+        if (endTime == 0) endTime = System.currentTimeMillis();
         this.lapTime = endTime - startTime;
         this.status = isValid ? LapStatus.COMPLETED : LapStatus.INVALID;
         calculateTelemetrySummary();

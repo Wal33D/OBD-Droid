@@ -3,6 +3,7 @@ package com.obddroid.features.trackmode.detection;
 import android.location.Location;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import com.obddroid.features.trackmode.data.LapTime;
 import com.obddroid.features.trackmode.data.Track;
@@ -18,10 +19,18 @@ public class LapTimingManager {
     private static final String TAG = "LapTimingManager";
 
     // Detection parameters
-    private static final double FINISH_LINE_DETECTION_RADIUS = 20.0; // meters
-    private static final double SECTOR_DETECTION_RADIUS = 20.0; // meters
     private static final long MIN_LAP_TIME = 30000; // Minimum 30 seconds for valid lap
     private static final double MIN_CROSSING_SPEED = 5.0; // km/h minimum to count crossing
+
+    /** The phone's clocks. */
+    interface Clock {
+        long wallMillis();
+
+        /** On the same base as Location.getElapsedRealtimeNanos(). */
+        long elapsedNanos();
+    }
+
+    private final Clock clock;
 
     private Track currentTrack;
     private TrackSession currentSession;
@@ -34,8 +43,9 @@ public class LapTimingManager {
 
     // State tracking
     private Location lastLocation;
-    private Location finishLineCrossLocation;
-    private boolean hasPassedFinishLine = false;
+    private long lastFixTime = 0;
+    private LineDetector finishLine; // null if the track has none
+    private LineDetector nextSectorLine; // null after the last one
     private volatile boolean isLapInProgress = false;
     private int currentSector = 0;
     private long lastSectorTime = 0;
@@ -63,6 +73,21 @@ public class LapTimingManager {
     }
 
     public LapTimingManager() {
+        this(new Clock() {
+            @Override
+            public long wallMillis() {
+                return System.currentTimeMillis();
+            }
+
+            @Override
+            public long elapsedNanos() {
+                return SystemClock.elapsedRealtimeNanos();
+            }
+        });
+    }
+
+    LapTimingManager(Clock clock) {
+        this.clock = clock;
     }
 
     /**
@@ -72,6 +97,11 @@ public class LapTimingManager {
         this.currentTrack = track;
         this.currentSession = session;
         this.bestLap = null;
+        // The path of an earlier session does not lead into this one
+        this.lastLocation = null;
+        this.finishLine = track.getFinishLine() == null ? null : new LineDetector(
+            track.getFinishLine(), track.getFinishLineEnd(), track.getFinishLineRadius());
+        this.nextSectorLine = null;
         synchronized (lapLock) {
             // The unfinished lap of an earlier session does not belong to this one
             this.currentLap = null;
@@ -117,19 +147,22 @@ public class LapTimingManager {
     public void onLocationUpdate(Location location) {
         if (currentTrack == null || !isRunning) return;
 
+        long fixTime = wallTimeOf(location);
+
         // Check minimum speed
         if (location.hasSpeed() && location.getSpeed() * 3.6 < MIN_CROSSING_SPEED) {
+            // Hardly moved, but the time spent here is not part of the next step
+            lastFixTime = fixTime;
             return;
         }
 
-        // Check finish line crossing
-        if (checkFinishLineCrossing(location)) {
-            handleFinishLineCrossing(location);
+        if (lastLocation != null) {
+            checkLines(new PathStep(
+                lastLocation.getLatitude(), lastLocation.getLongitude(), lastFixTime,
+                location.getLatitude(), location.getLongitude(), fixTime));
         }
 
-        // Check sector crossings
         if (isLapInProgress && currentLap != null) {
-            checkSectorCrossings(location);
             updateLapProgress(location);
             updatePredictiveLapTime();
         }
@@ -141,43 +174,46 @@ public class LapTimingManager {
         }
 
         lastLocation = location;
+        lastFixTime = fixTime;
     }
 
     /**
-     * Check if the vehicle crossed the finish line
+     * When the fix was made, on the wall clock. It reaches the app some time later.
      */
-    private boolean checkFinishLineCrossing(Location location) {
-        if (lastLocation == null) return false;
+    private long wallTimeOf(Location location) {
+        long ageNanos = clock.elapsedNanos() - location.getElapsedRealtimeNanos();
+        return clock.wallMillis() - Math.max(0, ageNanos) / 1_000_000;
+    }
 
-        // Method 1: Check if we crossed the finish line segment
-        if (currentTrack.crossesFinishLine(lastLocation, location)) {
-            DebugLog.d(TAG, "Crossed finish line (line intersection detected)");
-            return true;
+    /**
+     * Check the path since the last fix against the finish line and the sector lines, in the order
+     * in which they were passed
+     */
+    private void checkLines(PathStep step) {
+        long crossingTime = finishLine == null ? LineDetector.NO_PASS : finishLine.advance(step);
+        if (crossingTime == LineDetector.NO_PASS) {
+            checkSectorCrossings(step);
+            return;
         }
 
-        // Method 2: Check if we're within radius of finish line
-        if (currentTrack.isNearFinishLine(location) && !hasPassedFinishLine) {
-            hasPassedFinishLine = true;
-            finishLineCrossLocation = location;
-            DebugLog.d(TAG, "Near finish line (radius detection)");
-            return true;
-        } else if (!currentTrack.isNearFinishLine(location) && hasPassedFinishLine) {
-            // We've moved away from finish line
-            hasPassedFinishLine = false;
+        DebugLog.d(TAG, "Passed finish line");
+        PathStep oldLap = step.until(crossingTime);
+        if (oldLap != null) {
+            checkSectorCrossings(oldLap);
         }
-
-        return false;
+        handleFinishLineCrossing(crossingTime);
+        checkSectorCrossings(step.after(crossingTime));
     }
 
     /**
      * Handle finish line crossing
      */
-    private void handleFinishLineCrossing(Location location) {
+    private void handleFinishLineCrossing(long crossingTime) {
         synchronized (lapLock) {
-            completeCurrentLap(System.currentTimeMillis());
+            completeCurrentLap(crossingTime);
 
             // Start new lap
-            startNewLap();
+            startNewLap(crossingTime);
         }
     }
 
@@ -215,10 +251,13 @@ public class LapTimingManager {
     /**
      * Start a new lap
      */
-    private void startNewLap() {
-        currentLap = currentSession.startNewLap();
+    private void startNewLap(long crossingTime) {
+        LapTime lap = currentSession.startNewLap();
+        lap.setStartTime(crossingTime);
+        currentLap = lap;
         currentSector = 0;
-        lastSectorTime = currentLap.getStartTime();
+        nextSectorLine = sectorLine(0);
+        lastSectorTime = crossingTime;
         isLapInProgress = true;
         lapProgress = 0;
         deltaTime = 0;
@@ -228,25 +267,35 @@ public class LapTimingManager {
     }
 
     /**
-     * Check for sector line crossings
+     * Check for sector line crossings. Only the next line in the track's order counts, so no sector
+     * completes before the ones in front of it.
      */
-    private void checkSectorCrossings(Location location) {
-        if (currentTrack.getSectors().isEmpty()) return;
+    private void checkSectorCrossings(PathStep step) {
+        if (!isLapInProgress || currentLap == null) return;
 
-        int detectedSector = currentTrack.getSectorForLocation(location);
-        if (detectedSector > currentSector) {
-            // Crossed into new sector
-            long sectorTime = System.currentTimeMillis() - lastSectorTime;
-            currentLap.addSectorTime(System.currentTimeMillis() - currentLap.getStartTime());
+        while (nextSectorLine != null) {
+            long crossingTime = nextSectorLine.advance(step);
+            if (crossingTime == LineDetector.NO_PASS) return;
 
+            long sectorTime = crossingTime - lastSectorTime;
+            currentLap.addSectorTime(crossingTime - currentLap.getStartTime());
             notifySectorCompleted(currentSector, sectorTime);
-
-            currentSector = detectedSector;
-            lastSectorTime = System.currentTimeMillis();
-
-            DebugLog.d(TAG, "Completed sector " + (currentSector - 1) + " in " +
+            DebugLog.d(TAG, "Completed sector " + currentSector + " in " +
                       LapTime.formatTime(sectorTime));
+
+            currentSector++;
+            nextSectorLine = sectorLine(currentSector);
+            lastSectorTime = crossingTime;
+            step = step.after(crossingTime);
         }
+    }
+
+    private LineDetector sectorLine(int sector) {
+        List<Track.SectorLine> lines = currentTrack.getSectors();
+        if (sector >= lines.size()) return null;
+
+        Track.SectorLine line = lines.get(sector);
+        return new LineDetector(line.startPoint, line.endPoint, line.radius);
     }
 
     /**
@@ -289,7 +338,7 @@ public class LapTimingManager {
         LapTime best = bestLap;
         if (lap == null || best == null) return;
 
-        long currentLapTime = System.currentTimeMillis() - lap.getStartTime();
+        long currentLapTime = clock.wallMillis() - lap.getStartTime();
 
         // Get best lap telemetry at current progress
         LapTime.TelemetryPoint bestPoint = best.getTelemetryAtProgress(lapProgress);

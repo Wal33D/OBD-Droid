@@ -1,9 +1,11 @@
 package com.obddroid.ecu;
 
 import java.io.Serializable;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Represents a single ECU scan session
@@ -11,6 +13,9 @@ import java.util.List;
  */
 public class EcuScan implements Serializable {
     private static final long serialVersionUID = 1L;
+
+    /** {@link #getTimestamp} of a scan from a file that does not tell when it was made. */
+    public static final long NO_DATE = 0;
 
     private long timestamp;
     private String vin;
@@ -46,6 +51,14 @@ public class EcuScan implements Serializable {
 
     public Date getDate() {
         return new Date(timestamp);
+    }
+
+    /** When the scan was made, for the screen; its label or "Unknown" if that is not known. */
+    public String dateText() {
+        if (timestamp != NO_DATE) {
+            return new SimpleDateFormat("MMM dd, yyyy HH:mm", Locale.US).format(getDate());
+        }
+        return label != null && !label.isEmpty() ? label : "Unknown";
     }
 
     public String getVin() {

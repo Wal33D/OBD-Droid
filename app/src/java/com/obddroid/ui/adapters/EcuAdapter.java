@@ -45,10 +45,6 @@ public class EcuAdapter extends RecyclerView.Adapter<EcuAdapter.EcuViewHolder> {
         }
     }
 
-    public List<EcuInfo> getEcuList() {
-        return new ArrayList<>(ecuList);  // Return copy to prevent modification
-    }
-
     @NonNull
     @Override
     public EcuViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {

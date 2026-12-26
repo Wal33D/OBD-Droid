@@ -115,6 +115,26 @@ public class NoReadingTest {
         assertEquals(80, manager.getCurrentLap().getMaxThrottle(), 0);
     }
 
+    /** obd-427w: the store keeps the last reading of a PID that stopped answering. */
+    @Test
+    public void aPidThatStopsAnsweringIsNotRecordedUntilItAnswersAgain() {
+        vehicleGivesEverything();
+        recorder.sample();
+        store.markUnavailable(0x01, 0x0C);
+        store.markUnavailable(0x01, 0x05);
+        recorder.sample();
+
+        assertNull(lastPoint().rpm);
+        assertNull(lastPoint().coolantTemp);
+        assertEquals("--", ReadingText.of(recorder.getCurrentRpm(), 0));
+        assertEquals("the others go on", 80, lastPoint().throttlePosition, 0);
+
+        vehicleGives(0x0C, 4800);
+        recorder.sample();
+        assertEquals(4800, lastPoint().rpm, 0);
+        assertNull(lastPoint().coolantTemp);
+    }
+
     @Test
     public void oneValueThatGoesDoesNotTakeTheOthersWithIt() {
         vehicleGives(0x05, 92);

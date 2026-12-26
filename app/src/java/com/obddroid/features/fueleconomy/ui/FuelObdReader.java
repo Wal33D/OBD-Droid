@@ -52,6 +52,9 @@ final class FuelObdReader {
 
     /** When the newest vehicle speed (PID 0x0D) arrived, on the store's clock; -1 without data. */
     long speedAtMillis() {
+        if (!LiveValues.has(store, 0x0D)) {
+            return -1L;
+        }
         long newest = -1L;
         for (DecodedValue v : store.values(LiveValues.SERVICE_01, 0x0D)) {
             if (v.hasNumber()) {
@@ -61,17 +64,12 @@ final class FuelObdReader {
         return newest;
     }
 
-    /** The engine speed (PID 0x0C) has a value. */
-    boolean hasRpm() {
-        return LiveValues.has(store, 0x0C);
-    }
-
-    /** Engine speed (PID 0x0C); 800 (idle) without data. */
+    /** Engine speed (PID 0x0C); NaN without data. */
     float rpm() {
         Double rpm = LiveValues.number(store, 0x0C);
         if (rpm == null) {
-            log.fine("RPM: returning 800 (default idle)");
-            return 800f;
+            log.fine("RPM: no data");
+            return Float.NaN;
         }
         return rpm.floatValue();
     }

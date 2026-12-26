@@ -33,7 +33,7 @@ public class FuelObdReaderTest {
     public void fallbacksWithoutData() {
         assertTrue(Float.isNaN(reader.speedMph()));
         assertEquals(-1L, reader.speedAtMillis());
-        assertEquals(800f, reader.rpm(), 0f);
+        assertTrue(Float.isNaN(reader.rpm()));
         assertEquals(20f, reader.engineLoad(), 0f);
         assertTrue(Float.isNaN(reader.throttle()));
         assertEquals(101.3f, reader.manifoldPressureKpa(), 0f);
@@ -68,6 +68,31 @@ public class FuelObdReaderTest {
         put(0x11, 0);
         assertEquals(0f, reader.speedMph(), 0f);
         assertEquals(0f, reader.throttle(), 0f);
+    }
+
+    /** obd-427w: the last reading of a PID that stopped answering is not live. */
+    @Test
+    public void aPidThatStoppedAnsweringHasNoReading() {
+        for (int pid : FuelObdReader.PIDS) {
+            put(pid, 50);
+            store.markUnavailable(0x01, pid);
+        }
+        assertTrue(Float.isNaN(reader.speedMph()));
+        assertEquals(-1L, reader.speedAtMillis());
+        assertTrue(Float.isNaN(reader.rpm()));
+        assertTrue(Float.isNaN(reader.throttle()));
+        assertFalse(reader.hasMapAndIat());
+        assertNull(reader.fuelLevelPercent());
+
+        for (int pid : FuelObdReader.PIDS) {
+            put(pid, 60);
+        }
+        assertEquals(37.2823f, reader.speedMph(), 0.001f);
+        assertEquals(0L, reader.speedAtMillis());
+        assertEquals(60f, reader.rpm(), 0f);
+        assertEquals(60f, reader.throttle(), 0f);
+        assertTrue(reader.hasMapAndIat());
+        assertEquals(60f, reader.fuelLevelPercent(), 0f);
     }
 
     @Test

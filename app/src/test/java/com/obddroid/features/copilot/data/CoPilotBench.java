@@ -117,11 +117,13 @@ final class CoPilotBench {
     final RecordingClient client = new RecordingClient();
     final ScanResultsManager scans;
     final AgentCoPilotController controller;
+    /** The open adapter connection, or null. */
+    volatile String connection;
 
     CoPilotBench(File filesDir) {
         context = new AppContext(filesDir);
         scans = StoredScans.open(context);
-        controller = new AgentCoPilotController(context, client, scans);
+        controller = new AgentCoPilotController(context, client, scans, () -> connection);
     }
 
     CoPilotBench switchedOn(boolean on) {

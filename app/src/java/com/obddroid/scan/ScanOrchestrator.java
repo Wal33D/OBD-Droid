@@ -223,8 +223,14 @@ public class ScanOrchestrator extends Service {
         return links.isVehicleReachable() ? links.link() : null;
     }
 
+    /** The adapter connection open now, or null; a test gives its own. */
+    String connectionId() {
+        return LinkService.get().connectionId();
+    }
+
     /** Runs the whole scan on the calling thread. */
     void executeScan(ObdLink link, ScanConfiguration configuration) {
+        String connectionId = connectionId();
         String scanId = generateScanId();
         scanContext = new ScanContext(this, scanId, link, configuration);
 
@@ -306,7 +312,9 @@ public class ScanOrchestrator extends Service {
 
         // Stored here, not by the screen, which may be closed by now (obd-e04). Stored before the
         // screen is told: a screen that registers too late to be told finds the result stored.
-        scanResults().storeScanReport(report);
+        // The connection is recorded only when the whole scan was made on it (obd-dw35).
+        boolean sameConnection = connectionId != null && connectionId.equals(connectionId());
+        scanResults().storeScanReport(report, sameConnection ? connectionId : null);
 
         moveOn(before -> null, listener -> listener.onScanCompleted(report));
     }

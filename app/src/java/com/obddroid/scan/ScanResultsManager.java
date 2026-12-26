@@ -4,6 +4,8 @@ import android.content.Context;
 import android.text.TextUtils;
 import android.util.Log;
 
+import androidx.annotation.Nullable;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -76,8 +78,11 @@ public class ScanResultsManager {
     /**
      * Persist the supplied scan report metadata and keep a live reference in cache. The scan counts
      * as not shown until a scan screen shows it (obd-e04).
+     *
+     * @param connectionId the adapter connection the scan was made on
+     *     ({@link com.obddroid.connection.LinkService#connectionId}), or null when that is not certain
      */
-    public synchronized void storeScanReport(ScanReport report) {
+    public synchronized void storeScanReport(ScanReport report, @Nullable String connectionId) {
         if (report == null) {
             return;
         }
@@ -94,6 +99,7 @@ public class ScanResultsManager {
         entry.vin = report.getMetadata().optString("vin", null);
         entry.vehicleLabel = buildVehicleLabel(report.getMetadata());
         entry.stageCount = report.getStageResults() != null ? report.getStageResults().size() : 0;
+        entry.connectionId = connectionId;
         entry.fileId = null; // filled once upload completes
         entry.fileAttached = false;
         entry.shown = false;
@@ -625,6 +631,9 @@ public class ScanResultsManager {
     public static final class ScanSummary {
         public final String scanId;
         public final String vin;
+        /** The adapter connection the scan was made on; null when not known, as for older scans. */
+        @Nullable
+        public final String connectionId;
         public final String vehicleLabel;
         public final long timestamp;
         public final long totalDurationMs;
@@ -635,6 +644,7 @@ public class ScanResultsManager {
 
         private ScanSummary(String scanId,
                             String vin,
+                            @Nullable String connectionId,
                             String vehicleLabel,
                             long timestamp,
                             long totalDurationMs,
@@ -644,6 +654,7 @@ public class ScanResultsManager {
                             boolean fileAttached) {
             this.scanId = scanId;
             this.vin = vin;
+            this.connectionId = connectionId;
             this.vehicleLabel = vehicleLabel;
             this.timestamp = timestamp;
             this.totalDurationMs = totalDurationMs;
@@ -661,6 +672,7 @@ public class ScanResultsManager {
         return new ScanSummary(
             entry.scanId,
             entry.vin,
+            entry.connectionId,
             entry.vehicleLabel,
             entry.timestamp,
             entry.totalDurationMs,
@@ -678,6 +690,7 @@ public class ScanResultsManager {
         long totalDurationMs;
         boolean success;
         String vin;
+        String connectionId;
         String vehicleLabel;
         int stageCount;
         String fileId;
@@ -694,6 +707,9 @@ public class ScanResultsManager {
             obj.put("stageCount", stageCount);
             if (!TextUtils.isEmpty(vin)) {
                 obj.put("vin", vin);
+            }
+            if (!TextUtils.isEmpty(connectionId)) {
+                obj.put("connectionId", connectionId);
             }
             if (!TextUtils.isEmpty(vehicleLabel)) {
                 obj.put("vehicleLabel", vehicleLabel);
@@ -718,6 +734,7 @@ public class ScanResultsManager {
             entry.success = obj.optBoolean("success", true);
             entry.stageCount = obj.optInt("stageCount", 0);
             entry.vin = obj.optString("vin", null);
+            entry.connectionId = obj.optString("connectionId", null);
             entry.vehicleLabel = obj.optString("vehicleLabel", null);
             entry.fileId = obj.optString("fileId", null);
             entry.fileAttached = obj.optBoolean("fileAttached", false);

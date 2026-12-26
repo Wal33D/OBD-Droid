@@ -19,12 +19,19 @@ public final class StoredScans {
         return new ScanResultsManager(context);
     }
 
-    /**
-     * Stores an invented scan with its scan_report.json. {@code vin} is null for a car whose VIN was
-     * not read; {@code code} is a fault code its only stage reports.
-     */
+    /** As the other add, without a record of the connection, as scans were stored before obd-dw35. */
     public static void add(ScanResultsManager store, File folder, String scanId, String vin, String code,
                            long timestamp) throws Exception {
+        add(store, folder, scanId, vin, null, code, timestamp);
+    }
+
+    /**
+     * Stores an invented scan with its scan_report.json. {@code vin} is null for a car whose VIN was
+     * not read, {@code connectionId} names the connection it was made on; {@code code} is a fault code
+     * its only stage reports.
+     */
+    public static void add(ScanResultsManager store, File folder, String scanId, String vin,
+                           String connectionId, String code, long timestamp) throws Exception {
         File outputDir = new File(folder, scanId);
         Files.createDirectories(outputDir.toPath());
         Files.write(new File(outputDir, "scan_report.json").toPath(), "{}".getBytes(StandardCharsets.UTF_8));
@@ -40,7 +47,7 @@ public final class StoredScans {
         ScanOrchestrator.StageExecutionRecord stage = new ScanOrchestrator.StageExecutionRecord(
             new FaultCodes(), StageResult.failed("Found " + code, null), timestamp, 1000);
         store.storeScanReport(ScanReport.fromStoredData(scanId, metadata, outputDir,
-            Collections.singletonList(stage)));
+            Collections.singletonList(stage)), connectionId);
     }
 
     private static final class FaultCodes implements ScanStage {

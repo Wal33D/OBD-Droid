@@ -21,6 +21,7 @@ import com.google.android.material.snackbar.Snackbar;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.obddroid.R;
+import com.obddroid.connection.LiveValues;
 import com.obddroid.services.VehicleManager;
 import com.obddroid.ui.components.VehicleInfoFooter;
 import com.obddroid.utils.HelpDialogUtils;
@@ -143,7 +144,8 @@ public class VehicleInfoActivity extends AppCompatActivity {
             populateHeader(vin, vehicleData);
 
             // Populate all sections
-            for (VehicleInfoSections.Section section : VehicleInfoSections.of(vin, vehicleData)) {
+            for (VehicleInfoSections.Section section : VehicleInfoSections.of(vin, vehicleData,
+                    LiveValues.unitSystem(this))) {
                 addSection(section);
             }
 

@@ -160,7 +160,7 @@ public class FuelEconomyActivity extends AppCompatActivity {
             new FuelCalibrationDialog.Host() {
                 @Override
                 public float appMpg() {
-                    return appMpgForCalibration();
+                    return dataManager.getLongTermAverage();
                 }
 
                 @Override
@@ -180,8 +180,6 @@ public class FuelEconomyActivity extends AppCompatActivity {
                     return buildReportSnapshot();
                 }
             });
-
-        initializeDemoData();
 
         updateHandler = new Handler(Looper.getMainLooper());
 
@@ -308,19 +306,6 @@ public class FuelEconomyActivity extends AppCompatActivity {
             .show();
     }
 
-    /** The app's MPG for calibration: long-term average, else the average on screen, else 25. */
-    private float appMpgForCalibration() {
-        float appMPG = dataManager.getLongTermAverage();
-        if (appMPG <= 0) {
-            try {
-                appMPG = views.averageMpg();
-            } catch (NumberFormatException e) {
-                appMPG = 25.0f;
-            }
-        }
-        return appMPG;
-    }
-
     private FuelEconomyReportExporter.Snapshot buildReportSnapshot() {
         FuelEconomyReportExporter.Snapshot snapshot = new FuelEconomyReportExporter.Snapshot();
 
@@ -334,16 +319,7 @@ public class FuelEconomyActivity extends AppCompatActivity {
 
         views.fill(snapshot);
 
-        HistoricalData history = dataManager.getHistoricalData();
-        if (history != null) {
-            snapshot.recentAvgMpg = history.recentAverage;
-            snapshot.mediumAvgMpg = history.mediumAverage;
-            snapshot.longTermAvgMpg = history.longTermAverage;
-        } else {
-            snapshot.recentAvgMpg = Float.NaN;
-            snapshot.mediumAvgMpg = Float.NaN;
-            snapshot.longTermAvgMpg = Float.NaN;
-        }
+        snapshot.setHistory(dataManager.getHistoricalData());
 
         if (!TextUtils.isEmpty(vin)) {
             snapshot.veCalibrated = fuelEconomyPreferences.isCalibrated(vin);
@@ -352,15 +328,6 @@ public class FuelEconomyActivity extends AppCompatActivity {
 
         snapshot.statusDetail = null;
         return snapshot;
-    }
-
-    /** Sample readings so the chart is not empty before the first drive. */
-    private void initializeDemoData() {
-        float[] sampleData = {20f, 23f, 12f, 18f, 45f, 15f, 35f, 30f, 25f, 20f, 25f, 22f};
-        for (float value : sampleData) {
-            dataManager.addDataPoint(value);
-        }
-        views.showHistory(dataManager.getHistoricalData());
     }
 
     private void startPeriodicUpdates() {

@@ -18,6 +18,7 @@ import java.util.Locale;
  * - 0-5 minutes (recent, accent blue)
  * - 0-30 minutes (medium-term, primary blue)
  * - 0-3 hours (long-term, primary dark blue)
+ * With no readings it shows the empty grid and a "no readings yet" text.
  */
 public class FuelEconomyChart extends View {
 
@@ -30,10 +31,11 @@ public class FuelEconomyChart extends View {
     private Paint longBarPaint;        // 0-3 hours (primary dark)
     private Paint baselinePaint;       // Reference line at y=20
 
-    // Chart data (MPG values for each bar)
-    private float[] recentData = {20f, 23f, 12f, 18f, 45f};     // 0-5 min
-    private float[] mediumData = {15f, 35f, 30f, 25f, 20f, 25f}; // 0-30 min
-    private float[] longData = {18f};                            // 0-3 hours
+    // Chart data (MPG values for each bar), empty until the first reading
+    private float[] recentData = new float[0];   // 0-5 min
+    private float[] mediumData = new float[0];   // 0-30 min
+    private float[] longData = new float[0];     // 0-3 hours
+    private String noReadingsText;
 
     private static final float MAX_VALUE = 50f;  // Max MPG on Y-axis
     private static final int GRID_LINES = 5;     // Number of horizontal grid lines
@@ -96,6 +98,8 @@ public class FuelEconomyChart extends View {
         baselinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         baselinePaint.setColor(ContextCompat.getColor(context, R.color.text_primary));
         baselinePaint.setStrokeWidth(2f);
+
+        noReadingsText = context.getResources().getString(R.string.fuel_economy_no_readings_yet);
     }
 
     /**
@@ -164,6 +168,18 @@ public class FuelEconomyChart extends View {
         // Draw long data (0-3 hours)
         drawBars(canvas, longData, leftPadding + sectionWidth * 2f, sectionWidth, chartHeight, topPadding, bottomPadding, barSpacing, longBarPaint);
         canvas.drawText("0-3 hours", leftPadding + sectionWidth * 2.5f, height - 10f, labelPaint);
+
+        if (!hasReadings(recentData) && !hasReadings(mediumData) && !hasReadings(longData)) {
+            canvas.drawText(noReadingsText, leftPadding + chartWidth / 2f, topPadding + chartHeight / 2f, labelPaint);
+        }
+    }
+
+    /** An average of 0 means no readings for that period. */
+    private static boolean hasReadings(float[] data) {
+        for (float value : data) {
+            if (value > 0) return true;
+        }
+        return false;
     }
 
     private void drawBars(Canvas canvas, float[] data, float sectionStartX, float sectionWidth,

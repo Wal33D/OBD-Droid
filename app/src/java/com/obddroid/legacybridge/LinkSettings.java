@@ -13,9 +13,13 @@ import java.util.Locale;
  * Read at every connection, so a change takes effect at the next one.
  *
  * <p>The values are stored as the settings screen and the adapter screen write them: the timing
- * mode by name ({@code OFF}, {@code ELM_AT1}, {@code ELM_AT2}, {@code SOFTWARE}), the protocol as
- * the position in the protocol list (0 = automatic, then the ELM327 protocol numbers in order),
- * numbers as strings.
+ * mode by name, the protocol as the position in the protocol list (0 = automatic, then the ELM327
+ * protocol numbers in order), numbers as strings.
+ *
+ * <p>The timing mode has two sets of names. The new settings screen stores the names of
+ * {@link LinkOptions.AdaptiveTiming}; the old one stores {@code OFF}, {@code ELM_AT1},
+ * {@code ELM_AT2} and {@code SOFTWARE}. Both are read here, and {@link #carryOverTiming} turns an
+ * old name into the new one when the new screen first shows it.
  */
 public final class LinkSettings {
 
@@ -75,19 +79,55 @@ public final class LinkSettings {
         return b.build();
     }
 
+    /** The timing mode for a stored name of either settings screen; off for anything else. */
     static LinkOptions.AdaptiveTiming timing(String mode) {
         if (mode == null) {
             return LinkOptions.AdaptiveTiming.OFF;
         }
-        switch (mode.trim().toUpperCase(Locale.ROOT)) {
-            case "ELM_AT1":
-                return LinkOptions.AdaptiveTiming.ADAPTER;
-            case "ELM_AT2":
-                return LinkOptions.AdaptiveTiming.ADAPTER_AGGRESSIVE;
-            case "SOFTWARE":
-                return LinkOptions.AdaptiveTiming.APP;
+        String name = mode.trim().toUpperCase(Locale.ROOT);
+        for (LinkOptions.AdaptiveTiming timing : LinkOptions.AdaptiveTiming.values()) {
+            if (timing.name().equals(name) || oldName(timing).equals(name)) {
+                return timing;
+            }
+        }
+        return LinkOptions.AdaptiveTiming.OFF;
+    }
+
+    /**
+     * The stored timing mode by the name the old engine and the old settings screen use, whichever
+     * screen stored it. The old main screen looks the name up at every start and fails on one it
+     * does not know.
+     */
+    public static String oldTimingName(SharedPreferences prefs) {
+        return oldName(timing(string(prefs, ADAPTIVE_TIMING)));
+    }
+
+    /**
+     * Stores the timing mode under the name the new settings screen uses, so that a choice made on
+     * the old screen is shown there as chosen. The timing itself stays the same. Writes nothing
+     * when no choice is stored or the name is already a new one.
+     */
+    public static void carryOverTiming(SharedPreferences prefs) {
+        String stored = string(prefs, ADAPTIVE_TIMING);
+        if (stored == null) {
+            return;
+        }
+        String name = timing(stored).name();
+        if (!name.equals(stored)) {
+            prefs.edit().putString(ADAPTIVE_TIMING, name).apply();
+        }
+    }
+
+    private static String oldName(LinkOptions.AdaptiveTiming timing) {
+        switch (timing) {
+            case ADAPTER:
+                return "ELM_AT1";
+            case ADAPTER_AGGRESSIVE:
+                return "ELM_AT2";
+            case APP:
+                return "SOFTWARE";
             default:
-                return LinkOptions.AdaptiveTiming.OFF;
+                return "OFF";
         }
     }
 

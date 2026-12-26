@@ -5,8 +5,11 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import com.obddroid.connection.MemoryPreferences;
 import com.obddroid.link.LinkOptions;
 import com.obddroid.link.elm.ElmProtocol;
+import com.obddroid.obd.ElmProt;
+import com.obddroid.ui.settings.SettingsCatalog;
 
 import org.junit.Test;
 
@@ -34,6 +37,29 @@ public class LinkSettingsTest {
         assertEquals(LinkOptions.AdaptiveTiming.ADAPTER_AGGRESSIVE, LinkSettings.timing("ELM_AT2"));
         assertEquals(LinkOptions.AdaptiveTiming.APP, LinkSettings.timing("SOFTWARE"));
         assertEquals(LinkOptions.AdaptiveTiming.OFF, LinkSettings.timing("bogus"));
+    }
+
+    /** The old main screen looks the stored name up at every start; a name it does not know throws. */
+    @Test
+    public void theOldEngineKnowsEveryStoredTimingName() {
+        for (String choice : SettingsCatalog.find(LinkSettings.ADAPTIVE_TIMING).choiceValues()) {
+            assertOldEngineRuns(choice, LinkOptions.AdaptiveTiming.valueOf(choice));
+        }
+        for (ElmProt.AdaptTimingMode mode : ElmProt.AdaptTimingMode.values()) {
+            assertEquals(mode.toString(), LinkSettings.oldTimingName(stored(mode.toString())));
+        }
+        assertOldEngineRuns("bogus", LinkOptions.AdaptiveTiming.OFF);
+        assertOldEngineRuns(null, LinkOptions.AdaptiveTiming.OFF);
+    }
+
+    private static void assertOldEngineRuns(String stored, LinkOptions.AdaptiveTiming expected) {
+        ElmProt.AdaptTimingMode mode = ElmProt.AdaptTimingMode.valueOf(LinkSettings.oldTimingName(stored(stored)));
+        assertEquals(expected, LinkSettings.timing(mode.toString()));
+    }
+
+    private static MemoryPreferences stored(String timing) {
+        MemoryPreferences prefs = new MemoryPreferences();
+        return timing == null ? prefs : prefs.with(LinkSettings.ADAPTIVE_TIMING, timing);
     }
 
     @Test

@@ -1,10 +1,12 @@
 package com.obddroid.ui.activities;
 
+import com.obddroid.link.decode.Units;
 import com.obddroid.utils.VehicleData;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /**
  * What the VIN decoder shows for a car: its sections and their rows, in order. A row is there when the
@@ -12,6 +14,11 @@ import java.util.Locale;
  * battery electric car has horsepower and a fuel type, but no engine model, displacement or cylinders).
  */
 final class VehicleInfoSections {
+
+    private static final double MM_PER_INCH = 25.4;
+    private static final double KG_PER_POUND = 0.45359237;
+
+    private static final Pattern NUMBER = Pattern.compile("[0-9]+(\\.[0-9]+)?");
 
     /** A label and its value. */
     static final class Row {
@@ -46,23 +53,38 @@ final class VehicleInfoSections {
                 rows.add(new Row(label, value + unit));
             }
         }
+
+        /**
+         * Adds the row for a value decoded in a US unit: as decoded under IMPERIAL, converted and rounded to
+         * a whole number under METRIC. Text that is not a number ("Requires internet") gets no unit.
+         */
+        private void add(String label, String value, String usUnit, double metricPerUs, String metricUnit,
+                Units.UnitSystem system) {
+            if (isEmpty(value) || !NUMBER.matcher(value.trim()).matches()) {
+                add(label, value);
+            } else if (system == Units.UnitSystem.IMPERIAL) {
+                add(label, value, usUnit);
+            } else {
+                add(label, Long.toString(Math.round(Double.parseDouble(value.trim()) * metricPerUs)), metricUnit);
+            }
+        }
     }
 
     private VehicleInfoSections() {
     }
 
-    /** The sections that have at least one row. */
-    static List<Section> of(String vin, VehicleData data) {
+    /** The sections that have at least one row, with speed, length and weight in the units of the system. */
+    static List<Section> of(String vin, VehicleData data, Units.UnitSystem system) {
         List<Section> sections = new ArrayList<>();
         sections.add(identification(vin, data));
-        sections.add(body(data));
-        sections.add(engine(data));
+        sections.add(body(data, system));
+        sections.add(engine(data, system));
         sections.add(drivetrain(data));
         sections.add(dimensions(data));
         sections.add(safety(data));
         sections.add(advanced(data));
         sections.add(manufacturing(data));
-        sections.add(weight(data));
+        sections.add(weight(data, system));
         sections.add(pricing(data));
         sections.add(source(data));
         sections.removeIf(section -> section.rows.isEmpty());
@@ -80,16 +102,16 @@ final class VehicleInfoSections {
         return s;
     }
 
-    private static Section body(VehicleData data) {
+    private static Section body(VehicleData data, Units.UnitSystem system) {
         Section s = new Section("Body & Structure");
         s.add("Body Class", data.bodyClass);
         s.add("Vehicle Type", data.vehicleType);
         s.add("Doors", data.doors);
-        s.add("Wheelbase", data.wheelBase, " inches");
+        s.add("Wheelbase", data.wheelBase, " inches", MM_PER_INCH, " mm", system);
         return s;
     }
 
-    private static Section engine(VehicleData data) {
+    private static Section engine(VehicleData data, Units.UnitSystem system) {
         Section s = new Section("Engine & Performance");
         s.add("Engine Model", data.engineModel);
         s.add("Configuration", data.engineConfiguration);
@@ -98,7 +120,7 @@ final class VehicleInfoSections {
         s.add("Cylinders", data.engineCylinders);
         s.add("Stroke Cycles", data.engineStrokeCycles);
         s.add("Horsepower", data.engineBrakeHp, " hp");
-        s.add("Top Speed", data.topSpeed, " mph");
+        s.add("Top Speed", data.topSpeed, " mph", Units.KM_PER_MILE, " km/h", system);
         s.add("Turbo", data.turbo);
         s.add("Fuel Type (Primary)", data.fuelTypePrimary);
         s.add("Fuel Type", data.fuelType);
@@ -195,9 +217,9 @@ final class VehicleInfoSections {
     }
 
     /** The GVWR comes as "Class 2E: 6,001 - 7,000 lb (2,722 - 3,175 kg)"; the class and the kg may be missing. */
-    private static Section weight(VehicleData data) {
+    private static Section weight(VehicleData data, Units.UnitSystem system) {
         Section s = new Section("Weight");
-        s.add("Curb Weight", data.curbWeight, " lbs");
+        s.add("Curb Weight", data.curbWeight, " lbs", KG_PER_POUND, " kg", system);
         if (!isEmpty(data.gvwr)) {
             String range = data.gvwr;
             int colon = range.indexOf(':');

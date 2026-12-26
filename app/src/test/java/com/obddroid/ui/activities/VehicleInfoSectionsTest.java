@@ -3,6 +3,7 @@ package com.obddroid.ui.activities;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import com.obddroid.link.decode.Units;
 import com.obddroid.utils.VehicleData;
 
 import org.junit.Test;
@@ -69,9 +70,54 @@ public class VehicleInfoSectionsTest {
         }
     }
 
+    /** obd-6jgo: the decoder gives US units, the rows follow the Units setting. */
+    @Test
+    public void topSpeedFollowsTheUnitSystem() {
+        VehicleData data = new VehicleData();
+        data.topSpeed = "100";
+        assertRow("Engine & Performance", "Top Speed=161 km/h", data, Units.UnitSystem.METRIC);
+        assertRow("Engine & Performance", "Top Speed=100 mph", data, Units.UnitSystem.IMPERIAL);
+        assertEquals("100", data.topSpeed);
+    }
+
+    @Test
+    public void wheelbaseFollowsTheUnitSystem() {
+        VehicleData data = new VehicleData();
+        data.wheelBase = "110.2";
+        assertRow("Body & Structure", "Wheelbase=2799 mm", data, Units.UnitSystem.METRIC);
+        assertRow("Body & Structure", "Wheelbase=110.2 inches", data, Units.UnitSystem.IMPERIAL);
+        assertEquals("110.2", data.wheelBase);
+    }
+
+    @Test
+    public void curbWeightFollowsTheUnitSystem() {
+        VehicleData data = new VehicleData();
+        data.curbWeight = "3500";
+        assertRow("Weight", "Curb Weight=1588 kg", data, Units.UnitSystem.METRIC);
+        assertRow("Weight", "Curb Weight=3500 lbs", data, Units.UnitSystem.IMPERIAL);
+        assertEquals("3500", data.curbWeight);
+    }
+
+    @Test
+    public void textThatIsNotANumberIsShownAsItIs() {
+        VehicleData data = new VehicleData();
+        data.wheelBase = "Requires internet"; // what VINDecoder fills in offline
+        for (Units.UnitSystem system : Units.UnitSystem.values()) {
+            assertRow("Body & Structure", "Wheelbase=Requires internet", data, system);
+        }
+    }
+
+    private static void assertRow(String title, String row, VehicleData data, Units.UnitSystem system) {
+        assertEquals(Arrays.asList(title, row), shown(null, data, system));
+    }
+
     private static List<String> shown(String vin, VehicleData data) {
+        return shown(vin, data, Units.UnitSystem.IMPERIAL);
+    }
+
+    private static List<String> shown(String vin, VehicleData data, Units.UnitSystem system) {
         List<String> lines = new ArrayList<>();
-        for (VehicleInfoSections.Section section : VehicleInfoSections.of(vin, data)) {
+        for (VehicleInfoSections.Section section : VehicleInfoSections.of(vin, data, system)) {
             lines.add(section.title);
             for (VehicleInfoSections.Row row : section.rows) {
                 lines.add(row.label + "=" + row.value);

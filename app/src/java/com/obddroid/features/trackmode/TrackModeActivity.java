@@ -1,6 +1,8 @@
 package com.obddroid.features.trackmode;
 
+import android.Manifest;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.location.Location;
 import android.os.Bundle;
@@ -17,9 +19,11 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.cardview.widget.CardView;
+import androidx.core.content.ContextCompat;
 import com.github.anastr.speedviewlib.AwesomeSpeedometer;
 import com.obddroid.ui.helpers.SafetyNotices;
 import com.obddroid.R;
@@ -179,6 +183,31 @@ public class TrackModeActivity extends AppCompatActivity implements
             endSession();
         }
         lapTimingManager.removeListener(this);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions,
+                                            @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        // An empty answer means the question was interrupted, not refused
+        if (requestCode != PermissionManager.PERMISSION_REQUEST_LOCATION || grantResults.length == 0) {
+            return;
+        }
+
+        if (PermissionManager.hasLocationPermission(this)) {
+            // The recorder could not start GPS before the permission was given
+            telemetryRecorder.startRecording();
+        }
+        if (!hasPreciseLocation()) {
+            SnackbarHelper.showError(this, "Track Mode needs the precise location permission to time "
+                    + "laps. You can allow it in the system settings.");
+        }
+    }
+
+    /** An approximate location is off by up to a few kilometers: enough for the map, not for laps. */
+    private boolean hasPreciseLocation() {
+        return ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
+                == PackageManager.PERMISSION_GRANTED;
     }
 
     /**
@@ -411,6 +440,12 @@ public class TrackModeActivity extends AppCompatActivity implements
             return;
         }
 
+        if (!hasPreciseLocation()) {
+            // Without it no lap can be timed. A refusal is explained when the answer comes back.
+            PermissionManager.requestLocationPermission(this);
+            return;
+        }
+
         showSessionTypeSelector();
     }
 
@@ -418,6 +453,12 @@ public class TrackModeActivity extends AppCompatActivity implements
      * Create and start a new session
      */
     private void createSession(TrackSession.SessionType type) {
+        if (!telemetryRecorder.startRecording()) {
+            SnackbarHelper.showError(this,
+                    "Session not started: GPS is not available, so no lap could be timed");
+            return;
+        }
+
         // Create session
         currentSession = new TrackSession(selectedTrack.getId(),
                 selectedTrack.getName(), type);
@@ -435,7 +476,6 @@ public class TrackModeActivity extends AppCompatActivity implements
         sessionSaver = new SessionSaver(trackDatabase, currentSession);
         sessionSaver.save();
         lapTimingManager.startSession(selectedTrack, currentSession);
-        telemetryRecorder.startRecording();
 
         isSessionActive = true;
         btnStartSession.setEnabled(false);

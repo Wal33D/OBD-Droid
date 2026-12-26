@@ -84,6 +84,52 @@ public class FuelEconomyTrackerTest {
         assertEquals("3.0", FuelEconomyFormat.number(3f, 1).replace(',', '.'));
     }
 
+    /** obd-zfp6 */
+    @Test
+    public void theFuelLevelGivesRangeAndTimeToEmpty() {
+        put(0x2F, 75);
+        FuelEconomyTracker.Reading reading = drive(60, 3f);
+
+        // 12 of 16 gallons left
+        assertEquals(75f, reading.fuelLevelPercent, 0f);
+        assertEquals(12f * MPH_96_KMH / 3f, reading.rangeMiles(16f), 0.1f);
+        assertEquals("4:00", reading.timeToEmpty(16f));
+    }
+
+    /** obd-zfp6: the averages stay after a disconnect, so only the level can end the range. */
+    @Test
+    public void disconnectedShowsNoFuelLevelRangeOrTimeToEmpty() {
+        put(0x2F, 75);
+        drive(60, 3f);
+
+        store.clearVehicleValues();
+        FuelEconomyTracker.Reading reading = tracker.update();
+
+        assertTrue(reading.rangeMpg() > 0);
+        assertTrue(Float.isNaN(reading.fuelLevelPercent));
+        assertTrue(Float.isNaN(reading.rangeMiles(16f)));
+        assertEquals("--", FuelEconomyFormat.number(reading.fuelLevelPercent, 1));
+        assertEquals("--", FuelEconomyFormat.number(reading.rangeMiles(16f), 0));
+        assertEquals("--", reading.timeToEmpty(16f));
+    }
+
+    /** obd-zfp6: the level of the last car is not used for one that does not answer PID 2F. */
+    @Test
+    public void anotherCarWithoutAFuelLevelHasNoRangeOrTimeToEmpty() {
+        put(0x2F, 75);
+        drive(60, 3f);
+
+        store.clearVehicleValues();
+        tracker.onVehicleForgotten();
+        tracker.onVin(CAR_B);
+        FuelEconomyTracker.Reading reading = drive(60, 2f);
+
+        assertEquals(2f, reading.fuelFlowGalH, 0f);
+        assertTrue(Float.isNaN(reading.fuelLevelPercent));
+        assertTrue(Float.isNaN(reading.rangeMiles(16f)));
+        assertEquals("--", reading.timeToEmpty(16f));
+    }
+
     @Test
     public void aSpeedThatIsNotReadAnyMoreAddsNothing() {
         drive(60, 3f);
@@ -106,7 +152,7 @@ public class FuelEconomyTrackerTest {
         tracker.onVehicleForgotten();
         tracker.onVin(CAR_B);
 
-        assertTrue(Float.isNaN(new FuelEconomyTracker.Reading(0f, Float.NaN,
+        assertTrue(Float.isNaN(new FuelEconomyTracker.Reading(0f, Float.NaN, Float.NaN,
                 averages.getHistoricalData()).averageMpg()));
         assertEquals(MPH_96_KMH / 2f, drive(60, 2f).averageMpg(), 0.01f);
     }
@@ -140,7 +186,7 @@ public class FuelEconomyTrackerTest {
     }
 
     private static FuelEconomyTracker.Reading reading(float instant, float medium, float longTerm) {
-        return new FuelEconomyTracker.Reading(1f, instant,
+        return new FuelEconomyTracker.Reading(1f, instant, 50f,
                 new FuelEconomyDataManager.HistoricalData(medium, medium, longTerm));
     }
 }

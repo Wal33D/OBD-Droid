@@ -39,6 +39,7 @@ public class EmissionsReportGenerator {
         // Header
         csv.append(String.format(Locale.US,
                 "OBD-Droid Emissions Report,%s\n", displayTimestamp));
+        csv.append(String.format(Locale.US, "Data Read,%s\n", formatReadAt(data)));
         csv.append(String.format(Locale.US, "Status,%s\n", status.getStatusText()));
         csv.append(String.format(Locale.US,
                 "Available Monitors,%d\nReady Monitors,%d\nMonitors Needing Drive Cycle,%d\n\n",
@@ -92,6 +93,7 @@ public class EmissionsReportGenerator {
         root.put("report_type", "OBD-Droid Emissions Report");
         root.put("generated_at", displayTimestamp);
         root.put("timestamp", new Date().getTime());
+        root.put("data_read_at", formatReadAt(data));
 
         // Summary section
         JSONObject summary = new JSONObject();
@@ -127,6 +129,12 @@ public class EmissionsReportGenerator {
         root.put("monitors", monitorsArray);
 
         return root;
+    }
+
+    /** When the vehicle gave the data, which can be long before the export; "" when it never did. */
+    public static String formatReadAt(EmissionsDataManager data) {
+        long readAt = data.getReadAt();
+        return readAt == 0 ? "" : new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date(readAt));
     }
 
     /**

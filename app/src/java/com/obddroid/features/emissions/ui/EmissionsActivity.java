@@ -22,9 +22,9 @@ import androidx.core.widget.NestedScrollView;
 import org.json.JSONObject;
 
 import com.obddroid.R;
+import com.obddroid.connection.ConnectionState;
 import com.obddroid.connection.LinkService;
 import com.obddroid.connection.ObdLink;
-import com.obddroid.features.emissions.data.EmissionsDataParser;
 import com.obddroid.features.emissions.data.EmissionsCalculator;
 import com.obddroid.features.emissions.data.EmissionsDataManager;
 import com.obddroid.features.emissions.data.EmissionsReportGenerator;
@@ -34,8 +34,10 @@ import com.obddroid.link.ObdResult;
 import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.decode.MonitorStatus;
 import com.obddroid.link.decode.VehicleInfo;
+import com.obddroid.services.VehicleManager;
 import com.obddroid.utils.ReportFileWriter;
 import com.obddroid.utils.SystemBarColors;
+import com.obddroid.utils.VehicleData;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -92,13 +94,51 @@ public class EmissionsActivity extends AppCompatActivity {
     private final Runnable updateRunnable = new Runnable() {
         @Override
         public void run() {
-            refreshReadiness();
+            if (fullReadNeeded && LinkService.get().isVehicleReachable()) {
+                startEmissionsDataRequest();
+            } else {
+                refreshReadiness();
+            }
             updateHandler.postDelayed(this, UPDATE_INTERVAL);
         }
     };
 
     // Service management
     private boolean dataQueryInProgress = false;
+
+    /** The data was dropped, so the next periodic read also asks for the IUMPR counters. */
+    private boolean fullReadNeeded = false;
+
+    // The data belongs to one car: another VIN or a cleared vehicle drops it
+    private final VehicleManager.VehicleChangeListener vehicleChangeListener =
+            new VehicleManager.SimpleVehicleChangeListener() {
+                @Override
+                public void onVINChanged(String vin) {
+                    runOnUiThread(() -> onVehicle(vin));
+                }
+
+                @Override
+                public void onVehicleDecoded(VehicleData vehicleData) {
+                    String vin = VehicleManager.getInstance().getCurrentVIN();
+                    runOnUiThread(() -> onVehicle(vin));
+                }
+
+                @Override
+                public void onVehicleDisconnected() {
+                    runOnUiThread(() -> forgetVehicleData());
+                }
+            };
+
+    // A new connection may be to another car. VehicleManager says so only if it knew the last one,
+    // which it does not for a car without a VIN.
+    private final ObdLink.Listener linkListener = new ObdLink.Listener() {
+        @Override
+        public void onConnectionState(ConnectionState state) {
+            if (state == ConnectionState.CONNECTING) {
+                forgetVehicleData();
+            }
+        }
+    };
 
     // Colors
     private static final int COLOR_READY = Color.parseColor("#4CAF50");      // Green
@@ -128,6 +168,8 @@ public class EmissionsActivity extends AppCompatActivity {
 
         // Initialize data layer
         dataManager = new EmissionsDataManager();
+        VehicleManager.getInstance(this).addListener(vehicleChangeListener);
+        LinkService.get().addListener(linkListener);
 
         // Setup scan button click handler
         setupScanButton();
@@ -227,6 +269,8 @@ public class EmissionsActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        VehicleManager.getInstance(this).removeListener(vehicleChangeListener);
+        LinkService.get().removeListener(linkListener);
         updateHandler.removeCallbacks(updateRunnable);
         log.info("=== EmissionsActivity destroyed ===");
     }
@@ -262,6 +306,24 @@ public class EmissionsActivity extends AppCompatActivity {
             return true;
         }
         return super.onOptionsItemSelected(item);
+    }
+
+    private void onVehicle(String vin) {
+        if (dataManager.setVehicle(vin)) {
+            onDataDropped();
+        }
+    }
+
+    private void forgetVehicleData() {
+        dataManager.reset();
+        onDataDropped();
+    }
+
+    private void onDataDropped() {
+        fullReadNeeded = true;
+        if (hasScanned && !isDestroyed()) {
+            updateDisplay();
+        }
     }
 
     /**
@@ -311,10 +373,8 @@ public class EmissionsActivity extends AppCompatActivity {
                 if (isDestroyed()) {
                     return;
                 }
-                if (info.isOk()) {
-                    dataManager.setIumpr(EmissionsDataParser.pickIumprAnswer(info.value()));
-                } else {
-                    log.info("IUMPR not read: " + info.error());
+                if (dataManager.applyIumprResult(info)) {
+                    fullReadNeeded = false;
                 }
                 updateDisplay();
             });
@@ -489,7 +549,8 @@ public class EmissionsActivity extends AppCompatActivity {
             int y = 60;
             canvas.drawText("OBD-Droid Emissions Report", 50, y, titlePaint);
             y += 30;
-            canvas.drawText(displayTimestamp, 50, y, labelPaint);
+            canvas.drawText(displayTimestamp + "   Data read: " + EmissionsReportGenerator.formatReadAt(dataManager),
+                50, y, labelPaint);
             y += 40;
 
             // Draw summary
@@ -665,9 +726,13 @@ public class EmissionsActivity extends AppCompatActivity {
     }
 
     private void updateTimestamp() {
-        SimpleDateFormat sdf = new SimpleDateFormat("h:mm a", Locale.US);
-        String currentTime = sdf.format(new Date());
-        lastUpdatedText.setText(getString(R.string.emissions_last_updated_format, currentTime));
+        long readAt = dataManager.getReadAt();
+        if (readAt == 0) {
+            lastUpdatedText.setText(R.string.emissions_last_updated);
+            return;
+        }
+        String readTime = new SimpleDateFormat("h:mm a", Locale.US).format(new Date(readAt));
+        lastUpdatedText.setText(getString(R.string.emissions_last_updated_format, readTime));
     }
 
     private void rebuildMonitorCards() {

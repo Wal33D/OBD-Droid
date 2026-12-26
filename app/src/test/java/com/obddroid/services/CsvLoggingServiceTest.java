@@ -6,6 +6,7 @@ import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 
 import com.obddroid.connection.LinkService;
+import com.obddroid.link.VirtualClock;
 import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.value.ValueDefinition;
 import com.obddroid.link.value.ValueKey;
@@ -30,7 +31,7 @@ import java.util.List;
 
 /**
  * What a row of the CSV log holds once a value went away (obd-ytan), and which file a value that
- * arrives late goes to (obd-obo5). The service's own observer runs on the app's value store.
+ * arrives late goes to (obd-obo5), and how often a row is saved (obd-lrtl). The service's own observer runs on the app's value store.
  */
 public class CsvLoggingServiceTest {
 
@@ -203,6 +204,51 @@ public class CsvLoggingServiceTest {
 
         assertEquals(2, writer.files().size());
         assertEquals("timestamp,0D_VALUE", linesOf(writer.files().get(1)).get(0));
+    }
+
+    @Test
+    public void samplesATenthOfASecondApartEachGetARow() {
+        VirtualClock clock = new VirtualClock(5_000);
+        service.clock = clock;
+        service.startIntervals();
+
+        putEvery(clock, 100, 10);
+
+        assertEquals(10, CsvLoggingState.getDataPoints());
+        assertEquals(10, CsvLoggingState.getDataRows());
+    }
+
+    @Test
+    public void fasterSamplesShareARow() {
+        VirtualClock clock = new VirtualClock(5_000);
+        service.clock = clock;
+        service.startIntervals();
+
+        putEvery(clock, 20, 50);
+
+        assertEquals(50, CsvLoggingState.getDataPoints());
+        assertEquals(10, CsvLoggingState.getDataRows());
+    }
+
+    @Test
+    public void rowsKeepComingAfterAValueWentAway() {
+        VirtualClock clock = new VirtualClock(5_000);
+        service.clock = clock;
+        service.startIntervals();
+        put(0x0D, 60);
+        store.markUnavailable(0x01, 0x0D); // saves the pending reading and restarts the interval
+        assertEquals(1, CsvLoggingState.getDataRows());
+
+        putEvery(clock, 100, 10);
+
+        assertEquals(11, CsvLoggingState.getDataRows());
+    }
+
+    private void putEvery(VirtualClock clock, long millis, int samples) {
+        for (int i = 0; i < samples; i++) {
+            clock.advance(millis);
+            put(0x0C, 1700 + i);
+        }
     }
 
     /** Ends the segment as the service does when it hands it to the writer, and returns it. */

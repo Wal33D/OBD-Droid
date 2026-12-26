@@ -32,7 +32,8 @@ public class LapTime implements Serializable, Comparable<LapTime> {
     private float maxThrottle; // Max throttle percentage
     private double totalDistance; // Lap distance in meters
 
-    // Detailed telemetry data points
+    // Detailed telemetry data points. The recorder's thread adds to the list while the main and
+    // timing threads read it, so every access holds this lap's lock and only copies leave the class.
     private List<TelemetryPoint> telemetryPoints;
 
     // Delta to best lap (for predictive timer)
@@ -73,7 +74,7 @@ public class LapTime implements Serializable, Comparable<LapTime> {
     /**
      * Add a telemetry data point
      */
-    public void addTelemetryPoint(TelemetryPoint point) {
+    public synchronized void addTelemetryPoint(TelemetryPoint point) {
         telemetryPoints.add(point);
 
         // Update max values in real-time
@@ -108,7 +109,7 @@ public class LapTime implements Serializable, Comparable<LapTime> {
     /**
      * Calculate telemetry summary statistics
      */
-    private void calculateTelemetrySummary() {
+    private synchronized void calculateTelemetrySummary() {
         if (telemetryPoints.isEmpty()) return;
 
         double totalSpeed = 0;
@@ -140,7 +141,7 @@ public class LapTime implements Serializable, Comparable<LapTime> {
     /**
      * Get telemetry at a specific lap completion percentage
      */
-    public TelemetryPoint getTelemetryAtProgress(double progressPercent) {
+    public synchronized TelemetryPoint getTelemetryAtProgress(double progressPercent) {
         if (telemetryPoints.isEmpty()) return null;
 
         int index = (int)(telemetryPoints.size() * progressPercent / 100.0);
@@ -152,7 +153,7 @@ public class LapTime implements Serializable, Comparable<LapTime> {
     /**
      * Get telemetry at a specific time offset from lap start
      */
-    public TelemetryPoint getTelemetryAtTime(long timeOffset) {
+    public synchronized TelemetryPoint getTelemetryAtTime(long timeOffset) {
         for (TelemetryPoint point : telemetryPoints) {
             if (point.timestamp - startTime >= timeOffset) {
                 return point;
@@ -279,8 +280,11 @@ public class LapTime implements Serializable, Comparable<LapTime> {
     public double getTotalDistance() { return totalDistance; }
     public void setTotalDistance(double totalDistance) { this.totalDistance = totalDistance; }
 
-    public List<TelemetryPoint> getTelemetryPoints() { return telemetryPoints; }
-    public void setTelemetryPoints(List<TelemetryPoint> telemetryPoints) { this.telemetryPoints = telemetryPoints; }
+    /** A copy of the points recorded so far. */
+    public synchronized List<TelemetryPoint> getTelemetryPoints() { return new ArrayList<>(telemetryPoints); }
+    public synchronized void setTelemetryPoints(List<TelemetryPoint> telemetryPoints) {
+        this.telemetryPoints = new ArrayList<>(telemetryPoints);
+    }
 
     public long getDeltaTime() { return deltaTime; }
     public void setDeltaTime(long deltaTime) { this.deltaTime = deltaTime; }

@@ -32,6 +32,7 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
 
     private static final String TAG = "TelemetryRecorder";
     private static final int RECORDING_RATE_HZ = 10; // 10 Hz recording rate
+    static final String THREAD_NAME = "track-telemetry";
 
     /**
      * The Service 01 PIDs Track Mode reads: those of {@link #updateObdData()}, which include the
@@ -42,17 +43,20 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
     public static final Set<Integer> OBD_PIDS = Collections.unmodifiableSet(new LinkedHashSet<>(
             Arrays.asList(0x0C, 0x0D, 0x11, 0x04, 0x05, 0x0F)));
 
-    private final Context context;
-    private final LocationManager locationManager;
-    private final SensorManager sensorManager;
+    /** A phone sensor that reports to the recorder while it is on. */
+    interface Feed {
+        /** Throws when the feed cannot be started, for example without its permission. */
+        void start(TelemetryRecorder recorder);
+        void stop(TelemetryRecorder recorder);
+    }
+
+    private final Feed gps;
+    private final Feed motion;
     private final LapTimingManager lapTimingManager;
 
-    // Sensors
-    private Sensor accelerometer;
-    private Sensor gyroscope;
-
     // Recording state
-    private boolean isRecording = false;
+    private volatile boolean isRecording = false;
+    private boolean isGpsStarted = false;
     private ScheduledExecutorService recordingExecutor;
 
     // Latest telemetry values
@@ -82,55 +86,46 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
     private float gForceVertical = 0;
 
     public TelemetryRecorder(Context context, LapTimingManager lapTimingManager) {
-        this.context = context;
-        this.lapTimingManager = lapTimingManager;
-        this.locationManager = (LocationManager) context.getSystemService(Context.LOCATION_SERVICE);
-        this.sensorManager = (SensorManager) context.getSystemService(Context.SENSOR_SERVICE);
+        this(lapTimingManager, new GpsFeed(context), new MotionFeed(context));
+    }
 
-        // Get sensors
-        if (sensorManager != null) {
-            accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
-            gyroscope = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
-        }
+    TelemetryRecorder(LapTimingManager lapTimingManager, Feed gps, Feed motion) {
+        this.lapTimingManager = lapTimingManager;
+        this.gps = gps;
+        this.motion = motion;
     }
 
     /**
-     * Start recording telemetry
+     * Start recording telemetry. When it is already running, this tries GPS again if that could not
+     * be started before, for example because the location permission was given only now.
+     *
+     * @return true when GPS is on: without it no lap can be timed
      */
-    @android.annotation.SuppressLint("MissingPermission")
-    public void startRecording() {
-        if (isRecording) return;
+    public boolean startRecording() {
+        startGps();
+        if (isRecording) return isGpsStarted;
 
         isRecording = true;
 
-        // Start GPS location updates
-        if (locationManager != null) {
-            try {
-                locationManager.requestLocationUpdates(
-                    LocationManager.GPS_PROVIDER,
-                    100, // 100ms minimum time
-                    0,   // 0 meters minimum distance
-                    this
-                );
-            } catch (Exception e) {
-                Log.e(TAG, "Failed to start GPS", e);
-            }
-        }
-
         // Start sensor updates
-        if (sensorManager != null) {
-            if (accelerometer != null) {
-                sensorManager.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_UI);
-            }
-            if (gyroscope != null) {
-                sensorManager.registerListener(this, gyroscope, SensorManager.SENSOR_DELAY_UI);
-            }
-        }
+        motion.start(this);
 
         // Start recording thread
         startRecordingThread();
 
         DebugLog.d(TAG, "Started telemetry recording");
+        return isGpsStarted;
+    }
+
+    private void startGps() {
+        if (isGpsStarted) return;
+
+        try {
+            gps.start(this);
+            isGpsStarted = true;
+        } catch (RuntimeException e) {
+            Log.e(TAG, "Failed to start GPS", e);
+        }
     }
 
     /**
@@ -142,14 +137,13 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
         isRecording = false;
 
         // Stop GPS location updates
-        if (locationManager != null) {
-            locationManager.removeUpdates(this);
+        if (isGpsStarted) {
+            gps.stop(this);
+            isGpsStarted = false;
         }
 
         // Stop sensor updates
-        if (sensorManager != null) {
-            sensorManager.unregisterListener(this);
-        }
+        motion.stop(this);
 
         // Stop recording thread
         if (recordingExecutor != null) {
@@ -170,7 +164,8 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
      * Start the recording thread that samples data at fixed rate
      */
     private void startRecordingThread() {
-        recordingExecutor = Executors.newSingleThreadScheduledExecutor();
+        recordingExecutor = Executors.newSingleThreadScheduledExecutor(
+                task -> new Thread(task, THREAD_NAME));
 
         recordingExecutor.scheduleAtFixedRate(() -> {
             if (!isRecording) return;
@@ -364,5 +359,59 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
             gForceLongitudinal * gForceLongitudinal +
             gForceVertical * gForceVertical
         );
+    }
+
+    /** Location updates from the GPS provider. */
+    private static final class GpsFeed implements Feed {
+        private final LocationManager locationManager;
+
+        GpsFeed(Context context) {
+            locationManager = (LocationManager) context.getSystemService(Context.LOCATION_SERVICE);
+        }
+
+        @Override
+        @android.annotation.SuppressLint("MissingPermission")
+        public void start(TelemetryRecorder recorder) {
+            if (locationManager == null) throw new IllegalStateException("No location service");
+
+            locationManager.requestLocationUpdates(
+                LocationManager.GPS_PROVIDER,
+                100, // 100ms minimum time
+                0,   // 0 meters minimum distance
+                recorder
+            );
+        }
+
+        @Override
+        public void stop(TelemetryRecorder recorder) {
+            locationManager.removeUpdates(recorder);
+        }
+    }
+
+    /** Accelerometer and gyroscope, where the phone has them. */
+    private static final class MotionFeed implements Feed {
+        private final SensorManager sensorManager;
+
+        MotionFeed(Context context) {
+            sensorManager = (SensorManager) context.getSystemService(Context.SENSOR_SERVICE);
+        }
+
+        @Override
+        public void start(TelemetryRecorder recorder) {
+            listen(recorder, Sensor.TYPE_ACCELEROMETER);
+            listen(recorder, Sensor.TYPE_GYROSCOPE);
+        }
+
+        private void listen(TelemetryRecorder recorder, int sensorType) {
+            Sensor sensor = sensorManager != null ? sensorManager.getDefaultSensor(sensorType) : null;
+            if (sensor != null) {
+                sensorManager.registerListener(recorder, sensor, SensorManager.SENSOR_DELAY_UI);
+            }
+        }
+
+        @Override
+        public void stop(TelemetryRecorder recorder) {
+            if (sensorManager != null) sensorManager.unregisterListener(recorder);
+        }
     }
 }

@@ -25,14 +25,18 @@ public class LapTimingManager {
 
     private Track currentTrack;
     private TrackSession currentSession;
-    private LapTime currentLap;
-    private LapTime bestLap;
+    private volatile LapTime currentLap;
+    private volatile LapTime bestLap;
+
+    // Held while one lap is closed and the next one opened, and while a point is added. A point
+    // therefore goes into the old lap before its summary is made, or into the new lap.
+    private final Object lapLock = new Object();
 
     // State tracking
     private Location lastLocation;
     private Location finishLineCrossLocation;
     private boolean hasPassedFinishLine = false;
-    private boolean isLapInProgress = false;
+    private volatile boolean isLapInProgress = false;
     private int currentSector = 0;
     private long lastSectorTime = 0;
 
@@ -68,6 +72,11 @@ public class LapTimingManager {
         this.currentTrack = track;
         this.currentSession = session;
         this.bestLap = null;
+        synchronized (lapLock) {
+            // The unfinished lap of an earlier session does not belong to this one
+            this.currentLap = null;
+            this.isLapInProgress = false;
+        }
         this.isRunning = true;
 
         // Load best lap if exists
@@ -164,8 +173,18 @@ public class LapTimingManager {
      * Handle finish line crossing
      */
     private void handleFinishLineCrossing(Location location) {
-        long crossingTime = System.currentTimeMillis();
+        synchronized (lapLock) {
+            completeCurrentLap(System.currentTimeMillis());
 
+            // Start new lap
+            startNewLap();
+        }
+    }
+
+    /**
+     * Complete the lap in progress, if there is one
+     */
+    private void completeCurrentLap(long crossingTime) {
         if (isLapInProgress && currentLap != null) {
             // Complete current lap
             long lapTime = crossingTime - currentLap.getStartTime();
@@ -191,9 +210,6 @@ public class LapTimingManager {
 
             notifyLapCompleted(currentLap);
         }
-
-        // Start new lap
-        startNewLap();
     }
 
     /**
@@ -268,19 +284,22 @@ public class LapTimingManager {
      * Update predictive lap time based on best lap
      */
     private void updatePredictiveLapTime() {
-        if (currentLap == null || bestLap == null) return;
+        // Runs on the main and the timing thread: keep to one lap each while the fields may change
+        LapTime lap = currentLap;
+        LapTime best = bestLap;
+        if (lap == null || best == null) return;
 
-        long currentLapTime = System.currentTimeMillis() - currentLap.getStartTime();
+        long currentLapTime = System.currentTimeMillis() - lap.getStartTime();
 
         // Get best lap telemetry at current progress
-        LapTime.TelemetryPoint bestPoint = bestLap.getTelemetryAtProgress(lapProgress);
+        LapTime.TelemetryPoint bestPoint = best.getTelemetryAtProgress(lapProgress);
         if (bestPoint != null) {
-            long bestTimeAtProgress = bestPoint.timestamp - bestLap.getStartTime();
+            long bestTimeAtProgress = bestPoint.timestamp - best.getStartTime();
             deltaTime = currentLapTime - bestTimeAtProgress;
 
             // Predict total lap time based on current delta
             double remainingProgress = 100 - lapProgress;
-            long remainingTime = (long)(bestLap.getLapTime() * (remainingProgress / 100.0));
+            long remainingTime = (long)(best.getLapTime() * (remainingProgress / 100.0));
             predictedLapTime = currentLapTime + remainingTime;
         } else {
             // Simple prediction based on progress
@@ -333,8 +352,10 @@ public class LapTimingManager {
      * Add telemetry point to current lap
      */
     public void addTelemetryPoint(LapTime.TelemetryPoint point) {
-        if (currentLap != null && isLapInProgress) {
-            currentLap.addTelemetryPoint(point);
+        synchronized (lapLock) {
+            if (currentLap != null && isLapInProgress) {
+                currentLap.addTelemetryPoint(point);
+            }
         }
     }
 

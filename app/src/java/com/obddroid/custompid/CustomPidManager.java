@@ -8,6 +8,10 @@ import androidx.preference.PreferenceManager;
 
 import com.obddroid.ui.model.DisplayPreferencesStore;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -21,6 +25,9 @@ import com.obddroid.utils.DebugLog;
  */
 public class CustomPidManager {
     private static final String TAG = "CustomPidManager";
+
+    /** The first line of an exported CSV. */
+    private static final String CSV_HEADER = "Name,PID Hex,Formula,Units,Make,Model,Years,Description";
 
     private final CustomPidDatabase database;
     private final SharedPreferences settings;
@@ -323,24 +330,11 @@ public class CustomPidManager {
     }
 
     /**
-     * Helper to create a PID
-     */
-    private CustomPid createPid(String name, String pidHex, String formula, String units,
-                                String make, String model, String years, String description) {
-        CustomPid pid = new CustomPid(name, pidHex, formula, units);
-        pid.setVehicleMake(make);
-        pid.setVehicleModel(model);
-        pid.setVehicleYears(years);
-        pid.setDescription(description);
-        return pid;
-    }
-
-    /**
      * Export all PIDs to CSV format
      */
     public String exportToCSV() {
         StringBuilder csv = new StringBuilder();
-        csv.append("Name,PID Hex,Formula,Units,Make,Model,Years,Description\n");
+        csv.append(CSV_HEADER).append("\n");
 
         for (CustomPid pid : getAllPids()) {
             csv.append(String.format("\"%s\",\"%s\",\"%s\",\"%s\",\"%s\",\"%s\",\"%s\",\"%s\"\n",
@@ -356,6 +350,26 @@ public class CustomPidManager {
         }
 
         return csv.toString();
+    }
+
+    /**
+     * Export all PIDs as a JSON array of objects, with the same fields as the CSV
+     */
+    public String exportToJSON() throws JSONException {
+        JSONArray array = new JSONArray();
+        for (CustomPid pid : getAllPids()) {
+            JSONObject json = new JSONObject();
+            json.put("name", orEmpty(pid.getName()));
+            json.put("pid_hex", orEmpty(pid.getPidHex()));
+            json.put("formula", orEmpty(pid.getFormula()));
+            json.put("units", orEmpty(pid.getUnits()));
+            json.put("make", orEmpty(pid.getVehicleMake()));
+            json.put("model", orEmpty(pid.getVehicleModel()));
+            json.put("years", orEmpty(pid.getVehicleYears()));
+            json.put("description", orEmpty(pid.getDescription()));
+            array.put(json);
+        }
+        return array.toString(2);
     }
 
     /** What an import did. */
@@ -376,32 +390,81 @@ public class CustomPidManager {
      * there is no room for another PID.
      */
     public ImportResult importFromCSV(String csv) {
-        int imported = 0;
-        String stopReason = null;
+        List<CustomPid> pids = new ArrayList<>();
         String[] lines = csv.split("\n");
 
         for (int i = 1; i < lines.length; i++) { // Skip header
-            try {
-                String[] parts = parseCSVLine(lines[i]);
-                if (parts.length >= 8) {
-                    CustomPid pid = new CustomPid(parts[0], parts[1], parts[2], parts[3]);
-                    pid.setVehicleMake(parts[4]);
-                    pid.setVehicleModel(parts[5]);
-                    pid.setVehicleYears(parts[6]);
-                    pid.setDescription(parts[7]);
+            String[] parts = parseCSVLine(lines[i]);
+            if (parts.length >= 8) {
+                pids.add(createPid(parts[0], parts[1], parts[2], parts[3],
+                        parts[4], parts[5], parts[6], parts[7]));
+            }
+        }
+        return addImported(pids);
+    }
 
-                    addPid(pid);
-                    imported++;
-                }
+    /**
+     * Import PIDs from a file {@link #exportToJSON} wrote, with the checks of
+     * {@link #importFromCSV}. Earlier versions of the app wrote CSV text into their .json files,
+     * so that is read too. Nothing is imported from any other text.
+     */
+    public ImportResult importFromJSON(String text) {
+        String content = text.trim();
+        if (content.startsWith(CSV_HEADER)) {
+            return importFromCSV(content);
+        }
+
+        List<CustomPid> pids = new ArrayList<>();
+        try {
+            JSONArray array = new JSONArray(content);
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject json = array.getJSONObject(i);
+                pids.add(createPid(text(json, "name"), text(json, "pid_hex"), text(json, "formula"),
+                        text(json, "units"), text(json, "make"), text(json, "model"),
+                        text(json, "years"), text(json, "description")));
+            }
+        } catch (JSONException e) {
+            Log.w(TAG, "Not a JSON list of custom PIDs", e);
+            return new ImportResult(0, "The file is not a JSON list of custom PIDs");
+        }
+        return addImported(pids);
+    }
+
+    /** A text field of an imported PID; empty if it is missing or null. */
+    private static String text(JSONObject json, String key) {
+        return json.isNull(key) ? "" : json.optString(key, "");
+    }
+
+    /**
+     * Helper to create a PID
+     */
+    private static CustomPid createPid(String name, String pidHex, String formula, String units,
+                                         String make, String model, String years, String description) {
+        CustomPid pid = new CustomPid(name, pidHex, formula, units);
+        pid.setVehicleMake(make);
+        pid.setVehicleModel(model);
+        pid.setVehicleYears(years);
+        pid.setDescription(description);
+        return pid;
+    }
+
+    /** Adds PIDs read from a file. One that is refused is skipped; the import stops when there is no room. */
+    private ImportResult addImported(List<CustomPid> pids) {
+        int imported = 0;
+        String stopReason = null;
+        for (CustomPid pid : pids) {
+            try {
+                addPid(pid);
+                imported++;
             } catch (CustomPidNumbers.NoneLeftException e) {
                 stopReason = e.getMessage();
                 break;
             } catch (Exception e) {
-                Log.w(TAG, "Failed to import line: " + lines[i], e);
+                Log.w(TAG, "Failed to import PID: " + pid, e);
             }
         }
 
-        Log.i(TAG, "Imported " + imported + " PIDs from CSV");
+        Log.i(TAG, "Imported " + imported + " PIDs");
         return new ImportResult(imported, stopReason);
     }
 
@@ -436,5 +499,9 @@ public class CustomPidManager {
             return "";
         }
         return value.replace("\"", "\"\"");
+    }
+
+    private static String orEmpty(String value) {
+        return value == null ? "" : value;
     }
 }

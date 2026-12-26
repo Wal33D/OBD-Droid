@@ -39,6 +39,8 @@ import com.obddroid.custompid.CustomPidLoader;
 import com.obddroid.custompid.PidFormulaParser;
 import com.obddroid.utils.HelpDialogUtils;
 
+import org.json.JSONException;
+
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -405,17 +407,15 @@ public class CustomPidManagerActivity extends AppCompatActivity {
 
     private void saveJSONToFile(Uri uri) {
         try {
-            // For now, use CSV format with .json extension
-            // TODO: Implement proper JSON export in CustomPidManager
-            String csv = pidManager.exportToCSV();
+            String json = pidManager.exportToJSON();
 
             OutputStream outputStream = getContentResolver().openOutputStream(uri);
             if (outputStream != null) {
-                outputStream.write(csv.getBytes());
+                outputStream.write(json.getBytes());
                 outputStream.close();
-                Toast.makeText(this, "Exported " + pidList.size() + " PIDs", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "Exported " + pidList.size() + " PIDs to JSON", Toast.LENGTH_SHORT).show();
             }
-        } catch (IOException | SecurityException e) {
+        } catch (IOException | JSONException | SecurityException e) {
             Toast.makeText(this, "Export failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
@@ -444,7 +444,9 @@ public class CustomPidManagerActivity extends AppCompatActivity {
 
     private void showImported(CustomPidManager.ImportResult result, String what) {
         String message = "Imported " + result.imported + what;
-        if (result.stopReason != null) {
+        if (result.stopReason != null && result.imported == 0) {
+            message = "Nothing was imported: " + result.stopReason;
+        } else if (result.stopReason != null) {
             message += ". The rest was not imported: " + result.stopReason;
         }
         Toast.makeText(this, message, result.stopReason == null ? Toast.LENGTH_SHORT : Toast.LENGTH_LONG).show();
@@ -463,9 +465,7 @@ public class CustomPidManagerActivity extends AppCompatActivity {
                 reader.close();
                 inputStream.close();
 
-                // For now, treat as CSV
-                // TODO: Implement proper JSON import in CustomPidManager
-                showImported(pidManager.importFromCSV(content.toString()), " PIDs");
+                showImported(pidManager.importFromJSON(content.toString()), " PIDs from JSON");
                 refreshPidList();
                 notifyCustomPidsChanged();
             }

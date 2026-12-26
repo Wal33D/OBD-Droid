@@ -33,7 +33,6 @@ public class VehicleInfoFooter extends LinearLayout
     private LinearLayout expandedContainer;
     private VehicleManager.VehicleChangeListener vehicleListener;
     private boolean isConnected = false;
-    private boolean isEcuConnected = false;
     private boolean isExpanded = false;
     private VehicleData currentVehicleData;
     private View overlayView;
@@ -207,9 +206,6 @@ public class VehicleInfoFooter extends LinearLayout
         };
 
         VehicleManager.getInstance().addListener(vehicleListener);
-
-        // Start disconnected; updated when the ECU connects
-        isEcuConnected = false;
     }
 
     private void addLine(String color) {
@@ -224,28 +220,11 @@ public class VehicleInfoFooter extends LinearLayout
      */
     private void onEcuStateChanged(VehicleStatus state) {
         VehicleManager vm = VehicleManager.getInstance();
-        if (state == VehicleStatus.NO_DATA) {
-            if (vm.getCurrentVIN() != null && vm.getCurrentVehicleData() != null) {
-                DebugLog.d(TAG, "NODATA received but keeping ECU connected (cached data present)");
-                isEcuConnected = true;
-                return;
-            }
-            isEcuConnected = false;
-        } else {
-            isEcuConnected = state.isVehicleConnected();
+        if (state == VehicleStatus.NO_DATA && vm.getCurrentVIN() != null && vm.getCurrentVehicleData() != null) {
+            DebugLog.d(TAG, "NODATA received but keeping the vehicle (cached data present)");
+            return;
         }
-
-        if (isEcuConnected) {
-            String cachedVin = vm.getCurrentVIN();
-            VehicleData cachedData = vm.getCurrentVehicleData();
-            if (cachedVin != null && cachedData != null) {
-                DebugLog.d(TAG, "ECU reconnected with cached vehicle data - restoring display");
-                updateVehicleDisplay(cachedVin, cachedData);
-                return;
-            }
-        }
-
-        updateConnectionDisplay();
+        updateVehicleInfo();
     }
 
     /**
@@ -298,7 +277,7 @@ public class VehicleInfoFooter extends LinearLayout
         currentVehicleData = null;
         isConnected = false;
 
-        // Immediately show "No Vehicle Connected" to prevent flash of old data
+        // Immediately show the connection state to prevent flash of old data
         updateConnectionDisplay();
 
         // Re-register when attached
@@ -319,20 +298,15 @@ public class VehicleInfoFooter extends LinearLayout
         vehicleInfoReadyListener = null;
     }
 
+    /** Shows what {@link VehicleManager} knows now: the decoded vehicle, or else the connection state. */
     private void updateVehicleInfo()
     {
         VehicleManager vm = VehicleManager.getInstance();
-
-        // Not connected: don't show old data
-        if (!vm.isECUConnected()) {
-            updateConnectionDisplay();
-            return;
-        }
-
         String vin = vm.getCurrentVIN();
         VehicleData data = vm.getCurrentVehicleData();
 
-        if (vin != null && data != null)
+        // Not connected: don't show old data
+        if (VehicleInfoFormat.isEcuConnected(vm) && vin != null && data != null)
         {
             updateVehicleDisplay(vin, data);
         } else {
@@ -423,8 +397,7 @@ public class VehicleInfoFooter extends LinearLayout
         if (isConnected) {
             return;
         }
-        boolean vinFailed = isEcuConnected && VehicleManager.getInstance().hasVINRetrievalFailed();
-        header.showConnection(VehicleInfoFormat.connectionLook(isEcuConnected, vinFailed));
+        header.showConnection(VehicleInfoFormat.connectionLook(VehicleManager.getInstance()));
     }
 
     private int dpToPx(int dp)

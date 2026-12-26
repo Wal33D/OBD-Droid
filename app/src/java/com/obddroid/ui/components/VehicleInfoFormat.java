@@ -1,5 +1,7 @@
 package com.obddroid.ui.components;
 
+import com.obddroid.connection.VehicleStatus;
+import com.obddroid.services.VehicleManager;
 import com.obddroid.utils.VehicleData;
 
 import java.util.Locale;
@@ -36,6 +38,24 @@ final class VehicleInfoFormat {
             this.status = status;
             this.statusColor = statusColor;
         }
+    }
+
+    /**
+     * Whether the footer counts the ECU as connected. Asked of the manager each time, not remembered
+     * from its events: a screen opened after the connection has heard none of them. NO_DATA is
+     * transient, so a known vehicle keeps its connection through it.
+     */
+    static boolean isEcuConnected(VehicleManager vm) {
+        VehicleStatus state = vm.getECUConnectionState();
+        if (state == VehicleStatus.NO_DATA) {
+            return vm.getCurrentVIN() != null && vm.getCurrentVehicleData() != null;
+        }
+        return state.isVehicleConnected();
+    }
+
+    /** The header for the connection as the manager knows it now, without a decoded vehicle. */
+    static ConnectionLook connectionLook(VehicleManager vm) {
+        return connectionLook(isEcuConnected(vm), vm.hasVINRetrievalFailed());
     }
 
     /**

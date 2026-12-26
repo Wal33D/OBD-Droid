@@ -5,13 +5,47 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import com.obddroid.connection.ConnectionState;
+import com.obddroid.connection.VehicleStatus;
+import com.obddroid.services.VehicleManager;
 import com.obddroid.utils.VehicleData;
 
+import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 
 public class VehicleInfoFormatTest {
 
     private static final String TEST_VIN = "1HGBH41JXMN109186";
+    private static final String MADE_UP_VIN = "TESTTESTTESTTESTA"; // not a real vehicle
+
+    private final VehicleManager vm = VehicleManager.getInstance();
+
+    @Before
+    @After
+    public void forgetTheVehicle() {
+        vm.clearVehicle();
+        vm.onAdapterState(ConnectionState.NONE);
+        vm.setECUConnectionState(VehicleStatus.NONE);
+    }
+
+    @Test
+    public void aScreenOpenedAfterTheConnectionShowsTheEcuWithoutAVin() {
+        assertEquals("No Vehicle Connected", VehicleInfoFormat.connectionLook(vm).title);
+
+        // The footer of a new screen hears none of these; it asks the manager afterwards
+        vm.setECUConnectionState(VehicleStatus.SEARCHING);
+        assertEquals("No Vehicle Connected", VehicleInfoFormat.connectionLook(vm).title);
+        vm.setECUConnectionState(VehicleStatus.CONNECTED);
+        assertEquals("ECU Connected", VehicleInfoFormat.connectionLook(vm).title);
+        vm.setECUConnectionState(VehicleStatus.STOPPED);
+        assertEquals("ECU Connected", VehicleInfoFormat.connectionLook(vm).title);
+
+        vm.setECUConnectionState(VehicleStatus.NO_DATA);
+        assertEquals("No Vehicle Connected", VehicleInfoFormat.connectionLook(vm).title);
+        vm.setECUConnectionState(VehicleStatus.DISCONNECTED);
+        assertEquals("No Vehicle Connected", VehicleInfoFormat.connectionLook(vm).title);
+    }
 
     @Test
     public void connectionLookForEachLinkState() {

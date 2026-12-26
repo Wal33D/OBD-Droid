@@ -52,8 +52,10 @@ public class LapTimingManager {
 
     // Predictive timer
     private double lapProgress = 0; // 0-100%
-    private long predictedLapTime = 0;
-    private long deltaTime = 0; // +/- milliseconds vs best lap
+    private volatile long predictedLapTime = 0;
+    private volatile long deltaTime = 0; // +/- milliseconds vs best lap at the same distance
+    private LapTrace trace = new LapTrace(); // since the last pass of the finish line
+    private LapTrace bestTrace; // of the best lap; null until this session has one
 
     // Listeners
     private List<LapTimingListener> listeners = new ArrayList<>();
@@ -102,6 +104,11 @@ public class LapTimingManager {
         this.finishLine = track.getFinishLine() == null ? null : new LineDetector(
             track.getFinishLine(), track.getFinishLineEnd(), track.getFinishLineRadius());
         this.nextSectorLine = null;
+        this.trace = new LapTrace();
+        this.bestTrace = null;
+        this.lapProgress = 0;
+        this.predictedLapTime = 0;
+        this.deltaTime = 0;
         synchronized (lapLock) {
             // The unfinished lap of an earlier session does not belong to this one
             this.currentLap = null;
@@ -153,17 +160,21 @@ public class LapTimingManager {
         if (location.hasSpeed() && location.getSpeed() * 3.6 < MIN_CROSSING_SPEED) {
             // Hardly moved, but the time spent here is not part of the next step
             lastFixTime = fixTime;
+            updateDelta(fixTime);
             return;
         }
 
         if (lastLocation != null) {
-            checkLines(new PathStep(
+            PathStep step = new PathStep(
                 lastLocation.getLatitude(), lastLocation.getLongitude(), lastFixTime,
-                location.getLatitude(), location.getLongitude(), fixTime));
+                location.getLatitude(), location.getLongitude(), fixTime);
+            trace.add(step);
+            checkLines(step);
         }
 
         if (isLapInProgress && currentLap != null) {
-            updateLapProgress(location);
+            updateLapProgress();
+            updateDelta(fixTime);
             updatePredictiveLapTime();
         }
 
@@ -210,7 +221,9 @@ public class LapTimingManager {
      */
     private void handleFinishLineCrossing(long crossingTime) {
         synchronized (lapLock) {
+            LapTrace nextTrace = trace.splitAt(crossingTime);
             completeCurrentLap(crossingTime);
+            trace = nextTrace;
 
             // Start new lap
             startNewLap(crossingTime);
@@ -241,6 +254,7 @@ public class LapTimingManager {
             if (currentLap.isValid() &&
                 (bestLap == null || currentLap.getLapTime() < bestLap.getLapTime())) {
                 bestLap = currentLap;
+                bestTrace = trace;
                 DebugLog.d(TAG, "New best lap: " + LapTime.formatTime(bestLap.getLapTime()));
             }
 
@@ -301,36 +315,24 @@ public class LapTimingManager {
     /**
      * Update lap progress percentage
      */
-    private void updateLapProgress(Location location) {
-        if (currentLap == null || currentTrack.getLength() <= 0) return;
+    private void updateLapProgress() {
+        if (currentTrack.getLength() <= 0) return;
 
-        // Simple progress based on distance traveled
-        double distanceTraveled = 0;
-        List<LapTime.TelemetryPoint> points = currentLap.getTelemetryPoints();
-
-        if (!points.isEmpty()) {
-            Location start = new Location("");
-            start.setLatitude(points.get(0).latitude);
-            start.setLongitude(points.get(0).longitude);
-
-            for (int i = 1; i < points.size(); i++) {
-                Location prev = new Location("");
-                prev.setLatitude(points.get(i-1).latitude);
-                prev.setLongitude(points.get(i-1).longitude);
-
-                Location curr = new Location("");
-                curr.setLatitude(points.get(i).latitude);
-                curr.setLongitude(points.get(i).longitude);
-
-                distanceTraveled += prev.distanceTo(curr);
-            }
-
-            lapProgress = Math.min(100, (distanceTraveled / currentTrack.getLength()) * 100);
-        }
+        lapProgress = Math.min(100, trace.length() / currentTrack.getLength() * 100);
     }
 
     /**
-     * Update predictive lap time based on best lap
+     * Compare the lap with the best one: how much later, or earlier, the car is where it is now
+     */
+    private void updateDelta(long fixTime) {
+        LapTime lap = currentLap;
+        if (!isLapInProgress || lap == null || bestTrace == null) return;
+
+        deltaTime = fixTime - lap.getStartTime() - bestTrace.timeTo(trace.length());
+    }
+
+    /**
+     * Update predictive lap time: the best lap, as much later or earlier as this lap is now
      */
     private void updatePredictiveLapTime() {
         // Runs on the main and the timing thread: keep to one lap each while the fields may change
@@ -338,26 +340,11 @@ public class LapTimingManager {
         LapTime best = bestLap;
         if (lap == null || best == null) return;
 
+        long delta = deltaTime;
         long currentLapTime = clock.wallMillis() - lap.getStartTime();
+        predictedLapTime = best.getLapTime() + delta;
 
-        // Get best lap telemetry at current progress
-        LapTime.TelemetryPoint bestPoint = best.getTelemetryAtProgress(lapProgress);
-        if (bestPoint != null) {
-            long bestTimeAtProgress = bestPoint.timestamp - best.getStartTime();
-            deltaTime = currentLapTime - bestTimeAtProgress;
-
-            // Predict total lap time based on current delta
-            double remainingProgress = 100 - lapProgress;
-            long remainingTime = (long)(best.getLapTime() * (remainingProgress / 100.0));
-            predictedLapTime = currentLapTime + remainingTime;
-        } else {
-            // Simple prediction based on progress
-            if (lapProgress > 0) {
-                predictedLapTime = (long)(currentLapTime * (100.0 / lapProgress));
-            }
-        }
-
-        notifyLapTimeUpdate(currentLapTime, predictedLapTime, deltaTime);
+        notifyLapTimeUpdate(currentLapTime, predictedLapTime, delta);
     }
 
     /**

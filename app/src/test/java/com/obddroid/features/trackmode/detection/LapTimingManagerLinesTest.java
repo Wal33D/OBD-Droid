@@ -330,4 +330,67 @@ public class LapTimingManagerLinesTest {
 
         assertEquals(FakeClock.BOOT + now - 500, manager.getCurrentLap().getStartTime(), TIME_ERROR);
     }
+
+    /** Drives on round the ring from one place to another, ten fixes a second. Returns where it ends. */
+    private double driveOnRing(double from, double to, double kmh) {
+        double driven = from;
+        for (; driven < to; driven += kmh / 36) {
+            fixOnRing(driven, kmh);
+            now += 100;
+        }
+        return driven;
+    }
+
+    // Corners are cut by up to 2 m between two fixes
+    private static final long DELTA_ERROR = 300;
+
+    @Test
+    public void theDeltaIsTheTimeLostToTheBestLapAtTheSameDistance() {
+        Track track = ring();
+        track.setLength(3200);
+        manager.startSession(track, session);
+        double line = 500;
+
+        // The best lap: a slow half and a fast half
+        double at = driveOnRing(line - 100, line + 1600, 100);
+        at = driveOnRing(at, line + 3200 + 1, 200);
+        assertEquals(1, session.getLaps().size());
+
+        // Now the slow half is driven at 90 km/h
+        for (double to = 200; to <= 1600; to += 200) {
+            at = driveOnRing(at, line + 3200 + to, 90);
+            double driven = at - 90 / 36.0 - line - 3200;
+            double lost = driven / (90 / 3.6) - driven / (100 / 3.6);
+            assertEquals("delta after " + to + " m", lost * 1000, manager.getDeltaTime(), DELTA_ERROR);
+        }
+        long lostInSlowHalf = manager.getDeltaTime();
+
+        // As fast as the best lap from here: nothing more is lost
+        for (double to = 1800; to <= 3000; to += 200) {
+            at = driveOnRing(at, line + 3200 + to, 200);
+            assertEquals("delta after " + to + " m",
+                    lostInSlowHalf, manager.getDeltaTime(), DELTA_ERROR);
+        }
+        assertEquals(session.getBestLap().getLapTime() + manager.getDeltaTime(),
+                manager.getPredictedLapTime());
+
+        // Standing still loses time too
+        long before = manager.getDeltaTime();
+        now += 10_000;
+        fixOnRing(at, 0);
+        assertEquals(before + 10_000, manager.getDeltaTime(), DELTA_ERROR);
+    }
+
+    @Test
+    public void aNewSessionStartsWithoutTheDeltaOfTheLastOne() {
+        manager.startSession(ring(), session);
+        double at = driveOnRing(400, 500 + 3200 + 100, 200);
+        driveOnRing(at, 500 + 3200 + 1000, 100);
+        assertTrue(manager.getDeltaTime() > 1000);
+        manager.stopSession();
+
+        manager.startSession(ring(), new TrackSession(7, "Invented Ring", TrackSession.SessionType.TEST));
+        assertEquals(0, manager.getDeltaTime());
+        assertEquals(0, manager.getPredictedLapTime());
+    }
 }

@@ -146,18 +146,6 @@ public class LapTime implements Serializable, Comparable<LapTime> {
     }
 
     /**
-     * Get telemetry at a specific lap completion percentage
-     */
-    public synchronized TelemetryPoint getTelemetryAtProgress(double progressPercent) {
-        if (telemetryPoints.isEmpty()) return null;
-
-        int index = (int)(telemetryPoints.size() * progressPercent / 100.0);
-        index = Math.min(Math.max(0, index), telemetryPoints.size() - 1);
-
-        return telemetryPoints.get(index);
-    }
-
-    /**
      * Get telemetry at a specific time offset from lap start
      */
     public synchronized TelemetryPoint getTelemetryAtTime(long timeOffset) {

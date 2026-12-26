@@ -19,6 +19,14 @@ final class PathStep {
         this.toTime = toTime;
     }
 
+    /** In meters. A step is short, so the ground is taken for flat. */
+    double length() {
+        double north = Math.toRadians(toLatitude - fromLatitude);
+        double east = Math.toRadians(toLongitude - fromLongitude)
+                * Math.cos(Math.toRadians((fromLatitude + toLatitude) / 2));
+        return LineDetector.EARTH_RADIUS * Math.hypot(north, east);
+    }
+
     /** The time at a fraction (0 to 1) of the way, at constant speed. */
     long timeAt(double fraction) {
         return fromTime + Math.round(fraction * (toTime - fromTime));

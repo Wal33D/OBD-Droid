@@ -32,6 +32,14 @@ final class FuelEconomyFormat {
         }
     }
 
+    /** The number with that many decimals, or "--" for NaN (nothing to show). */
+    static String number(float value, int decimals) {
+        if (Float.isNaN(value)) {
+            return "--";
+        }
+        return String.format(Locale.getDefault(), "%." + decimals + "f", value);
+    }
+
     /** The trimmed text, or null for empty or "--". */
     static String cleanText(CharSequence displayed) {
         if (displayed == null) {

@@ -25,7 +25,7 @@ public class FuelFlowGauge extends View {
     private Paint markerPaint;       // Diamond marker
     private Paint arrowPaint;        // Arrow indicators
 
-    private float currentValue = 2.3f;  // Current fuel flow value
+    private float currentValue = 0f;  // Current fuel flow value
     private final RectF trackRect = new RectF();
     private final RectF fillRect = new RectF();
     private static final float MAX_VALUE = 4f;

@@ -13,11 +13,11 @@ import com.google.android.material.snackbar.Snackbar;
 import com.obddroid.R;
 import com.obddroid.connection.LinkService;
 import com.obddroid.connection.LiveValues;
+import com.obddroid.link.Clock;
 import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.value.ValueKey;
 import com.obddroid.link.value.ValueStore;
 import com.obddroid.features.fueleconomy.data.FuelEconomyDataManager;
-import com.obddroid.features.fueleconomy.data.FuelEconomyDataManager.HistoricalData;
 import com.obddroid.features.fueleconomy.data.FuelEconomyPreferences;
 import com.obddroid.features.fueleconomy.data.FuelEconomyReportExporter;
 import com.obddroid.services.VehicleManager;
@@ -72,6 +72,7 @@ public class FuelEconomyActivity extends AppCompatActivity {
 
     private ValueStore.Subscription valueSubscription;
     private FuelRateModel fuelRate;
+    private FuelEconomyTracker tracker;
     private TankCapacity tankCapacity;
     private FuelCalibrationDialog calibrationDialog;
     private FuelEconomyReportDialog reportDialog;
@@ -93,6 +94,7 @@ public class FuelEconomyActivity extends AppCompatActivity {
                 @Override
                 public void onVINChanged(String vin) {
                     runOnUiThread(() -> {
+                        tracker.onVin(vin);
                         tankCapacity.clearCache();
                         tankCapacity.promptIfNeeded();
                     });
@@ -108,17 +110,27 @@ public class FuelEconomyActivity extends AppCompatActivity {
 
                 @Override
                 public void onVehicleDisconnected() {
-                    runOnUiThread(() -> tankCapacity.clearCache());
+                    runOnUiThread(() -> {
+                        tracker.onVehicleForgotten();
+                        tankCapacity.clearCache();
+                    });
                 }
 
                 @Override
                 public void onDecodingError(String error) {
-                    runOnUiThread(() -> tankCapacity.clearCache());
+                    // Also sent when reading the VIN timed out
+                    runOnUiThread(() -> {
+                        tracker.onVinNotRead();
+                        tankCapacity.clearCache();
+                    });
                 }
 
                 @Override
                 public void onVINRetrievalFailed() {
-                    runOnUiThread(() -> tankCapacity.clearCache());
+                    runOnUiThread(() -> {
+                        tracker.onVinNotRead();
+                        tankCapacity.clearCache();
+                    });
                 }
             };
 
@@ -141,10 +153,11 @@ public class FuelEconomyActivity extends AppCompatActivity {
         views = new FuelEconomyViews(this);
         log.info("Views initialized");
 
-        dataManager = new FuelEconomyDataManager();
+        dataManager = new FuelEconomyDataManager(Clock.SYSTEM); // the value store's clock
         fuelEconomyPreferences = new FuelEconomyPreferences(this);
         vehicleManager = VehicleManager.getInstance(this);
         fuelRate = new FuelRateModel(obd, fuelEconomyPreferences, vehicleManager);
+        tracker = new FuelEconomyTracker(obd, fuelRate::fuelRateGalH, dataManager, vehicleManager.getCurrentVIN());
         tankCapacity = new TankCapacity(this, vehicleManager, new VehiclePreferences(this), new TankCapacity.Host() {
             @Override
             public void showSnackbar(String message, int duration) {
@@ -366,42 +379,26 @@ public class FuelEconomyActivity extends AppCompatActivity {
     }
 
     /**
-     * Fuel flow, instant and average MPG, chart and range from the current readings. Paused below 1 mph.
+     * Fuel flow, instant and average MPG, chart and range from the current readings. MPG is paused
+     * below 1 mph.
      */
     private void updateMPGCalculation() {
-        float speed = obd.speedMph();
-        float rpm = obd.rpm();
-        float engineLoad = obd.engineLoad();
-
-        if (speed < 1.0f) {
-            return;
-        }
-
-        float estimatedFuelRateGalH = fuelRate.fuelRateGalH(rpm, engineLoad, speed);
-        views.showFuelFlow(estimatedFuelRateGalH);
-
-        if (estimatedFuelRateGalH > 0.01f) {
-            // Cap unrealistic values (sometimes calculations go wild)
-            float instantMpg = Math.min(Math.max(speed / estimatedFuelRateGalH, 5f), 99f);
-            views.showInstantMpg(instantMpg);
-
-            dataManager.addDataPoint(instantMpg);
-
-            HistoricalData historical = dataManager.getHistoricalData();
-            float avgMpg = historical.mediumAverage;
-            if (avgMpg > 0) {
-                views.showAverageMpg(avgMpg);
-            }
-
-            views.showHistory(historical);
-            updateRange(avgMpg > 0 ? avgMpg : instantMpg);
-        }
+        FuelEconomyTracker.Reading reading = tracker.update();
+        views.showFuelFlow(reading.fuelFlowGalH);
+        views.showInstantMpg(reading.instantMpg);
+        views.showAverageMpg(reading.averageMpg());
+        views.showHistory(reading.history);
+        updateRange(reading.rangeMpg());
     }
 
-    private void updateRange(float avgMpg) {
+    private void updateRange(float mpg) {
+        if (Float.isNaN(mpg)) {
+            views.showRange(Float.NaN);
+            return;
+        }
         try {
             float remainingFuel = (views.fuelLevel() / 100f) * tankCapacity.gallons();
-            views.showRange(remainingFuel * avgMpg);
+            views.showRange(remainingFuel * mpg);
         } catch (Exception e) {
             log.warning("Error calculating range: " + e.getMessage());
         }

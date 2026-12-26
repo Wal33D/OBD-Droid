@@ -556,11 +556,14 @@ public class EmissionsActivity extends AppCompatActivity {
             // Draw summary
             canvas.drawText("Emissions Test Readiness Summary", 50, y, headingPaint);
             y += 30;
-            canvas.drawText("Available Monitors: " + readiness.availableCount, 70, y, bodyPaint);
+            canvas.drawText("Available Monitors: "
+                + EmissionsReportGenerator.formatCount(readiness, readiness.availableCount), 70, y, bodyPaint);
             y += 20;
-            canvas.drawText("Ready Monitors: " + readiness.readyCount, 70, y, bodyPaint);
+            canvas.drawText("Ready Monitors: "
+                + EmissionsReportGenerator.formatCount(readiness, readiness.readyCount), 70, y, bodyPaint);
             y += 20;
-            canvas.drawText("Monitors Needing Drive Cycle: " + readiness.notReadyCount, 70, y, bodyPaint);
+            canvas.drawText("Monitors Needing Drive Cycle: "
+                + EmissionsReportGenerator.formatCount(readiness, readiness.notReadyCount), 70, y, bodyPaint);
             y += 40;
 
             // Draw readiness indicator
@@ -591,12 +594,23 @@ public class EmissionsActivity extends AppCompatActivity {
                 y += 15;
 
                 // Status
-                String status = monitor.isAvailable ? (monitor.isReady ? "Ready ✓" : "Not Ready") : "Not Equipped";
+                String status;
                 Paint statusTextPaint = new Paint(labelPaint);
-                if (monitor.isReady) {
-                    statusTextPaint.setColor(Color.rgb(76, 175, 80));
-                } else if (monitor.isAvailable) {
-                    statusTextPaint.setColor(Color.rgb(255, 152, 0));
+                switch (monitor.getState()) {
+                    case READY:
+                        status = "Ready ✓";
+                        statusTextPaint.setColor(Color.rgb(76, 175, 80));
+                        break;
+                    case NOT_READY:
+                        status = "Not Ready";
+                        statusTextPaint.setColor(Color.rgb(255, 152, 0));
+                        break;
+                    case NOT_EQUIPPED:
+                        status = "Not Equipped";
+                        break;
+                    default:
+                        status = "Unknown";
+                        break;
                 }
                 canvas.drawText("Status: " + status, 90, y, statusTextPaint);
                 y += 15;
@@ -807,7 +821,19 @@ public class EmissionsActivity extends AppCompatActivity {
         nameText.setText(monitor.name);
 
         // Set status
-        if (!monitor.isAvailable) {
+        if (monitor.getState() == MonitorData.State.UNKNOWN) {
+            // PID 01 was not read: show the counts, if any, but no readiness
+            statusIndicator.setBackgroundColor(COLOR_UNKNOWN);
+            statusText.setText(R.string.emissions_readiness_unknown);
+            statusText.setTextColor(COLOR_UNKNOWN);
+            if (monitor.conditions > 0) {
+                performanceText.setText(String.format(Locale.getDefault(), "%s (%,d / %,d)",
+                    monitor.getPercentageDisplay(), monitor.completions, monitor.conditions));
+            } else {
+                performanceText.setVisibility(View.GONE);
+            }
+            performanceBar.setVisibility(View.GONE);
+        } else if (!monitor.isAvailable) {
             statusIndicator.setBackgroundColor(COLOR_UNKNOWN);
             statusText.setText(R.string.emissions_not_equipped);
             performanceText.setVisibility(View.GONE);

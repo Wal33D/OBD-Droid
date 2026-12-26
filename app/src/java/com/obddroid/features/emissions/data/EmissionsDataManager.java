@@ -215,6 +215,7 @@ public class EmissionsDataManager {
      */
     private void recompute() {
         for (MonitorData monitor : monitorDataMap.values()) {
+            monitor.readinessKnown = false;
             monitor.isAvailable = false;
             monitor.isReady = false;
             monitor.conditions = 0;
@@ -288,7 +289,7 @@ public class EmissionsDataManager {
     }
 
     /**
-     * Get summary statistics
+     * Get summary statistics. Monitors of unknown readiness count as neither ready nor not ready.
      *
      * @return Summary object with counts and status
      */
@@ -300,11 +301,11 @@ public class EmissionsDataManager {
         for (MonitorData monitor : monitorDataMap.values()) {
             if (monitor.isAvailable) {
                 available++;
-                if (monitor.isReady) {
-                    ready++;
-                } else {
-                    notReady++;
-                }
+            }
+            if (monitor.getState() == MonitorData.State.READY) {
+                ready++;
+            } else if (monitor.getState() == MonitorData.State.NOT_READY) {
+                notReady++;
             }
         }
 

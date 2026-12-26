@@ -8,7 +8,11 @@ package com.obddroid.features.emissions.data;
  */
 public class MonitorData {
 
+    /** What may be said about the monitor. Only PID 01 can tell more than UNKNOWN. */
+    public enum State { UNKNOWN, NOT_EQUIPPED, NOT_READY, READY }
+
     public String name;
+    public boolean readinessKnown;  // PID 01 was read; without it isReady says nothing
     public boolean isReady;
     public boolean isAvailable;
     public int conditions;      // IUMPR: Number of times conditions were met
@@ -16,10 +20,30 @@ public class MonitorData {
 
     public MonitorData(String name) {
         this.name = name;
+        this.readinessKnown = false;
         this.isReady = false;
         this.isAvailable = false;  // Default to NOT available - only mark available when we find data
         this.conditions = 0;
         this.completions = 0;
+    }
+
+    /** The readiness to show; UNKNOWN until PID 01 was read, whatever the counters say. */
+    public State getState() {
+        if (!readinessKnown) {
+            return State.UNKNOWN;
+        }
+        if (!isAvailable) {
+            return State.NOT_EQUIPPED;
+        }
+        return isReady ? State.READY : State.NOT_READY;
+    }
+
+    /**
+     * Whether the vehicle has the monitor, or null when that is unknown: counts show that it does,
+     * but only PID 01 can say that it does not.
+     */
+    public Boolean getAvailability() {
+        return readinessKnown || isAvailable ? isAvailable : null;
     }
 
     /**
@@ -57,7 +81,7 @@ public class MonitorData {
     /**
      * Get IUMPR quality indicator for regulatory compliance
      * NOTE: This is DIFFERENT from emissions readiness!
-     * - Emissions Ready: Needs ≥1 completion
+     * - Emissions Ready: Completed since the codes were last cleared, which only PID 01 tells
      * - IUMPR Quality: Measures how frequently the monitor runs
      *
      * @return Quality indicator string or null if no completions

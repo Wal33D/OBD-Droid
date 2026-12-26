@@ -34,17 +34,21 @@ public class EmissionsCalculator {
     public static class ReadinessStatus {
         public final Verdict verdict;
         public final boolean isReady;
+        /** False until PID 01 was read; the monitor counts are then unknown and must not be shown. */
+        public final boolean countsKnown;
         public final int availableCount;
         public final int readyCount;
         public final int notReadyCount;
         public final int dtcCount;
 
-        ReadinessStatus(Verdict verdict, int availableCount, int readyCount, int dtcCount) {
+        ReadinessStatus(Verdict verdict, boolean countsKnown, int availableCount, int readyCount,
+                        int notReadyCount, int dtcCount) {
             this.verdict = verdict;
             this.isReady = verdict == Verdict.READY;
+            this.countsKnown = countsKnown;
             this.availableCount = availableCount;
             this.readyCount = readyCount;
-            this.notReadyCount = availableCount - readyCount;
+            this.notReadyCount = notReadyCount;
             this.dtcCount = dtcCount;
         }
 
@@ -121,14 +125,17 @@ public class EmissionsCalculator {
                                                      boolean readinessKnown, boolean milOn, int dtcCount) {
         int availableCount = 0;
         int readyCount = 0;
+        int notReadyCount = 0;
 
         // Count available and ready monitors
         for (MonitorData monitor : monitorDataMap.values()) {
             if (monitor.isAvailable) {
                 availableCount++;
-                if (monitor.isReady) {
-                    readyCount++;
-                }
+            }
+            if (monitor.getState() == MonitorData.State.READY) {
+                readyCount++;
+            } else if (monitor.getState() == MonitorData.State.NOT_READY) {
+                notReadyCount++;
             }
         }
 
@@ -139,12 +146,12 @@ public class EmissionsCalculator {
             verdict = Verdict.NO_DATA;
         } else if (!readinessKnown) {
             verdict = Verdict.LIGHT_NOT_READ;
-        } else if (availableCount - readyCount > 1) {
+        } else if (notReadyCount > 1) {
             verdict = Verdict.NOT_READY;
         } else {
             verdict = Verdict.READY;
         }
-        return new ReadinessStatus(verdict, availableCount, readyCount, dtcCount);
+        return new ReadinessStatus(verdict, readinessKnown, availableCount, readyCount, notReadyCount, dtcCount);
     }
 
     /**

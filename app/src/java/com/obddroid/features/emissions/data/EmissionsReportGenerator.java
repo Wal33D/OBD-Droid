@@ -22,6 +22,9 @@ import java.util.Map;
  */
 public class EmissionsReportGenerator {
 
+    /** Written for what only PID 01 can tell when it was not read. JSON has null instead. */
+    private static final String UNKNOWN = "Unknown";
+
     /**
      * Generate CSV report content
      *
@@ -42,8 +45,9 @@ public class EmissionsReportGenerator {
         csv.append(String.format(Locale.US, "Data Read,%s\n", formatReadAt(data)));
         csv.append(String.format(Locale.US, "Status,%s\n", status.getStatusText()));
         csv.append(String.format(Locale.US,
-                "Available Monitors,%d\nReady Monitors,%d\nMonitors Needing Drive Cycle,%d\n\n",
-                status.availableCount, status.readyCount, status.notReadyCount));
+                "Available Monitors,%s\nReady Monitors,%s\nMonitors Needing Drive Cycle,%s\n\n",
+                formatCount(status, status.availableCount), formatCount(status, status.readyCount),
+                formatCount(status, status.notReadyCount)));
         csv.append("Monitor,Available,Ready,Completions,Conditions,Completion %,IUMPR Quality\n");
 
         // Monitor data rows
@@ -63,8 +67,8 @@ public class EmissionsReportGenerator {
             csv.append(String.format(Locale.US,
                     "\"%s\",%s,%s,%d,%d,%s,%s\n",
                     monitor.name,
-                    monitor.isAvailable ? "Yes" : "No",
-                    monitor.isReady ? "Yes" : "No",
+                    formatYesNo(monitor.getAvailability()),
+                    formatYesNo(readyOrNull(monitor)),
                     monitor.completions,
                     monitor.conditions,
                     completionPercent,
@@ -97,9 +101,9 @@ public class EmissionsReportGenerator {
 
         // Summary section
         JSONObject summary = new JSONObject();
-        summary.put("available_monitors", status.availableCount);
-        summary.put("ready_monitors", status.readyCount);
-        summary.put("not_ready_monitors", status.notReadyCount);
+        summary.put("available_monitors", orNull(status.countsKnown ? status.availableCount : null));
+        summary.put("ready_monitors", orNull(status.countsKnown ? status.readyCount : null));
+        summary.put("not_ready_monitors", orNull(status.countsKnown ? status.notReadyCount : null));
         summary.put("is_ready_for_test", status.isReady);
         summary.put("status", status.getStatusText());
         if (data.hasReadiness()) {
@@ -115,8 +119,8 @@ public class EmissionsReportGenerator {
 
             JSONObject monitorObj = new JSONObject();
             monitorObj.put("name", monitor.name);
-            monitorObj.put("available", monitor.isAvailable);
-            monitorObj.put("ready", monitor.isReady);
+            monitorObj.put("available", orNull(monitor.getAvailability()));
+            monitorObj.put("ready", orNull(readyOrNull(monitor)));
             monitorObj.put("completions", monitor.completions);
             monitorObj.put("conditions", monitor.conditions);
             monitorObj.put("completion_percentage", monitor.getPercentageDisplay());
@@ -129,6 +133,25 @@ public class EmissionsReportGenerator {
         root.put("monitors", monitorsArray);
 
         return root;
+    }
+
+    /** A monitor count for a report; "Unknown" until PID 01 was read. */
+    public static String formatCount(EmissionsCalculator.ReadinessStatus status, int count) {
+        return status.countsKnown ? String.valueOf(count) : UNKNOWN;
+    }
+
+    private static String formatYesNo(Boolean value) {
+        return value == null ? UNKNOWN : value ? "Yes" : "No";
+    }
+
+    /** Null when the readiness is unknown. */
+    private static Boolean readyOrNull(MonitorData monitor) {
+        return monitor.readinessKnown ? monitor.isReady : null;
+    }
+
+    /** An unknown value stays in the JSON as an explicit null; put() would drop the key. */
+    private static Object orNull(Object value) {
+        return value == null ? JSONObject.NULL : value;
     }
 
     /** When the vehicle gave the data, which can be long before the export; "" when it never did. */

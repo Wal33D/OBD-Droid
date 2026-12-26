@@ -7,6 +7,7 @@ import static org.junit.Assert.assertTrue;
 import com.obddroid.link.decode.MonitorStatus;
 import com.obddroid.link.decode.VehicleInfo;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.junit.Test;
@@ -119,5 +120,90 @@ public class EmissionsVerdictTest {
         EmissionsDataManager data = new EmissionsDataManager();
         data.setIumprCounters(VehicleInfo.IPT_SPARK, EmissionsDataParserTest.sparkCounters());
         assertLightNotRead(data);
+    }
+
+    /** The cards show the state; nothing in it may claim a readiness that was not read. */
+    @Test
+    public void countersOnlyLeaveEveryCardUnknown() {
+        EmissionsDataManager data = new EmissionsDataManager();
+        data.setIumprCounters(VehicleInfo.IPT_SPARK, EmissionsDataParserTest.sparkCounters());
+        for (MonitorData monitor : data.getMonitorDataMap().values()) {
+            assertEquals(monitor.name, MonitorData.State.UNKNOWN, monitor.getState());
+        }
+
+        data.setReadiness(Collections.singletonList(MonitorStatus.decode(ONE_INCOMPLETE, false)));
+        assertEquals(MonitorData.State.READY, data.getMonitor("MISFIRE").getState());
+        assertEquals(MonitorData.State.NOT_READY, data.getMonitor("CATALYST").getState());
+        assertEquals(MonitorData.State.NOT_EQUIPPED, data.getMonitor("EVAP").getState());
+
+        data.setReadiness(Collections.emptyList());
+        assertEquals(MonitorData.State.UNKNOWN, data.getMonitor("CATALYST").getState());
+        assertEquals(MonitorData.State.UNKNOWN, data.getMonitor("EVAP").getState());
+    }
+
+    @Test
+    public void countersOnlyLeaveTheCsvRowsAndCountsUnknown() {
+        EmissionsDataManager data = new EmissionsDataManager();
+        data.setIumprCounters(VehicleInfo.IPT_SPARK, EmissionsDataParserTest.sparkCounters());
+
+        String csv = EmissionsReportGenerator.generateCSV(data);
+        assertTrue(csv, csv.contains("\nAvailable Monitors,Unknown\nReady Monitors,Unknown\n"
+            + "Monitors Needing Drive Cycle,Unknown\n"));
+        // Counts show that the catalyst monitor is there; without any, EGR may be there or not.
+        assertTrue(csv, csv.contains("\"Misfire Detection\",Yes,Unknown,100,100,"));
+        assertTrue(csv, csv.contains("\"Catalyst Efficiency\",Yes,Unknown,15,100,"));
+        assertTrue(csv, csv.contains("\"EGR System\",Unknown,Unknown,0,0,"));
+
+        data.setReadiness(Collections.singletonList(MonitorStatus.decode(ONE_INCOMPLETE, false)));
+        csv = EmissionsReportGenerator.generateCSV(data);
+        assertTrue(csv, csv.contains("\nAvailable Monitors,4\nReady Monitors,3\nMonitors Needing Drive Cycle,1\n"));
+        assertTrue(csv, csv.contains("\"Misfire Detection\",Yes,Yes,"));
+        assertTrue(csv, csv.contains("\"Catalyst Efficiency\",Yes,No,"));
+        assertTrue(csv, csv.contains("\"EGR System\",No,No,"));
+    }
+
+    @Test
+    public void countersOnlyLeaveTheJsonRowsAndCountsNull() throws JSONException {
+        EmissionsDataManager data = new EmissionsDataManager();
+        data.setIumprCounters(VehicleInfo.IPT_SPARK, EmissionsDataParserTest.sparkCounters());
+
+        JSONObject root = EmissionsReportGenerator.generateJSON(data);
+        JSONObject summary = root.getJSONObject("summary");
+        for (String key : new String[]{"available_monitors", "ready_monitors", "not_ready_monitors"}) {
+            assertTrue(key, summary.has(key) && summary.isNull(key));
+        }
+        JSONArray monitors = root.getJSONArray("monitors");
+        assertEquals(9, monitors.length());
+        for (int i = 0; i < monitors.length(); i++) {
+            JSONObject monitor = monitors.getJSONObject(i);
+            assertTrue(monitor.toString(), monitor.has("ready") && monitor.isNull("ready"));
+            if (monitor.getInt("conditions") > 0) {
+                assertTrue(monitor.toString(), monitor.getBoolean("available"));
+            } else {
+                assertTrue(monitor.toString(), monitor.has("available") && monitor.isNull("available"));
+            }
+        }
+
+        data.setReadiness(Collections.singletonList(MonitorStatus.decode(ONE_INCOMPLETE, false)));
+        root = EmissionsReportGenerator.generateJSON(data);
+        summary = root.getJSONObject("summary");
+        assertEquals(4, summary.getInt("available_monitors"));
+        assertEquals(3, summary.getInt("ready_monitors"));
+        assertEquals(1, summary.getInt("not_ready_monitors"));
+        assertTrue(root.getJSONArray("monitors").getJSONObject(0).getBoolean("ready"));
+        assertFalse(root.getJSONArray("monitors").getJSONObject(3).getBoolean("ready"));
+    }
+
+    @Test
+    public void countersOnlyCountNoMonitorAsReadyOrNotReady() {
+        EmissionsDataManager data = new EmissionsDataManager();
+        data.setIumprCounters(VehicleInfo.IPT_SPARK, EmissionsDataParserTest.sparkCounters());
+
+        EmissionsCalculator.ReadinessStatus status = EmissionsCalculator.calculateReadiness(data);
+        assertFalse(status.countsKnown);
+        assertEquals(0, status.readyCount);
+        assertEquals(0, status.notReadyCount);
+        assertEquals(0, data.getSummary().readyCount);
+        assertEquals(0, data.getSummary().notReadyCount);
     }
 }

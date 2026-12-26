@@ -1,6 +1,7 @@
 package com.obddroid.ui.activities;
 
 import com.obddroid.R;
+import com.obddroid.connection.ConnectionEnd;
 import com.obddroid.connection.ConnectionState;
 import com.obddroid.connection.VehicleStatus;
 import com.obddroid.ui.model.OperatingMode;
@@ -34,17 +35,17 @@ final class HomeStatus {
     }
 
     /**
-     * What a connection that ends without the user asking is called, by how far it got. The link
-     * tells the three apart in the message it shows (unable to connect, the adapter did not
-     * respond, connection lost); the subtitle under that message says the same. In the order a
-     * connection passes through them.
+     * What a connection that ends without the user asking is called. The link tells the three
+     * apart in the message it shows (unable to connect, the adapter did not respond, connection
+     * lost) and in its {@link ConnectionEnd}; the subtitle under that message says the same. From
+     * a link that does not tell, the name goes by how far the connection got, in this order.
      */
     enum Drop {
         /** The adapter connection never opened. */
         NEVER_OPENED(Line.CONNECT_FAILED),
-        /** It opened, and the adapter never got through its setup. */
+        /** It opened, and the adapter did not answer its setup. */
         ADAPTER_SILENT(Line.ADAPTER_SILENT),
-        /** The adapter was ready: a connection that was up is gone. */
+        /** A connection that was open is gone. */
         LOST(Line.LINK_LOST);
 
         final Line line;
@@ -125,5 +126,23 @@ final class HomeStatus {
         }
         // Being set up, the adapter has not answered for good yet; every later status needs it ready.
         return status == VehicleStatus.INITIALIZING ? Drop.ADAPTER_SILENT : Drop.LOST;
+    }
+
+    /**
+     * What the link's own account of a connection's end is called here.
+     *
+     * @return null when the link has nothing to tell
+     */
+    static Drop dropOf(ConnectionEnd end) {
+        switch (end) {
+            case NEVER_OPENED:
+                return Drop.NEVER_OPENED;
+            case ADAPTER_SILENT:
+                return Drop.ADAPTER_SILENT;
+            case LOST:
+                return Drop.LOST;
+            default:
+                return null;
+        }
     }
 }

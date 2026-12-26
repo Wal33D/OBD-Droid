@@ -280,12 +280,15 @@ question 4.
 | NO_VEHICLE_DATA | no answer from the vehicle (suggest ignition on) |
 | LINK_LOST | connection lost |
 | the adapter connection never opened | could not connect to the adapter |
-| it opened, and the adapter never got through its setup | the adapter did not respond |
+| it opened, and the adapter did not answer its setup | the adapter did not respond |
 
 The last three rows are the ways a connection ends without the user asking. The link shows a
 message for each (unable to connect, the adapter did not respond, connection lost), and the
-subtitle says the same as that message. The screen names the end by how far it saw the
-connection get; an end it did not see (it was not in front) is "connection lost".
+subtitle says the same as that message. The link keeps how the connection ended
+(`LinkService.connectionEnd()`), and the screen reads it, also for an end it did not see (it was
+not in front). A connection that fails while the adapter is being set up is "connection lost".
+Only when the link has nothing to tell does the screen name the end by how far it saw the
+connection get, and an end it did not see "connection lost".
 
 Rules kept from `MainConnectionState`: in demo mode the adapter status is not shown;
 while fault codes are on screen, NO_DATA and CONNECTING keep the last good status;

@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import com.obddroid.connection.ConnectionEnd;
 import com.obddroid.connection.ConnectionMedium;
 import com.obddroid.connection.ConnectionState;
 import com.obddroid.connection.VehicleStatus;
@@ -38,6 +39,8 @@ public class HomeConnectorTest {
     static final class FakeLink implements HomeConnector.Link {
         final List<String> calls = new ArrayList<>();
         ConnectionState state = ConnectionState.NONE;
+        /** NONE plays a link that does not tell how a connection ended. */
+        ConnectionEnd end = ConnectionEnd.NONE;
         boolean demo;
         boolean usbPortChosen = true;
         /** False plays a phone without Bluetooth, or an address the phone does not accept. */
@@ -66,6 +69,7 @@ public class HomeConnectorTest {
         @Override public void stopDemo() { calls.add("stopDemo"); demo = false; }
         @Override public void disconnect() { calls.add("disconnect"); state = ConnectionState.OFFLINE; }
         @Override public ConnectionState state() { return state; }
+        @Override public ConnectionEnd connectionEnd() { return end; }
         @Override public boolean isDemoRunning() { return demo; }
     }
 
@@ -383,6 +387,90 @@ public class HomeConnectorTest {
         assertEquals(HomeStatus.Drop.NEVER_OPENED, session.drop());
     }
 
+    // ---- obd-si8r: the link says how the connection ended ---------------------------------------
+
+    /** A Bluetooth connection the screen saw open, with the adapter's setup running. */
+    private void connectUntilAdapterSetup() {
+        connector.onPickerResult("BLUETOOTH", "00:11:22:33:44:55", null, 0);
+        connector.onConnectionState(ConnectionState.CONNECTING);
+        link.state = ConnectionState.CONNECTED;
+        connector.onConnectionState(ConnectionState.CONNECTED);
+        connector.onVehicleStatus(VehicleStatus.INITIALIZING);
+    }
+
+    /** The link ends while the screen is away; the screen comes back and handles it. */
+    private void endUnheardAndReturn(ConnectionEnd end) {
+        link.state = ConnectionState.OFFLINE;
+        link.end = end;
+        HomeConnector.Missed missed = connector.catchUp(VehicleStatus.DISCONNECTED);
+        assertEquals(ConnectionState.OFFLINE, missed.state);
+        assertTrue(connector.onConnectionState(missed.state));
+        assertTrue(session.isLinkLost());
+    }
+
+    @Test
+    public void aTransportThatFailsDuringTheAdapterSetupIsALostConnection() {
+        connectUntilAdapterSetup();
+        link.state = ConnectionState.OFFLINE;
+        link.end = ConnectionEnd.LOST;
+        assertTrue(connector.onConnectionState(ConnectionState.OFFLINE));
+        connector.onVehicleStatus(VehicleStatus.DISCONNECTED);
+
+        assertEquals(HomeStatus.Line.LINK_LOST, subtitle());
+    }
+
+    @Test
+    public void aConnectThatNeverOpenedUnheardIsAFailedConnectOnReturn() {
+        connector.onPickerResult("NETWORK", null, "192.168.0.10", 0);
+        connector.onConnectionState(ConnectionState.CONNECTING);
+        endUnheardAndReturn(ConnectionEnd.NEVER_OPENED);
+
+        assertEquals(HomeStatus.Line.CONNECT_FAILED, subtitle());
+    }
+
+    @Test
+    public void anAdapterThatStayedSilentUnheardIsNamedOnReturn() {
+        connector.onPickerResult("BLUETOOTH", "00:11:22:33:44:55", null, 0);
+        // It opened and fell silent while the screen was away.
+        connector.onConnectionState(ConnectionState.CONNECTING);
+        endUnheardAndReturn(ConnectionEnd.ADAPTER_SILENT);
+
+        assertEquals(HomeStatus.Line.ADAPTER_SILENT, subtitle());
+    }
+
+    @Test
+    public void aConnectionLostUnheardIsLostOnReturn() {
+        connectUntilAdapterSetup();
+        endUnheardAndReturn(ConnectionEnd.LOST);
+
+        assertEquals(HomeStatus.Line.LINK_LOST, subtitle());
+    }
+
+    @Test
+    public void whatTheLinkSaysAlsoTakesBackWhatTheScreenSaw() {
+        connectUntilAdapterSetup();
+        connector.onVehicleStatus(VehicleStatus.ADAPTER_READY);
+        assertEquals(HomeStatus.Drop.LOST, session.drop());
+        link.state = ConnectionState.OFFLINE;
+        link.end = ConnectionEnd.ADAPTER_SILENT;
+        assertTrue(connector.onConnectionState(ConnectionState.OFFLINE));
+
+        assertEquals(HomeStatus.Line.ADAPTER_SILENT, subtitle());
+    }
+
+    @Test
+    public void aLinkWithNothingToTellLeavesTheNameToWhatTheScreenSaw() {
+        connectUntilAdapterSetup();
+        link.state = ConnectionState.OFFLINE;
+        link.end = ConnectionEnd.NONE;
+        assertTrue(connector.onConnectionState(ConnectionState.OFFLINE));
+        assertEquals(HomeStatus.Line.ADAPTER_SILENT, subtitle());
+
+        connectUntilAdapterSetup();
+        endUnheardAndReturn(ConnectionEnd.NONE);
+        assertEquals(HomeStatus.Line.LINK_LOST, subtitle());
+    }
+
     // ---- ui-spec 3.1: the screen comes back and reads the link again (obd-6vd) -----------------
 
     @Test
@@ -431,7 +519,7 @@ public class HomeConnectorTest {
     }
 
     @Test
-    public void aConnectThatFailedWhileTheScreenWasAwayIsLostOnReturn() {
+    public void anUnheardEndTheLinkDoesNotNameIsLostOnReturn() {
         connector.onPickerResult("NETWORK", null, "192.168.0.10", 0);
         // Back from the picker: the link is opening, read on resume before any event.
         HomeConnector.Missed opening = connector.catchUp(VehicleStatus.DISCONNECTED);

@@ -35,6 +35,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.hoho.android.usbserial.driver.UsbSerialPort;
 import com.obddroid.R;
+import com.obddroid.connection.ConnectionEnd;
 import com.obddroid.connection.ConnectionMedium;
 import com.obddroid.connection.ConnectionState;
 import com.obddroid.connection.LinkService;
@@ -758,6 +759,11 @@ public class HomeActivity extends AppCompatActivity {
         @Override
         public ConnectionState state() {
             return LinkService.get().state();
+        }
+
+        @Override
+        public ConnectionEnd connectionEnd() {
+            return LinkService.get().connectionEnd();
         }
 
         @Override

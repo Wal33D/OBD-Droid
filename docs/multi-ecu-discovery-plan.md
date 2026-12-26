@@ -78,6 +78,8 @@ Persist the capability profile so scanning logic can branch accordingly.
 
 - Serialize events as newline-delimited JSON (`.ndjson`) saved under
   `Android/data/.../logs/discovery/<timestamp>.json` for easy ingestion.
+  As built: debug builds only, the last 10 sessions, with the VIN masked. Release builds
+  write no file and delete the ones that earlier versions left.
 
 ### Real-Time Debug Stream
 

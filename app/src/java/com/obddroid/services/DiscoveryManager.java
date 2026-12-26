@@ -7,12 +7,14 @@ import android.util.Log;
 
 import androidx.annotation.Nullable;
 
+import com.obddroid.BuildConfig;
 import com.obddroid.connection.VehicleStatus;
 import com.obddroid.connection.LinkService;
 import com.obddroid.connection.ObdLink;
 import com.obddroid.ecu.EcuInfo;
 import com.obddroid.ecu.EcuManager;
 import com.obddroid.services.VehicleManager;
+import com.obddroid.utils.VinMask;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -24,6 +26,7 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.io.Writer;
 import java.text.SimpleDateFormat;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashSet;
@@ -40,6 +43,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * Unified Discovery System
  * Coordinates ECU discovery logging so testers can gather consistent datasets across vehicles.
  * Combines event types, event data, log writing, and discovery management.
+ * Only debug builds write the events to files, the last {@link DiscoveryLogWriter#MAX_FILES}
+ * sessions of them and with the VIN masked (obd-5snh).
  */
 public final class DiscoveryManager implements EcuManager.EcuManagerListener,
         VehicleManager.VehicleChangeListener {
@@ -121,21 +126,65 @@ public final class DiscoveryManager implements EcuManager.EcuManagerListener,
     }
 
     /**
-     * Writes discovery events to newline-delimited JSON on disk.
+     * Writes discovery events to newline-delimited JSON on disk, one file for each session.
      */
     static final class DiscoveryLogWriter implements AutoCloseable {
+
+        static final int MAX_FILES = 10;
+        private static final String FOLDER = "logs/discovery";
+        private static final String SUFFIX = ".jsonl";
 
         private final File logFile;
         private final Writer writer;
         private final Object lock = new Object();
 
         DiscoveryLogWriter(Context context, String sessionId) throws IOException {
-            File baseDir = new File(context.getExternalFilesDir(null), "logs/discovery");
+            File baseDir = new File(context.getExternalFilesDir(null), FOLDER);
             if (!baseDir.exists() && !baseDir.mkdirs()) {
                 throw new IOException("Unable to create discovery log directory: " + baseDir.getAbsolutePath());
             }
-            logFile = new File(baseDir, sessionId + ".jsonl");
+            logFile = new File(baseDir, sessionId + SUFFIX);
             writer = new BufferedWriter(new FileWriter(logFile, true));
+            deleteOlderFiles(baseDir);
+        }
+
+        /** Leaves this session's file and the newest others, {@link #MAX_FILES} in all. */
+        private void deleteOlderFiles(File folder) {
+            File[] others = folder.listFiles((dir, name) ->
+                name.endsWith(SUFFIX) && !name.equals(logFile.getName()));
+            if (others == null) {
+                return;
+            }
+            Arrays.sort(others); // the names begin with the date and time
+            for (int i = 0; i <= others.length - MAX_FILES; i++) {
+                delete(others[i]);
+            }
+        }
+
+        /** Deletes every discovery log file, and the folder. */
+        static void deleteAll(Context context) {
+            File external = context.getExternalFilesDir(null);
+            if (external == null) {
+                return; // storage not there now; the next start of the app tries again
+            }
+            File folder = new File(external, FOLDER);
+            File[] files = folder.listFiles((dir, name) -> name.endsWith(SUFFIX));
+            if (files == null) {
+                return;
+            }
+            for (File file : files) {
+                delete(file);
+            }
+            // Neither goes while something else is in it.
+            if (folder.delete()) {
+                folder.getParentFile().delete();
+            }
+        }
+
+        private static void delete(File file) {
+            if (!file.delete()) {
+                Log.w(TAG, "Could not delete discovery log " + file.getName());
+            }
         }
 
         File getLogFile() {
@@ -190,6 +239,9 @@ public final class DiscoveryManager implements EcuManager.EcuManagerListener,
     private final AtomicBoolean initialized = new AtomicBoolean(false);
     private final AtomicBoolean sessionActive = new AtomicBoolean(false);
 
+    /** Whether sessions are written to files. Tests change it. */
+    boolean writesFiles = BuildConfig.DEBUG;
+
     private Context appContext;
     private String sessionId;
     private DiscoveryLogWriter logWriter;
@@ -211,12 +263,27 @@ public final class DiscoveryManager implements EcuManager.EcuManagerListener,
     // PUBLIC API
     // ═══════════════════════════════════════════════════════════════════════════════
 
+    /**
+     * Deletes the files that earlier versions left behind, in a build that writes none. They hold
+     * full VINs. Once they are gone there is no folder and this does nothing.
+     */
+    public static void deleteLeftoverLogs(Context context) {
+        if (!BuildConfig.DEBUG) {
+            new Thread(() -> DiscoveryLogWriter.deleteAll(context), "discovery-log-cleanup").start();
+        }
+    }
+
     public void initialize(Context context) {
         if (initialized.get()) {
             return;
         }
+        initialize(context, VehicleManager.getInstance(context.getApplicationContext()));
+    }
+
+    /** With the vehicle manager given, so that a test needs no VIN database. */
+    void initialize(Context context, VehicleManager vehicles) {
         appContext = context.getApplicationContext();
-        VehicleManager.getInstance(appContext).addListener(this);
+        vehicles.addListener(this);
         initialized.set(true);
     }
 
@@ -234,12 +301,14 @@ public final class DiscoveryManager implements EcuManager.EcuManagerListener,
         discoveredAddresses.clear();
         ecuSnapshots.clear();
 
-        try {
-            logWriter = new DiscoveryLogWriter(appContext, sessionId);
-        } catch (IOException ioException) {
-            Log.e(TAG, "Unable to open discovery log file", ioException);
-            sessionId = null;
-            return;
+        if (writesFiles) {
+            try {
+                logWriter = new DiscoveryLogWriter(appContext, sessionId);
+            } catch (IOException ioException) {
+                Log.e(TAG, "Unable to open discovery log file", ioException);
+                sessionId = null;
+                return;
+            }
         }
 
         sessionActive.set(true);
@@ -455,22 +524,21 @@ public final class DiscoveryManager implements EcuManager.EcuManagerListener,
                              String message,
                              @Nullable Integer ecuAddress,
                              @Nullable JSONObject payload) {
-        if (!sessionActive.get() || logWriter == null || sessionId == null) {
+        if (!sessionActive.get() || sessionId == null) {
             return;
         }
         DiscoveryEvent event = new DiscoveryEvent(sessionId, type, message, ecuAddress, payload);
         // Capture logWriter reference to avoid race condition with endSession()
         final DiscoveryLogWriter writer = logWriter;
-        ExecutorService exec = ensureExecutor();
-        exec.execute(() -> {
-            if (writer != null) {
+        if (writer != null) {
+            ensureExecutor().execute(() -> {
                 try {
                     writer.writeEvent(event);
                 } catch (IOException e) {
                     Log.e(TAG, "Failed to persist discovery event", e);
                 }
-            }
-        });
+            });
+        }
         Log.i(TAG, event.toLogcatString());
     }
 
@@ -558,7 +626,7 @@ public final class DiscoveryManager implements EcuManager.EcuManagerListener,
         }
         try {
             JSONObject data = new JSONObject();
-            data.put("vin", vin);
+            data.put("vin", VinMask.mask(vin));
             recordEvent(DiscoveryEventType.VEHICLE_ID, "VIN detected", null, data);
         } catch (JSONException e) {
             Log.w(TAG, "Failed to encode VIN event", e);

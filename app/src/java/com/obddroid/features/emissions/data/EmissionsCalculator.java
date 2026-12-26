@@ -8,6 +8,7 @@ import java.util.Map;
  *
  * The one place that decides the verdict; the screen and every export show the same one:
  * - A check engine light (MIL) that is on fails an OBD inspection, whatever the monitors say
+ * - Without an answer to PID 01 the light is unknown, so there is no verdict on the test
  * - EPA readiness guideline for 2001+ vehicles: no more than 1 monitor may be "not ready"
  *
  * This class has no Android dependencies and can be unit tested independently.
@@ -18,6 +19,8 @@ public class EmissionsCalculator {
     public enum Verdict {
         /** Nothing read yet. */
         NO_DATA,
+        /** Only in-use counters were read; PID 01, which has the light and the readiness, was not. */
+        LIGHT_NOT_READ,
         /** The check engine light is on, which fails the test by itself. */
         MIL_ON,
         /** Too many monitors are incomplete. */
@@ -70,6 +73,8 @@ public class EmissionsCalculator {
                     return "CHECK ENGINE LIGHT ON - WILL NOT PASS";
                 case NOT_READY:
                     return "NOT READY FOR EMISSIONS TEST";
+                case LIGHT_NOT_READ:
+                    return "CHECK ENGINE LIGHT NOT READ";
                 default:
                     return "WAITING FOR DATA";
             }
@@ -89,6 +94,8 @@ public class EmissionsCalculator {
                 case NOT_READY:
                     return monitors + String.format(Locale.getDefault(), " • %d monitor(s) need drive cycle",
                         notReadyCount);
+                case LIGHT_NOT_READ:
+                    return "The vehicle has not reported its readiness status, so test readiness is unknown";
                 default:
                     return "Connect to vehicle to retrieve emissions monitor status";
             }
@@ -97,19 +104,21 @@ public class EmissionsCalculator {
 
     /** The verdict for everything the manager holds. */
     public static ReadinessStatus calculateReadiness(EmissionsDataManager data) {
-        return calculateReadiness(data.getMonitorDataMap(), data.isMilOn(), data.getDtcCount());
+        return calculateReadiness(data.getMonitorDataMap(), data.hasReadiness(), data.isMilOn(),
+            data.getDtcCount());
     }
 
     /**
      * Calculate overall emissions test readiness
      *
      * @param monitorDataMap Map of monitor keys to MonitorData objects
+     * @param readinessKnown true when PID 01 was read; without it the light is unknown
      * @param milOn true if any ECU commands the check engine light on
      * @param dtcCount emission-related fault codes stored, over all ECUs
      * @return ReadinessStatus with calculation results
      */
     public static ReadinessStatus calculateReadiness(Map<String, MonitorData> monitorDataMap,
-                                                     boolean milOn, int dtcCount) {
+                                                     boolean readinessKnown, boolean milOn, int dtcCount) {
         int availableCount = 0;
         int readyCount = 0;
 
@@ -128,6 +137,8 @@ public class EmissionsCalculator {
             verdict = Verdict.MIL_ON;
         } else if (availableCount == 0) {
             verdict = Verdict.NO_DATA;
+        } else if (!readinessKnown) {
+            verdict = Verdict.LIGHT_NOT_READ;
         } else if (availableCount - readyCount > 1) {
             verdict = Verdict.NOT_READY;
         } else {

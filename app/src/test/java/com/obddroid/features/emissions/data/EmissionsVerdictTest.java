@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import com.obddroid.link.decode.MonitorStatus;
+import com.obddroid.link.decode.VehicleInfo;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -78,5 +79,45 @@ public class EmissionsVerdictTest {
         assertEquals("4 of 4 monitors complete • Meets the EPA readiness guideline",
             EmissionsCalculator.calculateReadiness(data).getSubtext());
         assertFalse(EmissionsReportGenerator.generateJSON(data).getJSONObject("summary").has("passes_epa_standards"));
+    }
+
+    /** INFOTYPE 08 counters, no general conditions counted yet, every fitted monitor completed. */
+    private static final int[] COMPLETED_COUNTERS = {0, 200, 10, 50, 5, 50, 20, 40, 0, 0, 0, 0, 0, 0, 3, 30};
+
+    private static void assertLightNotRead(EmissionsDataManager data) throws JSONException {
+        EmissionsCalculator.ReadinessStatus screen = EmissionsCalculator.calculateReadiness(data);
+        assertFalse(screen.isReady);
+        assertEquals("CHECK ENGINE LIGHT NOT READ", screen.getStatusText());
+        assertEquals("?", screen.getSymbol());
+
+        JSONObject summary = EmissionsReportGenerator.generateJSON(data).getJSONObject("summary");
+        assertFalse(summary.getBoolean("is_ready_for_test"));
+        assertEquals("CHECK ENGINE LIGHT NOT READ", summary.getString("status"));
+        assertFalse(summary.has("mil_on"));
+
+        String csv = EmissionsReportGenerator.generateCSV(data);
+        assertTrue(csv, csv.contains("\nStatus,CHECK ENGINE LIGHT NOT READ\n"));
+    }
+
+    @Test
+    public void countersWithoutPid01AreNeverReady() throws JSONException {
+        EmissionsDataManager data = new EmissionsDataManager();
+        data.setIumprCounters(VehicleInfo.IPT_SPARK, COMPLETED_COUNTERS);
+        assertLightNotRead(data);
+
+        // An answer to PID 01 decides again.
+        data.setReadiness(Collections.singletonList(MonitorStatus.decode(COMPLETE, false)));
+        assertVerdict(EmissionsCalculator.Verdict.READY, data);
+
+        // And one without any status takes the verdict away.
+        data.setReadiness(Collections.emptyList());
+        assertLightNotRead(data);
+    }
+
+    @Test
+    public void countersWithoutPid01DoNotAskForADriveCycleEither() throws JSONException {
+        EmissionsDataManager data = new EmissionsDataManager();
+        data.setIumprCounters(VehicleInfo.IPT_SPARK, EmissionsDataParserTest.sparkCounters());
+        assertLightNotRead(data);
     }
 }

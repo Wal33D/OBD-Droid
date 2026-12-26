@@ -260,7 +260,7 @@
                             android:id="@+id/tv_track_distance"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="@string/track_mode_distance_0_0_km"
+                            android:text="@string/value_placeholder"
                             android:textColor="@android:color/white"
                             android:textSize="11sp"/>
 
@@ -347,8 +347,6 @@
                             app:sv_speedometerMode="TOP"
                             app:sv_indicatorColor="#4CAF50"
                             app:sv_cutPadding="10dp"
-                            app:sv_maxSpeed="200"
-                            app:sv_unit="km/h"
                             app:sv_textColor="#FFFFFF"
                             app:sv_unitTextColor="#888888"
                             app:sv_withTremble="false" />
@@ -416,9 +414,10 @@
                                 android:textStyle="bold" />
 
                             <TextView
+                                android:id="@+id/tv_speed_unit"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="@string/track_mode_km_h"
+                                android:text="@string/value_placeholder"
                                 android:textColor="#888888"
                                 android:textSize="14sp" />
                         </LinearLayout>

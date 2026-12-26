@@ -11,23 +11,27 @@ import android.widget.TextView;
 import com.google.android.material.snackbar.Snackbar;
 import com.obddroid.R;
 import com.obddroid.features.fueleconomy.data.FuelEconomyPreferences;
+import com.obddroid.features.fueleconomy.data.FuelUnits;
 import com.obddroid.services.VehicleManager;
 
 import java.util.Locale;
 import java.util.logging.Logger;
 
 /**
- * Calibrates the speed-density VE from a real fill-up: miles driven and gallons added give the actual MPG,
+ * Calibrates the speed-density VE from a real fill-up: the distance driven and the fuel added give the actual MPG,
  * the VE is scaled by app/actual MPG ({@link FuelEconomyFormat#calibratedVE}) and saved for the VIN.
  */
 final class FuelCalibrationDialog {
 
     private static final Logger log = Logger.getLogger(FuelCalibrationDialog.class.getName());
 
-    static final String NO_READINGS = "No MPG readings yet. Drive with this screen open before calibrating.";
+    static final String NO_READINGS = "No fuel economy readings yet. Drive with this screen open before calibrating.";
 
     /** The screen's side of the calibration. */
     interface Host {
+        /** The units the dialog asks and answers in. */
+        FuelUnits units();
+
         /** The app's MPG to compare with: the long-term average, 0 with no readings yet. */
         float appMpg();
 
@@ -35,6 +39,36 @@ final class FuelCalibrationDialog {
         void onCalibrationSaved();
 
         void showSnackbar(String message, int duration);
+    }
+
+    private static final float MAX_MILES = 1000f;
+    private static final float MAX_GALLONS = 50f;
+
+    /** A fill-up as typed, in miles and US gallons. */
+    static final class FillUp {
+        final float miles;
+        final float gallons;
+        /** Why the fill-up cannot be used, or null. */
+        final String problem;
+
+        /** @throws NumberFormatException if either text is not a number */
+        FillUp(String distance, String fuel, FuelUnits units) {
+            miles = units.toMiles(Float.parseFloat(distance));
+            gallons = units.toGallons(Float.parseFloat(fuel));
+            if (!(miles > 0 && miles <= MAX_MILES)) {
+                problem = String.format(Locale.US, "Distance driven must be between 0 and %.0f %s",
+                        Math.floor(units.distance(MAX_MILES)), units.distanceUnit());
+            } else if (!(gallons > 0 && gallons <= MAX_GALLONS)) {
+                problem = String.format(Locale.US, "Fuel added must be between 0 and %.0f %s",
+                        Math.floor(units.volume(MAX_GALLONS)), units.volumeName());
+            } else {
+                problem = null;
+            }
+        }
+
+        float mpg() {
+            return miles / gallons;
+        }
     }
 
     private final Activity activity;
@@ -76,6 +110,18 @@ final class FuelCalibrationDialog {
         Button btnApply = dialogView.findViewById(R.id.btn_apply);
         Button btnCancel = dialogView.findViewById(R.id.btn_cancel);
 
+        final FuelUnits units = host.units();
+        if (units == FuelUnits.METRIC) {
+            TextView distanceLabel = dialogView.findViewById(R.id.label_miles_driven);
+            distanceLabel.setText(R.string.fuel_calibration_kilometers_driven_since_last_fill_up);
+            inputMilesDriven.setHint(R.string.fuel_calibration_input_kilometers_driven);
+            TextView fuelLabel = dialogView.findViewById(R.id.label_gallons_added);
+            fuelLabel.setText(R.string.fuel_calibration_liters_added_at_pump);
+            inputGallonsAdded.setHint(R.string.fuel_calibration_input_liters_added);
+            TextView actualLabel = dialogView.findViewById(R.id.label_actual_mpg);
+            actualLabel.setText(R.string.fuel_calibration_actual_l_100_km);
+        }
+
         final float currentVE = (calibratedVE != null) ? calibratedVE : FuelRateModel.DEFAULT_VE;
         currentVeValue.setText(String.format(Locale.getDefault(), "%.1f%%", currentVE));
 
@@ -92,24 +138,18 @@ final class FuelCalibrationDialog {
                 String gallonsStr = inputGallonsAdded.getText().toString().trim();
 
                 if (milesStr.isEmpty() || gallonsStr.isEmpty()) {
-                    Snackbar.make(dialogView, "Please enter both miles driven and gallons added",
+                    Snackbar.make(dialogView, "Please enter both the distance driven and the fuel added",
                             Snackbar.LENGTH_SHORT).show();
                     return;
                 }
 
-                float milesDriven = Float.parseFloat(milesStr);
-                float gallonsAdded = Float.parseFloat(gallonsStr);
-
-                if (milesDriven <= 0 || milesDriven > 1000) {
-                    Snackbar.make(dialogView, "Miles driven must be between 0 and 1000", Snackbar.LENGTH_SHORT).show();
-                    return;
-                }
-                if (gallonsAdded <= 0 || gallonsAdded > 50) {
-                    Snackbar.make(dialogView, "Gallons added must be between 0 and 50", Snackbar.LENGTH_SHORT).show();
+                FillUp fillUp = new FillUp(milesStr, gallonsStr, units);
+                if (fillUp.problem != null) {
+                    Snackbar.make(dialogView, fillUp.problem, Snackbar.LENGTH_SHORT).show();
                     return;
                 }
 
-                float actualMPG = milesDriven / gallonsAdded;
+                float actualMPG = fillUp.mpg();
                 float appMPG = host.appMpg();
                 if (!(appMPG > 0)) {
                     Snackbar.make(dialogView, NO_READINGS, Snackbar.LENGTH_LONG).show();
@@ -118,8 +158,8 @@ final class FuelCalibrationDialog {
                 float newVE = FuelEconomyFormat.calibratedVE(currentVE, actualMPG, appMPG);
                 calculatedNewVE[0] = newVE;
 
-                actualMpgValue.setText(String.format(Locale.getDefault(), "%.1f", actualMPG));
-                appMpgValue.setText(String.format(Locale.getDefault(), "%.1f", appMPG));
+                actualMpgValue.setText(FuelEconomyFormat.number(units.economy(actualMPG), 1));
+                appMpgValue.setText(FuelEconomyFormat.number(units.economy(appMPG), 1));
                 newVeValue.setText(String.format(Locale.getDefault(), "%.1f%%", newVE));
 
                 calibrationResults.setVisibility(View.VISIBLE);

@@ -12,6 +12,7 @@ import android.graphics.Paint;
 import android.graphics.RectF;
 
 import com.obddroid.features.fueleconomy.data.FuelEconomyDataManager;
+import com.obddroid.features.fueleconomy.data.FuelUnits;
 import com.obddroid.features.fueleconomy.data.FuelEconomyReportExporter;
 
 import org.junit.Test;
@@ -35,6 +36,11 @@ public class FuelEconomyNoReadingsTest {
         List<String> messages = new ArrayList<>();
         // No activity: opening the dialog would throw
         FuelCalibrationDialog dialog = new FuelCalibrationDialog(null, null, null, new FuelCalibrationDialog.Host() {
+            @Override
+            public FuelUnits units() {
+                return FuelUnits.IMPERIAL;
+            }
+
             @Override
             public float appMpg() {
                 return history.getLongTermAverage();
@@ -94,6 +100,24 @@ public class FuelEconomyNoReadingsTest {
 
         assertTrue(canvas.bars > 0);
         assertFalse(canvas.texts.contains(NO_READINGS_YET));
+    }
+
+    @Test
+    public void chartAxisAndBarsFollowTheUnits() {
+        FuelEconomyChart chart = new FuelEconomyChart(context());
+        chart.setData(new float[]{30f}, new float[]{0f}, new float[]{0f});
+
+        chart.setUnits(FuelUnits.IMPERIAL);
+        RecordingCanvas imperial = new RecordingCanvas();
+        chart.onDraw(imperial);
+        assertTrue(imperial.texts.contains("50"));
+
+        chart.setUnits(FuelUnits.METRIC);
+        RecordingCanvas metric = new RecordingCanvas();
+        chart.onDraw(metric);
+        assertTrue(metric.texts.contains("25"));
+        assertFalse(metric.texts.contains("50"));
+        assertEquals("a period without readings stays empty", imperial.bars, metric.bars);
     }
 
     /**

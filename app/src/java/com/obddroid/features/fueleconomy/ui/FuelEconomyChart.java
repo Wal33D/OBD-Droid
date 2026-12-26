@@ -8,6 +8,7 @@ import android.util.AttributeSet;
 import android.view.View;
 
 import com.obddroid.R;
+import com.obddroid.features.fueleconomy.data.FuelUnits;
 
 import androidx.core.content.ContextCompat;
 
@@ -29,7 +30,7 @@ public class FuelEconomyChart extends View {
     private Paint recentBarPaint;      // 0-5 min (accent blue)
     private Paint mediumBarPaint;      // 0-30 min (primary blue)
     private Paint longBarPaint;        // 0-3 hours (primary dark)
-    private Paint baselinePaint;       // Reference line at y=20
+    private Paint baselinePaint;       // Reference line at 20 MPG
 
     // Chart data (MPG values for each bar), empty until the first reading
     private float[] recentData = new float[0];   // 0-5 min
@@ -37,9 +38,10 @@ public class FuelEconomyChart extends View {
     private float[] longData = new float[0];     // 0-3 hours
     private String noReadingsText;
 
-    private static final float MAX_VALUE = 50f;  // Max MPG on Y-axis
+    private FuelUnits units = FuelUnits.IMPERIAL;
+
     private static final int GRID_LINES = 5;     // Number of horizontal grid lines
-    private static final float BASELINE_VALUE = 20f;  // Reference line
+    private static final float BASELINE_MPG = 20f;  // Reference line
 
     public FuelEconomyChart(Context context) {
         super(context);
@@ -102,8 +104,19 @@ public class FuelEconomyChart extends View {
         noReadingsText = context.getResources().getString(R.string.fuel_economy_no_readings_yet);
     }
 
+    /** The unit of the axis and the bars; the data stays in MPG. */
+    public void setUnits(FuelUnits units) {
+        this.units = units;
+        invalidate();
+    }
+
+    /** The top of the Y-axis: 50 MPG, or 25 L/100 km. */
+    private float maxValue() {
+        return units == FuelUnits.IMPERIAL ? 50f : 25f;
+    }
+
     /**
-     * Update chart data
+     * Update chart data, in MPG
      * @param recent 0-5 minute data
      * @param medium 0-30 minute data
      * @param longTerm 0-3 hour data
@@ -131,10 +144,12 @@ public class FuelEconomyChart extends View {
         float chartWidth = width - leftPadding - rightPadding;
         float chartHeight = height - topPadding - bottomPadding;
 
+        float maxValue = maxValue();
+
         // Draw grid lines and Y-axis labels
         for (int i = 0; i <= GRID_LINES; i++) {
             float y = topPadding + (chartHeight * i / GRID_LINES);
-            float value = MAX_VALUE - (MAX_VALUE * i / GRID_LINES);
+            float value = maxValue - (maxValue * i / GRID_LINES);
 
             // Grid line
             canvas.drawLine(leftPadding, y, width - rightPadding, y, gridPaint);
@@ -143,8 +158,8 @@ public class FuelEconomyChart extends View {
             canvas.drawText(String.format(Locale.getDefault(), "%.0f", value), leftPadding - 10f, y + 8f, textPaint);
         }
 
-        // Draw baseline reference line at y=20
-        float baselineY = topPadding + (chartHeight * (MAX_VALUE - BASELINE_VALUE) / MAX_VALUE);
+        // Draw baseline reference line at 20 MPG
+        float baselineY = topPadding + (chartHeight * (maxValue - units.economy(BASELINE_MPG)) / maxValue);
         canvas.drawLine(leftPadding, baselineY, width - rightPadding, baselineY, baselinePaint);
 
         // Draw Y-axis
@@ -190,8 +205,9 @@ public class FuelEconomyChart extends View {
         float barWidth = (sectionWidth - (barSpacing * (data.length + 1))) / data.length;
 
         for (int i = 0; i < data.length; i++) {
-            float value = Math.min(data[i], MAX_VALUE);
-            float barHeight = (value / MAX_VALUE) * chartHeight;
+            // No readings for the period (0 MPG) is no bar
+            float value = data[i] > 0 ? Math.min(units.economy(data[i]), maxValue()) : 0f;
+            float barHeight = (value / maxValue()) * chartHeight;
 
             float x = sectionStartX + barSpacing + (i * (barWidth + barSpacing));
             float top = topPadding + chartHeight - barHeight;

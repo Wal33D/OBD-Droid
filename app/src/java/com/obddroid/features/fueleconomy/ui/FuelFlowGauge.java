@@ -9,12 +9,13 @@ import android.util.AttributeSet;
 import android.view.View;
 
 import com.obddroid.R;
+import com.obddroid.features.fueleconomy.data.FuelUnits;
 
 import androidx.core.content.ContextCompat;
 
 /**
  * Custom horizontal gauge for fuel flow display
- * Shows a scale from 0 to 4 gal/h with a filled progress bar and marker
+ * Shows a scale from 0 to 4 gal/h, or 0 to 16 L/h, with a filled progress bar and marker
  */
 public class FuelFlowGauge extends View {
 
@@ -25,11 +26,11 @@ public class FuelFlowGauge extends View {
     private Paint markerPaint;       // Diamond marker
     private Paint arrowPaint;        // Arrow indicators
 
-    private float currentValue = 0f;  // Current fuel flow value
+    private float currentGalH = 0f;  // Current fuel flow
+    private FuelUnits units = FuelUnits.IMPERIAL;
     private final RectF trackRect = new RectF();
     private final RectF fillRect = new RectF();
-    private static final float MAX_VALUE = 4f;
-    private static final int TICK_COUNT = 5;  // 0, 1, 2, 3, 4
+    private static final int TICK_COUNT = 5;  // 0, 1, 2, 3, 4 gal/h or 0, 4, 8, 12, 16 L/h
 
     public FuelFlowGauge(Context context) {
         super(context);
@@ -84,8 +85,18 @@ public class FuelFlowGauge extends View {
      * @param value Fuel flow in gal/h
      */
     public void setValue(float value) {
-        this.currentValue = Math.min(Math.max(value, 0), MAX_VALUE);
+        this.currentGalH = Math.max(value, 0);
         invalidate();
+    }
+
+    /** The unit of the scale; the value stays in gal/h. */
+    public void setUnits(FuelUnits units) {
+        this.units = units;
+        invalidate();
+    }
+
+    private int tickStep() {
+        return units == FuelUnits.IMPERIAL ? 1 : 4;
     }
 
     @Override
@@ -108,7 +119,8 @@ public class FuelFlowGauge extends View {
         canvas.drawRoundRect(trackRect, gaugeHeight / 2f, gaugeHeight / 2f, trackPaint);
 
         // Draw filled portion
-        float fillWidth = (currentValue / MAX_VALUE) * gaugeWidth;
+        float maxValue = tickStep() * (TICK_COUNT - 1);
+        float fillWidth = (Math.min(units.volume(currentGalH), maxValue) / maxValue) * gaugeWidth;
         fillRect.set(leftPadding, gaugeTop, leftPadding + fillWidth, gaugeTop + gaugeHeight);
         canvas.drawRoundRect(fillRect, gaugeHeight / 2f, gaugeHeight / 2f, fillPaint);
 
@@ -120,7 +132,7 @@ public class FuelFlowGauge extends View {
             canvas.drawLine(x, gaugeTop + gaugeHeight, x, gaugeTop + gaugeHeight + 8f, tickPaint);
 
             // Scale number
-            canvas.drawText(String.valueOf(i), x, gaugeTop + gaugeHeight + 28f, textPaint);
+            canvas.drawText(String.valueOf(i * tickStep()), x, gaugeTop + gaugeHeight + 28f, textPaint);
         }
 
         // Draw left arrow (▶)

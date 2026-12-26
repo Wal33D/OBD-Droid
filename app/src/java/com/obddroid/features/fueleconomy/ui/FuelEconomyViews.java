@@ -10,13 +10,12 @@ import androidx.core.content.ContextCompat;
 import com.obddroid.R;
 import com.obddroid.features.fueleconomy.data.FuelEconomyDataManager.HistoricalData;
 import com.obddroid.features.fueleconomy.data.FuelEconomyReportExporter;
-
-import java.util.Locale;
+import com.obddroid.features.fueleconomy.data.FuelUnits;
 
 /**
- * The value views of activity_fuel_economy: what each metric shows, and the same values read back for
- * the saved report. The numbers on screen are the source for range, time to empty and the report, as
- * before the split.
+ * The value views of activity_fuel_economy: what each metric shows, and the same values for range, time
+ * to empty and the saved report. Values come in and are kept in US units, as the feature calculates them;
+ * only the text is in the units of the Units setting.
  */
 final class FuelEconomyViews {
 
@@ -33,8 +32,23 @@ final class FuelEconomyViews {
     private final View vehicleStatusIndicator;
     private final FuelEconomyChart fuelEconomyChart;
     private final FuelFlowGauge fuelFlowGauge;
+    private final TextView instantMpgUnit;
+    private final TextView averageMpgUnit;
+    private final TextView rangeUnit;
+    private final TextView fuelFlowUnit;
 
-    FuelEconomyViews(Activity activity) {
+    private FuelUnits units;
+
+    // What is shown; NaN: nothing yet, or no value now
+    private float instantMpg = Float.NaN;
+    private float averageMpg = Float.NaN;
+    private float fuelLevelPercent = Float.NaN;
+    private float rangeMiles = Float.NaN;
+    private float fuelFlowGalH = Float.NaN;
+    private float throttlePercent = Float.NaN;
+    private float speedMph = 0f;
+
+    FuelEconomyViews(Activity activity, FuelUnits units) {
         this.activity = activity;
         instantMpgValue = activity.findViewById(R.id.instant_mpg_value);
         averageMpgValue = activity.findViewById(R.id.average_mpg_value);
@@ -48,61 +62,87 @@ final class FuelEconomyViews {
         vehicleStatusIndicator = activity.findViewById(R.id.vehicle_status_indicator);
         fuelEconomyChart = activity.findViewById(R.id.fuel_economy_chart);
         fuelFlowGauge = activity.findViewById(R.id.fuel_flow_gauge);
+        instantMpgUnit = activity.findViewById(R.id.instant_mpg_unit);
+        averageMpgUnit = activity.findViewById(R.id.average_mpg_unit);
+        rangeUnit = activity.findViewById(R.id.range_unit);
+        fuelFlowUnit = activity.findViewById(R.id.fuel_flow_unit);
+        setUnits(units);
+    }
+
+    /** Shows everything in these units, what is on screen already included. */
+    void setUnits(FuelUnits units) {
+        this.units = units;
+        boolean metric = units == FuelUnits.METRIC;
+        int economyUnit = metric ? R.string.fuel_economy_l_100_km : R.string.fuel_economy_mpg;
+        instantMpgUnit.setText(economyUnit);
+        averageMpgUnit.setText(economyUnit);
+        rangeUnit.setText(metric ? R.string.fuel_economy_km : R.string.fuel_economy_miles);
+        fuelFlowUnit.setText(metric ? R.string.fuel_economy_l_h : R.string.fuel_economy_gal_h);
+        fuelEconomyChart.setUnits(units);
+        fuelFlowGauge.setUnits(units);
+
+        showFuelFlow(fuelFlowGalH);
+        showInstantMpg(instantMpg);
+        showAverageMpg(averageMpg);
+        showRange(rangeMiles);
+        showVehicleStatus(speedMph);
     }
 
     void showFuelLevel(float percent) {
-        fuelLevelValue.setText(String.format(Locale.getDefault(), "%.1f", percent));
+        fuelLevelPercent = percent;
+        fuelLevelValue.setText(FuelEconomyFormat.number(percent, 1));
     }
 
-    /** The fuel level on screen; throws NumberFormatException before the first reading. */
+    /** The fuel level shown; NaN before the first reading. */
     float fuelLevel() {
-        return Float.parseFloat(fuelLevelValue.getText().toString());
+        return fuelLevelPercent;
     }
 
     /** NaN: no fuel flow to show, as for the MPG values and the range below. */
     void showFuelFlow(float galH) {
-        fuelFlowValue.setText(FuelEconomyFormat.number(galH, 1));
+        fuelFlowGalH = galH;
+        fuelFlowValue.setText(FuelEconomyFormat.number(units.volume(galH), 1));
         fuelFlowGauge.setValue(Float.isNaN(galH) ? 0f : galH);
     }
 
-    /** The fuel flow on screen; throws NumberFormatException without one. */
+    /** The fuel flow shown, in gal/h; NaN without one. */
     float fuelFlow() {
-        return Float.parseFloat(fuelFlowValue.getText().toString());
+        return fuelFlowGalH;
     }
 
     void showInstantMpg(float mpg) {
-        instantMpgValue.setText(FuelEconomyFormat.number(mpg, 1));
+        instantMpg = mpg;
+        instantMpgValue.setText(FuelEconomyFormat.number(units.economy(mpg), 1));
     }
 
     void showAverageMpg(float mpg) {
-        averageMpgValue.setText(FuelEconomyFormat.number(mpg, 1));
+        averageMpg = mpg;
+        averageMpgValue.setText(FuelEconomyFormat.number(units.economy(mpg), 1));
     }
 
     void showRange(float miles) {
-        rangeValue.setText(FuelEconomyFormat.number(miles, 0));
+        rangeMiles = miles;
+        rangeValue.setText(FuelEconomyFormat.number(units.distance(miles), 0));
     }
 
     void showThrottle(float percent) {
-        throttlePositionValue.setText(String.format(Locale.getDefault(), "%.0f", percent));
+        throttlePercent = percent;
+        throttlePositionValue.setText(FuelEconomyFormat.number(percent, 0));
     }
 
     void showTimeToEmpty(String text) {
         timeToEmptyValue.setText(text);
     }
 
-    /** Stopped (below 1 mph, MPG paused) or moving, with the speed and a coloured dot. */
-    void showVehicleStatus(float speedMph) {
-        if (speedMph < FuelEconomyTracker.MIN_SPEED_MPH) {
-            vehicleStatusText.setText(R.string.fuel_economy_vehicle_stopped_mpg_calculation);
-            vehicleSpeedValue.setText(R.string.fuel_economy_0_mph);
-            vehicleStatusIndicator.setBackgroundTintList(
-                ColorStateList.valueOf(ContextCompat.getColor(activity, R.color.fault_warning)));
-        } else {
-            vehicleStatusText.setText(R.string.fuel_economy_vehicle_moving_calculating_mpg);
-            vehicleSpeedValue.setText(String.format(Locale.US, "%.0f mph", speedMph));
-            vehicleStatusIndicator.setBackgroundTintList(
-                ColorStateList.valueOf(ContextCompat.getColor(activity, R.color.fault_success)));
-        }
+    /** Stopped (below 1 mph, shown as 0, fuel economy paused) or moving, with the speed and a colored dot. */
+    void showVehicleStatus(float mph) {
+        boolean stopped = mph < FuelEconomyTracker.MIN_SPEED_MPH;
+        speedMph = stopped ? 0f : mph;
+        vehicleStatusText.setText(stopped ? R.string.fuel_economy_vehicle_stopped
+            : R.string.fuel_economy_vehicle_moving);
+        vehicleSpeedValue.setText(FuelEconomyFormat.speed(speedMph, units));
+        vehicleStatusIndicator.setBackgroundTintList(ColorStateList.valueOf(
+            ContextCompat.getColor(activity, stopped ? R.color.fault_warning : R.color.fault_success)));
     }
 
     /** The three bars: 0-5 min, 0-30 min and 0-3 h averages. */
@@ -113,21 +153,20 @@ final class FuelEconomyViews {
             new float[]{historical.longTermAverage});
     }
 
-    /** Some MPG is on screen (instant or average). */
+    /** Some fuel economy is on screen (instant or average). */
     boolean showsMpg() {
-        return !Float.isNaN(FuelEconomyFormat.parseNumber(instantMpgValue.getText()))
-            || !Float.isNaN(FuelEconomyFormat.parseNumber(averageMpgValue.getText()));
+        return !Float.isNaN(instantMpg) || !Float.isNaN(averageMpg);
     }
 
-    /** Copies the values on screen into the report snapshot (NaN or null where nothing is shown). */
+    /** Copies the values shown into the report snapshot (NaN or null where nothing is shown). */
     void fill(FuelEconomyReportExporter.Snapshot snapshot) {
-        snapshot.instantMpg = FuelEconomyFormat.parseNumber(instantMpgValue.getText());
-        snapshot.averageMpg = FuelEconomyFormat.parseNumber(averageMpgValue.getText());
-        snapshot.fuelLevelPercent = FuelEconomyFormat.parseNumber(fuelLevelValue.getText());
-        snapshot.estimatedRangeMiles = FuelEconomyFormat.parseNumber(rangeValue.getText());
-        snapshot.fuelFlowGalPerHour = FuelEconomyFormat.parseNumber(fuelFlowValue.getText());
-        snapshot.throttlePercent = FuelEconomyFormat.parseNumber(throttlePositionValue.getText());
-        snapshot.vehicleSpeedMph = FuelEconomyFormat.parseNumber(vehicleSpeedValue.getText());
+        snapshot.instantMpg = instantMpg;
+        snapshot.averageMpg = averageMpg;
+        snapshot.fuelLevelPercent = fuelLevelPercent;
+        snapshot.estimatedRangeMiles = rangeMiles;
+        snapshot.fuelFlowGalPerHour = fuelFlowGalH;
+        snapshot.throttlePercent = throttlePercent;
+        snapshot.vehicleSpeedMph = speedMph;
         snapshot.timeToEmpty = FuelEconomyFormat.cleanText(timeToEmptyValue.getText());
         snapshot.statusText = FuelEconomyFormat.cleanText(vehicleStatusText.getText());
     }

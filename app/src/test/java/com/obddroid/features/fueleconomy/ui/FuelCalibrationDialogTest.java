@@ -10,6 +10,7 @@ import android.content.SharedPreferences;
 
 import com.obddroid.connection.MemoryPreferences;
 import com.obddroid.features.fueleconomy.data.FuelEconomyDataManager;
+import com.obddroid.features.fueleconomy.data.FuelUnits;
 import com.obddroid.features.fueleconomy.data.FuelEconomyPreferences;
 import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.decode.PidTable;
@@ -42,6 +43,11 @@ public class FuelCalibrationDialogTest {
     // No activity: opening the dialog would throw
     private final FuelCalibrationDialog dialog = new FuelCalibrationDialog(null, preferences, null,
             new FuelCalibrationDialog.Host() {
+                @Override
+                public FuelUnits units() {
+                    return FuelUnits.IMPERIAL;
+                }
+
                 @Override
                 public float appMpg() {
                     return averages.getLongTermAverage();

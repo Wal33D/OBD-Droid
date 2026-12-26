@@ -55,6 +55,7 @@
 
             <!-- Miles Driven Input -->
             <TextView
+                android:id="@+id/label_miles_driven"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/fuel_calibration_miles_driven_since_last_fill_up"
@@ -76,6 +77,7 @@
 
             <!-- Gallons Added Input -->
             <TextView
+                android:id="@+id/label_gallons_added"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/fuel_calibration_gallons_added_at_pump"
@@ -122,6 +124,7 @@
                     android:paddingBottom="8dp">
 
                     <TextView
+                        android:id="@+id/label_actual_mpg"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"

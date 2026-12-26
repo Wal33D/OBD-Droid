@@ -21,6 +21,7 @@ import androidx.core.content.ContextCompat;
 import com.obddroid.R;
 import com.obddroid.features.copilot.CoPilotFeature;
 import com.obddroid.connection.LinkService;
+import com.obddroid.services.FaultCodeService.CodeType;
 import com.obddroid.services.VehicleManager;
 import com.obddroid.ui.components.VehicleInfoFooter;
 import com.obddroid.utils.SnackbarHelper;
@@ -42,7 +43,8 @@ public class FaultCodeDetailsActivity extends AppCompatActivity {
     // Intent extras keys
     public static final String EXTRA_FAULT_CODE = "fault_code";
     public static final String EXTRA_FAULT_DESCRIPTION = "fault_description";
-    public static final String EXTRA_IS_PENDING = "is_pending";
+    /** The name of the {@link CodeType}. */
+    public static final String EXTRA_CODE_TYPE = "code_type";
     public static final String EXTRA_HAS_FREEZE = "has_freeze";
     public static final String EXTRA_ECU = "ecu";
 
@@ -64,7 +66,7 @@ public class FaultCodeDetailsActivity extends AppCompatActivity {
     // Fault code data
     private String faultCode;
     private String faultDescription;
-    private boolean isPending;
+    private CodeType type;
     private boolean hasFreeze;
     private int ecu;
 
@@ -84,7 +86,7 @@ public class FaultCodeDetailsActivity extends AppCompatActivity {
         Intent intent = getIntent();
         faultCode = intent.getStringExtra(EXTRA_FAULT_CODE);
         faultDescription = intent.getStringExtra(EXTRA_FAULT_DESCRIPTION);
-        isPending = intent.getBooleanExtra(EXTRA_IS_PENDING, false);
+        type = typeOf(intent.getStringExtra(EXTRA_CODE_TYPE));
         hasFreeze = intent.getBooleanExtra(EXTRA_HAS_FREEZE, false);
         ecu = intent.getIntExtra(EXTRA_ECU, -1);
 
@@ -119,15 +121,35 @@ public class FaultCodeDetailsActivity extends AppCompatActivity {
         codeNumber.setText(faultCode);
         codeDescription.setText(faultDescription);
 
-        // Set code type and icon based on pending status
-        if (isPending) {
-            codeType.setText(R.string.fault_codes_type_pending);
+        codeType.setText(typeText(type));
+        if (type == CodeType.PENDING) {
             statusIcon.setImageResource(android.R.drawable.ic_menu_recent_history);
             statusIcon.setColorFilter(Color.parseColor("#FF9800"));
         } else {
-            codeType.setText(R.string.fault_codes_type_confirmed);
             statusIcon.setImageResource(android.R.drawable.ic_menu_myplaces);
             statusIcon.setColorFilter(Color.parseColor("#F57C00"));
+        }
+    }
+
+    /** The type an intent names; confirmed when it names none. */
+    static CodeType typeOf(String name) {
+        for (CodeType type : CodeType.values()) {
+            if (type.name().equals(name)) {
+                return type;
+            }
+        }
+        return CodeType.CONFIRMED;
+    }
+
+    /** What the page calls a code of this type. */
+    static int typeText(CodeType type) {
+        switch (type) {
+            case PERMANENT:
+                return R.string.fault_codes_type_permanent;
+            case PENDING:
+                return R.string.fault_codes_type_pending;
+            default:
+                return R.string.fault_codes_type_confirmed;
         }
     }
 
@@ -186,7 +208,7 @@ public class FaultCodeDetailsActivity extends AppCompatActivity {
         // Create a FaultCodeInfo object to pass to the helper
         com.obddroid.services.FaultCodeService.FaultCodeInfo faultCodeInfo =
                 new com.obddroid.services.FaultCodeService.FaultCodeInfo(
-                        faultCode, faultDescription, isPending, hasFreeze, ecu);
+                        faultCode, faultDescription, type == CodeType.PENDING, hasFreeze, ecu, type);
 
         FaultCodeUiHelper.showFreezeFrameDialogForCode(this, faultCodeInfo);
     }

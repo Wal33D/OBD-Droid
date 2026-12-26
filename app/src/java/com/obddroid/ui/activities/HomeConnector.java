@@ -1,5 +1,6 @@
 package com.obddroid.ui.activities;
 
+import com.obddroid.connection.ConnectionEnd;
 import com.obddroid.connection.ConnectionMedium;
 import com.obddroid.connection.ConnectionState;
 import com.obddroid.connection.VehicleStatus;
@@ -60,6 +61,12 @@ final class HomeConnector {
 
         /** The adapter connection, or null when no link exists yet. */
         ConnectionState state();
+
+        /**
+         * How the last adapter connection ended by itself, also when no screen was listening; NONE
+         * when the link has nothing to tell.
+         */
+        ConnectionEnd connectionEnd();
 
         boolean isDemoRunning();
     }
@@ -216,9 +223,11 @@ final class HomeConnector {
                 // Only a link that was seen up can be lost: a connect that was just asked for
                 // may not show in the link's state yet.
                 state = ConnectionState.OFFLINE;
-                // It ended unheard, so how far it got meanwhile is not known: it is not called
-                // a failed connect or a silent adapter.
-                session.raiseDrop(HomeStatus.Drop.LOST);
+                if (!takeLinkEnd()) {
+                    // It ended unheard and the link does not say how, so how far it got meanwhile
+                    // is not known: it is not called a failed connect or a silent adapter.
+                    session.raiseDrop(HomeStatus.Drop.LOST);
+                }
             }
         }
         VehicleStatus status = null;
@@ -294,6 +303,7 @@ final class HomeConnector {
             return false;
         }
         if (state == ConnectionState.OFFLINE) {
+            takeLinkEnd();
             session.endConnection(true);
             return true;
         }
@@ -305,6 +315,20 @@ final class HomeConnector {
             session.raiseDrop(HomeStatus.Drop.ADAPTER_SILENT);
         }
         return false;
+    }
+
+    /**
+     * Names the drop the way the link does, in place of what the screen saw of the connection.
+     *
+     * @return false when the link has nothing to tell; the name then stays as it was
+     */
+    private boolean takeLinkEnd() {
+        HomeStatus.Drop told = HomeStatus.dropOf(link.connectionEnd());
+        if (told == null) {
+            return false;
+        }
+        session.setDrop(told);
+        return true;
     }
 
     /**

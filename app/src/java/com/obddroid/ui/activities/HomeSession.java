@@ -119,8 +119,8 @@ final class HomeSession {
     }
 
     /**
-     * What a drop of this connection is called, by how far the screen saw it get. It stays after
-     * the connection ended, so a lost link is still named for how far it got.
+     * What a drop of this connection is called: what the link said of its end, or else by how far
+     * the screen saw it get. It stays after the connection ended, so a lost link keeps its name.
      */
     HomeStatus.Drop drop() {
         return drop;
@@ -131,6 +131,11 @@ final class HomeSession {
         if (to.compareTo(drop) > 0) {
             drop = to;
         }
+    }
+
+    /** The link said how this connection ended: that replaces what the screen saw, either way. */
+    void setDrop(HomeStatus.Drop told) {
+        drop = told;
     }
 
     /**

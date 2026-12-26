@@ -3,6 +3,7 @@ package com.obddroid.ui.activities;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 
+import com.obddroid.connection.ConnectionEnd;
 import com.obddroid.connection.ConnectionState;
 import com.obddroid.connection.VehicleStatus;
 import com.obddroid.ui.activities.HomeStatus.Drop;
@@ -108,6 +109,14 @@ public class HomeStatusTest {
         assertEquals(Line.LINK_LOST, online(VehicleStatus.DISCONNECTED));
         assertEquals(Line.LINK_LOST, HomeStatus.line(OperatingMode.ONLINE,
                 ConnectionState.OFFLINE, VehicleStatus.CONNECTED, false, false, Drop.LOST));
+    }
+
+    @Test
+    public void theLinksOwnAccountOfAnEndHasTheSameNameHere() {
+        assertEquals(Drop.NEVER_OPENED, HomeStatus.dropOf(ConnectionEnd.NEVER_OPENED));
+        assertEquals(Drop.ADAPTER_SILENT, HomeStatus.dropOf(ConnectionEnd.ADAPTER_SILENT));
+        assertEquals(Drop.LOST, HomeStatus.dropOf(ConnectionEnd.LOST));
+        assertNull(HomeStatus.dropOf(ConnectionEnd.NONE));
     }
 
     @Test

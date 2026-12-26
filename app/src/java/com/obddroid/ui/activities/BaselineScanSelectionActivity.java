@@ -18,9 +18,9 @@ import androidx.cardview.widget.CardView;
 
 import com.obddroid.R;
 import com.obddroid.ui.components.VehicleInfoFooter;
+import com.obddroid.ecu.BaselineScans;
 import com.obddroid.ecu.EcuScan;
 import com.obddroid.ecu.EcuScanHistoryManager;
-import com.obddroid.services.VehicleManager;
 import com.obddroid.utils.SystemBarColors;
 import com.obddroid.utils.VinMask;
 
@@ -36,12 +36,14 @@ import java.util.logging.Logger;
 public class BaselineScanSelectionActivity extends AppCompatActivity {
 
     private static final Logger log = Logger.getLogger(BaselineScanSelectionActivity.class.getName());
+    /** The VIN whose saved scans are offered; without it only the CSV import is. */
+    public static final String EXTRA_VIN = "vin";
     public static final String EXTRA_SELECTED_SCAN = "selected_scan";
     public static final String EXTRA_IMPORT_CSV_REQUESTED = "import_csv_requested";
 
     private LinearLayout scanListContainer;
     private VehicleInfoFooter vehicleInfoFooter;
-    private EcuScanHistoryManager scanHistoryManager;
+    private BaselineScans baselineScans;
     private List<EcuScan> scans;
 
     @Override
@@ -72,18 +74,9 @@ public class BaselineScanSelectionActivity extends AppCompatActivity {
             log.info("Footer overlay wired up successfully");
         }
 
-        // Initialize scan history manager
-        scanHistoryManager = new EcuScanHistoryManager(this);
-
-        // Load scans for current VIN
-        String vin = VehicleManager.getInstance(this).getCurrentVIN();
-        if (vin != null && !vin.isEmpty()) {
-            scans = scanHistoryManager.getScansForVin(vin);
-            populateScans();
-        } else {
-            log.warning("No VIN available");
-            finish();
-        }
+        baselineScans = new BaselineScans(getIntent().getStringExtra(EXTRA_VIN), new EcuScanHistoryManager(this));
+        scans = baselineScans.list();
+        populateScans();
     }
 
     @Override
@@ -133,7 +126,7 @@ public class BaselineScanSelectionActivity extends AppCompatActivity {
     }
 
     /**
-     * Clear all saved scans for the current VIN
+     * Clear all saved scans of the car whose scans are listed
      */
     private void clearAllScans() {
         if (scans == null || scans.isEmpty()) {
@@ -143,20 +136,15 @@ public class BaselineScanSelectionActivity extends AppCompatActivity {
         // Show confirmation dialog
         new android.app.AlertDialog.Builder(this)
             .setTitle("Clear All Scans?")
-            .setMessage("This will permanently delete all " + scans.size() + " saved scans for this vehicle. This action cannot be undone.")
+            .setMessage("This will permanently delete all " + scans.size() + " saved scans for VIN " + baselineScans.vin() + ". This action cannot be undone.")
             .setPositiveButton("Clear All", (dialog, which) -> {
-                // Get current VIN
-                String vin = VehicleManager.getInstance(this).getCurrentVIN();
-                if (vin != null && !vin.isEmpty()) {
-                    // Clear all scans for this VIN
-                    scanHistoryManager.clearScansForVin(vin);
+                baselineScans.clear();
 
-                    // Reload the scan list
-                    scans = scanHistoryManager.getScansForVin(vin);
-                    populateScans();
+                // Reload the scan list
+                scans = baselineScans.list();
+                populateScans();
 
-                    log.info("Cleared all scans for VIN: " + VinMask.mask(vin));
-                }
+                log.info("Cleared all scans for VIN: " + VinMask.mask(baselineScans.vin()));
             })
             .setNegativeButton("Cancel", null)
             .setIcon(android.R.drawable.ic_dialog_alert)

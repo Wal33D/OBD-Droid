@@ -2,285 +2,68 @@ package com.obddroid.custompid;
 
 import android.util.Log;
 
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Stack;
 import com.obddroid.utils.DebugLog;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
 
 /**
  * Parser and evaluator for custom PID formulas
  * Supports expressions like: (A*256+B)/10, A-40, (A*100)/255
  *
- * Variables:
- * - A, B, C, D: Response bytes from OBD
- * - Operations: +, -, *, /, ^, ()
- * - Functions: min, max, abs
+ * <p>A formula is parsed first and calculated after. Parsing needs no byte values, and refuses
+ * everything that is not in this grammar (spaces may stand between the parts, not inside them):
+ *
+ * <pre>
+ *   sum     = product { ("+" | "-") product }
+ *   product = signed { ("*" | "/") signed }
+ *   signed  = "-" signed | power
+ *   power   = operand { "^" exponent }
+ *   exponent = "-" exponent | operand
+ *   operand = number | "A" | "B" | "C" | "D" | "(" sum ")"
+ *           | "abs" "(" sum ")" | ("min" | "max") "(" sum "," sum ")"
+ *   number  = 12, 0.5, .5, 5. or 1E-3
+ * </pre>
+ *
+ * So a minus applies to all of the power after it: -A^2 is -(A^2). Powers in a row are taken from
+ * the left, as a spreadsheet does: 2^3^2 is (2^3)^2 = 64.
  *
  * @author Wal33D
  */
 public class PidFormulaParser {
     private static final String TAG = "PidFormulaParser";
 
+    /** Brackets and signs inside each other: far more than a formula needs, and safe on any stack. */
+    private static final int MAX_DEPTH = 100;
+
     /**
      * Evaluate a formula with given byte values
      *
      * @param formula Formula string, e.g., "(A*256+B)/10"
      * @param bytes   OBD response bytes (A=bytes[0], B=bytes[1], etc.)
-     * @return Calculated value
-     * @throws FormulaException if formula is invalid or evaluation fails
+     * @return Calculated value, always a finite number
+     * @throws NoValueException if the formula is valid but has no result for these bytes, such as
+     *     a division by zero
+     * @throws FormulaException if formula is invalid or needs a byte that is not there
      */
     public static double evaluate(String formula, int[] bytes) throws FormulaException {
-        if (formula == null || formula.trim().isEmpty()) {
-            throw new FormulaException("Formula is empty");
-        }
-
+        List<Step> steps = new Parser(formula).parse();
         if (bytes == null || bytes.length == 0) {
             throw new FormulaException("No byte values provided");
         }
 
-        try {
-            // Substitute variables with byte values
-            String expanded = expandVariables(formula, bytes);
-            DebugLog.d(TAG, "Formula: " + formula + " -> " + expanded);
-
-            // Evaluate the mathematical expression
-            double result = evaluateExpression(expanded);
-            DebugLog.d(TAG, "Result: " + result);
-
-            return result;
-        } catch (Exception e) {
-            Log.e(TAG, "Error evaluating formula: " + formula, e);
-            throw new FormulaException("Failed to evaluate formula: " + e.getMessage(), e);
+        Deque<Double> stack = new ArrayDeque<>();
+        for (Step step : steps) {
+            step.run(stack, bytes);
         }
-    }
-
-    /**
-     * Replace A, B, C, D variables with actual byte values
-     */
-    private static String expandVariables(String formula, int[] bytes) {
-        Map<Character, Integer> variables = new HashMap<>();
-        if (bytes.length > 0) variables.put('A', bytes[0] & 0xFF);
-        if (bytes.length > 1) variables.put('B', bytes[1] & 0xFF);
-        if (bytes.length > 2) variables.put('C', bytes[2] & 0xFF);
-        if (bytes.length > 3) variables.put('D', bytes[3] & 0xFF);
-
-        StringBuilder result = new StringBuilder();
-        for (int i = 0; i < formula.length(); i++) {
-            char c = formula.charAt(i);
-            if (variables.containsKey(c)) {
-                result.append(variables.get(c));
-            } else {
-                result.append(c);
-            }
+        double result = stack.pop();
+        DebugLog.d(TAG, "Formula: " + formula + " Result: " + result);
+        if (Double.isNaN(result) || Double.isInfinite(result)) {
+            throw new NoValueException("The result is not a number");
         }
-
-        return result.toString();
-    }
-
-    /**
-     * Evaluate a mathematical expression using a simple expression evaluator
-     * Supports: +, -, *, /, ^, (), and basic functions
-     */
-    private static double evaluateExpression(String expression) throws FormulaException {
-        expression = expression.replaceAll("\\s+", ""); // Remove whitespace
-
-        // Handle functions first
-        expression = handleFunctions(expression);
-
-        // Use Dijkstra's Shunting Yard algorithm + RPN evaluation
-        return evaluateRPN(infixToRPN(expression));
-    }
-
-    /**
-     * Handle functions like min(), max(), abs()
-     */
-    private static String handleFunctions(String expression) throws FormulaException {
-        // Simple function handling - can be expanded
-        while (expression.contains("abs(")) {
-            int start = expression.indexOf("abs(");
-            int end = findMatchingParen(expression, start + 3);
-            String inner = expression.substring(start + 4, end);
-            double value = Math.abs(evaluateExpression(inner));
-            expression = expression.substring(0, start) + value + expression.substring(end + 1);
-        }
-
-        while (expression.contains("min(")) {
-            int start = expression.indexOf("min(");
-            int end = findMatchingParen(expression, start + 3);
-            String inner = expression.substring(start + 4, end);
-            String[] parts = inner.split(",");
-            if (parts.length != 2) throw new FormulaException("min() requires 2 arguments");
-            double val1 = evaluateExpression(parts[0]);
-            double val2 = evaluateExpression(parts[1]);
-            expression = expression.substring(0, start) + Math.min(val1, val2) + expression.substring(end + 1);
-        }
-
-        while (expression.contains("max(")) {
-            int start = expression.indexOf("max(");
-            int end = findMatchingParen(expression, start + 3);
-            String inner = expression.substring(start + 4, end);
-            String[] parts = inner.split(",");
-            if (parts.length != 2) throw new FormulaException("max() requires 2 arguments");
-            double val1 = evaluateExpression(parts[0]);
-            double val2 = evaluateExpression(parts[1]);
-            expression = expression.substring(0, start) + Math.max(val1, val2) + expression.substring(end + 1);
-        }
-
-        return expression;
-    }
-
-    /**
-     * Find matching closing parenthesis
-     */
-    private static int findMatchingParen(String s, int openPos) throws FormulaException {
-        int count = 1;
-        for (int i = openPos + 1; i < s.length(); i++) {
-            if (s.charAt(i) == '(') count++;
-            if (s.charAt(i) == ')') count--;
-            if (count == 0) return i;
-        }
-        throw new FormulaException("Mismatched parentheses");
-    }
-
-    /**
-     * Convert infix notation to Reverse Polish Notation (RPN)
-     */
-    private static String infixToRPN(String infix) throws FormulaException {
-        StringBuilder output = new StringBuilder();
-        Stack<Character> operators = new Stack<>();
-
-        for (int i = 0; i < infix.length(); i++) {
-            char c = infix.charAt(i);
-
-            if (Character.isDigit(c) || c == '.') {
-                // Read full number
-                StringBuilder number = new StringBuilder();
-                while (i < infix.length() && (Character.isDigit(infix.charAt(i)) || infix.charAt(i) == '.')) {
-                    number.append(infix.charAt(i++));
-                }
-                i--;
-                output.append(number).append(' ');
-            } else if (c == '(') {
-                operators.push(c);
-            } else if (c == ')') {
-                while (!operators.isEmpty() && operators.peek() != '(') {
-                    output.append(operators.pop()).append(' ');
-                }
-                if (!operators.isEmpty()) {
-                    operators.pop(); // Remove '('
-                } else {
-                    throw new FormulaException("Mismatched parentheses");
-                }
-            } else if (isOperator(c)) {
-                // Handle negative numbers
-                if (c == '-' && (i == 0 || infix.charAt(i - 1) == '(' || isOperator(infix.charAt(i - 1)))) {
-                    output.append('-');
-                    continue;
-                }
-
-                while (!operators.isEmpty() && precedence(operators.peek()) >= precedence(c)) {
-                    output.append(operators.pop()).append(' ');
-                }
-                operators.push(c);
-            }
-        }
-
-        while (!operators.isEmpty()) {
-            char op = operators.pop();
-            if (op == '(' || op == ')') {
-                throw new FormulaException("Mismatched parentheses");
-            }
-            output.append(op).append(' ');
-        }
-
-        return output.toString().trim();
-    }
-
-    /**
-     * Evaluate Reverse Polish Notation expression
-     */
-    private static double evaluateRPN(String rpn) throws FormulaException {
-        Stack<Double> stack = new Stack<>();
-        String[] tokens = rpn.split("\\s+");
-
-        for (String token : tokens) {
-            if (token.isEmpty()) continue;
-
-            if (isNumeric(token)) {
-                stack.push(Double.parseDouble(token));
-            } else if (isOperator(token.charAt(0)) && token.length() == 1) {
-                if (stack.size() < 2) {
-                    throw new FormulaException("Invalid expression");
-                }
-                double b = stack.pop();
-                double a = stack.pop();
-                stack.push(applyOperator(token.charAt(0), a, b));
-            }
-        }
-
-        if (stack.size() != 1) {
-            throw new FormulaException("Invalid expression");
-        }
-
-        return stack.pop();
-    }
-
-    /**
-     * Apply binary operator
-     */
-    private static double applyOperator(char op, double a, double b) throws FormulaException {
-        switch (op) {
-            case '+':
-                return a + b;
-            case '-':
-                return a - b;
-            case '*':
-                return a * b;
-            case '/':
-                if (b == 0) throw new FormulaException("Division by zero");
-                return a / b;
-            case '^':
-                return Math.pow(a, b);
-            default:
-                throw new FormulaException("Unknown operator: " + op);
-        }
-    }
-
-    /**
-     * Check if character is an operator
-     */
-    private static boolean isOperator(char c) {
-        return c == '+' || c == '-' || c == '*' || c == '/' || c == '^';
-    }
-
-    /**
-     * Get operator precedence
-     */
-    private static int precedence(char op) {
-        switch (op) {
-            case '+':
-            case '-':
-                return 1;
-            case '*':
-            case '/':
-                return 2;
-            case '^':
-                return 3;
-            default:
-                return 0;
-        }
-    }
-
-    /**
-     * Check if string is numeric
-     */
-    private static boolean isNumeric(String str) {
-        try {
-            Double.parseDouble(str);
-            return true;
-        } catch (NumberFormatException e) {
-            return false;
-        }
+        return result;
     }
 
     /**
@@ -288,14 +71,267 @@ public class PidFormulaParser {
      */
     public static boolean isValidFormula(String formula) {
         try {
-            // Try to evaluate with dummy values
-            int[] dummyBytes = {0, 0, 0, 0};
-            evaluate(formula, dummyBytes);
+            new Parser(formula).parse();
             return true;
         } catch (FormulaException e) {
             Log.w(TAG, "Invalid formula: " + formula, e);
             return false;
         }
+    }
+
+    /** One step of the calculation: takes its operands off the stack and puts its result there. */
+    private interface Step {
+        void run(Deque<Double> stack, int[] bytes) throws FormulaException;
+    }
+
+    /** A calculation with two operands. */
+    private interface Binary {
+        double apply(double a, double b) throws FormulaException;
+    }
+
+    /** Turns the text of one formula into steps, each operand before the operator that uses it. */
+    private static final class Parser {
+        /** Stands for the end of the text. */
+        private static final char END = '\0';
+
+        private final String text;
+        private final List<Step> steps = new ArrayList<>();
+        private int pos;
+        private int depth;
+
+        Parser(String formula) {
+            this.text = formula == null ? "" : formula;
+        }
+
+        List<Step> parse() throws FormulaException {
+            if (text.trim().isEmpty()) {
+                throw new FormulaException("Formula is empty");
+            }
+            sum();
+            peek();
+            if (pos < text.length()) {
+                throw unexpected();
+            }
+            return steps;
+        }
+
+        private void sum() throws FormulaException {
+            product();
+            while (true) {
+                if (accept('+')) {
+                    product();
+                    binary((a, b) -> a + b);
+                } else if (accept('-')) {
+                    product();
+                    binary((a, b) -> a - b);
+                } else {
+                    return;
+                }
+            }
+        }
+
+        private void product() throws FormulaException {
+            signed();
+            while (true) {
+                if (accept('*')) {
+                    signed();
+                    binary((a, b) -> a * b);
+                } else if (accept('/')) {
+                    signed();
+                    binary(PidFormulaParser::divide);
+                } else {
+                    return;
+                }
+            }
+        }
+
+        private void signed() throws FormulaException {
+            if (accept('-')) {
+                enter();
+                signed();
+                depth--;
+                negate();
+            } else {
+                power();
+            }
+        }
+
+        private void power() throws FormulaException {
+            operand();
+            while (accept('^')) {
+                exponent();
+                binary(Math::pow);
+            }
+        }
+
+        private void exponent() throws FormulaException {
+            if (accept('-')) {
+                enter();
+                exponent();
+                depth--;
+                negate();
+            } else {
+                operand();
+            }
+        }
+
+        private void operand() throws FormulaException {
+            char c = peek();
+            if (c >= 'A' && c <= 'D') {
+                pos++;
+                int index = c - 'A';
+                steps.add((stack, bytes) -> {
+                    if (index >= bytes.length) {
+                        throw new FormulaException("The answer has no byte " + c);
+                    }
+                    stack.push((double) (bytes[index] & 0xFF));
+                });
+            } else if (isDigit(c) || c == '.') {
+                double number = number();
+                steps.add((stack, bytes) -> stack.push(number));
+            } else if (c == '(') {
+                open();
+                sum();
+                close();
+            } else if (acceptWord("abs")) {
+                open();
+                sum();
+                close();
+                steps.add((stack, bytes) -> stack.push(Math.abs(stack.pop())));
+            } else if (acceptWord("min")) {
+                twoArguments();
+                binary(Math::min);
+            } else if (acceptWord("max")) {
+                twoArguments();
+                binary(Math::max);
+            } else {
+                throw unexpected();
+            }
+        }
+
+        private void twoArguments() throws FormulaException {
+            open();
+            sum();
+            expect(',');
+            sum();
+            close();
+        }
+
+        /** Reads digits with at most one point, and an exponent such as E-3 or e3. */
+        private double number() throws FormulaException {
+            int start = pos;
+            int digits = digits();
+            if (at(pos) == '.') {
+                pos++;
+                digits += digits();
+            }
+            if (digits == 0) {
+                pos = start;
+                throw unexpected();
+            }
+            if (at(pos) == 'E' || at(pos) == 'e') {
+                pos++;
+                if (at(pos) == '+' || at(pos) == '-') {
+                    pos++;
+                }
+                if (digits() == 0) {
+                    throw unexpected();
+                }
+            }
+            double number = Double.parseDouble(text.substring(start, pos));
+            if (Double.isInfinite(number)) {
+                throw new FormulaException("Number too large: " + text.substring(start, pos));
+            }
+            return number;
+        }
+
+        /** Skips digits; returns how many there were. */
+        private int digits() {
+            int start = pos;
+            while (isDigit(at(pos))) {
+                pos++;
+            }
+            return pos - start;
+        }
+
+        private void open() throws FormulaException {
+            expect('(');
+            enter();
+        }
+
+        private void close() throws FormulaException {
+            expect(')');
+            depth--;
+        }
+
+        private void enter() throws FormulaException {
+            if (++depth > MAX_DEPTH) {
+                throw new FormulaException("Too many brackets or signs inside each other");
+            }
+        }
+
+        private void negate() {
+            steps.add((stack, bytes) -> stack.push(-stack.pop()));
+        }
+
+        private void binary(Binary operation) {
+            steps.add((stack, bytes) -> {
+                double b = stack.pop();
+                double a = stack.pop();
+                stack.push(operation.apply(a, b));
+            });
+        }
+
+        /** The next character that is not a space, or {@link #END}; it is not taken yet. */
+        private char peek() {
+            while (pos < text.length() && Character.isWhitespace(text.charAt(pos))) {
+                pos++;
+            }
+            return at(pos);
+        }
+
+        private boolean accept(char wanted) {
+            if (peek() != wanted) {
+                return false;
+            }
+            pos++;
+            return true;
+        }
+
+        private boolean acceptWord(String wanted) {
+            peek();
+            if (!text.startsWith(wanted, pos)) {
+                return false;
+            }
+            pos += wanted.length();
+            return true;
+        }
+
+        private void expect(char wanted) throws FormulaException {
+            if (!accept(wanted)) {
+                throw unexpected();
+            }
+        }
+
+        private char at(int index) {
+            return index < text.length() ? text.charAt(index) : END;
+        }
+
+        private FormulaException unexpected() {
+            return new FormulaException(peek() == END ? "The formula is not complete"
+                    : "Unexpected '" + peek() + "' at position " + (pos + 1));
+        }
+
+        private static boolean isDigit(char c) {
+            return c >= '0' && c <= '9';
+        }
+    }
+
+    private static double divide(double a, double b) throws NoValueException {
+        if (b == 0) {
+            throw new NoValueException("Division by zero");
+        }
+        return a / b;
     }
 
     /**
@@ -308,6 +344,13 @@ public class PidFormulaParser {
 
         public FormulaException(String message, Throwable cause) {
             super(message, cause);
+        }
+    }
+
+    /** The formula is valid, but it has no result for these bytes. Other bytes may give one. */
+    public static class NoValueException extends FormulaException {
+        public NoValueException(String message) {
+            super(message);
         }
     }
 }

@@ -261,6 +261,33 @@ public class CustomValuePollerTest {
         }
     }
 
+    /** obd-c542: A/B while B is 0 has no value for that reading, and the value is read on. */
+    @Test
+    public void aFormulaWithoutAResultForAnAnswerGivesNoValueUntilTheNextOne() throws Exception {
+        AtomicBoolean divisorIsZero = new AtomicBoolean(true);
+        try (ServerSocket server = loopbackServer()) {
+            startVehicle(server, command -> !command.equals("221634") ? null
+                    : divisorIsZero.get() ? "62 16 34 0A 00" : "62 16 34 0A 14");
+            ValueKey key = ValueKey.of(0x01, BOOST, "value");
+            setCustomValues(custom(BOOST, "A/B", "221634"));
+            link.connectNetwork("127.0.0.1", server.getLocalPort());
+            awaitStatus("VEHICLE_CONNECTED");
+            link.startLiveData();
+            await("read on, far more often than failures are allowed", () -> count("221634") >= 10);
+            assertNull(link.values().get(key));
+            assertTrue("no value now", link.values().isUnavailable(0x01, BOOST));
+
+            divisorIsZero.set(false);
+            await("a later reading", () -> link.values().get(key) != null);
+            assertEquals(0.5, link.values().get(key).value(), 1e-9);
+            assertFalse(link.values().isUnavailable(0x01, BOOST));
+
+            divisorIsZero.set(true);
+            await("the last number does not stay", () -> link.values().isUnavailable(0x01, BOOST));
+            link.disconnect();
+        }
+    }
+
     @Test
     public void valuesSetWhileLiveDataRunsAreReadAndReplacedOnesAreNot() throws Exception {
         try (ServerSocket server = loopbackServer()) {

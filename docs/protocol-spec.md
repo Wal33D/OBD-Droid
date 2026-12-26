@@ -670,7 +670,10 @@ exactly these rows (`EnumTableSpecTest` checks it). A value with no row is shown
   drops the reading and the unavailable mark and tells the observers of that PID. The same
   value registered again keeps both.
 - **Formula evaluation.** The custom-PID formula evaluator belongs to OBD-Droid
-  (`custompid/PidFormulaParser`, original code) and is reused as is.
+  (`custompid/PidFormulaParser`, original code). A formula is parsed before it is calculated,
+  and one with anything unknown in it is refused. A formula that has no result for the bytes
+  of one answer (a division by zero) gives no value for that reading: the value is marked
+  unavailable until a reading gives a number, and it does not count toward `data_disable_max`.
 
 ## 7. Diagnostic trouble codes
 

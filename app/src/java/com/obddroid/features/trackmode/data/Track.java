@@ -1,6 +1,5 @@
 package com.obddroid.features.trackmode.data;
 
-import android.location.Location;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import java.io.Serializable;
@@ -39,79 +38,6 @@ public class Track implements Serializable {
         this();
         this.name = name;
         this.country = country;
-    }
-
-    /**
-     * Check if a location is near the finish line
-     */
-    public boolean isNearFinishLine(Location location) {
-        if (finishLine == null) return false;
-
-        float[] results = new float[1];
-        Location.distanceBetween(
-            location.getLatitude(), location.getLongitude(),
-            finishLine.latitude, finishLine.longitude,
-            results
-        );
-
-        return results[0] <= finishLineRadius;
-    }
-
-    /**
-     * Check if the path between two locations crosses the finish line
-     */
-    public boolean crossesFinishLine(Location prev, Location current) {
-        if (finishLine == null || finishLineEnd == null) return false;
-
-        return lineSegmentsIntersect(
-            prev.getLatitude(), prev.getLongitude(),
-            current.getLatitude(), current.getLongitude(),
-            finishLine.latitude, finishLine.longitude,
-            finishLineEnd.latitude, finishLineEnd.longitude
-        );
-    }
-
-    /**
-     * Get the sector number for a given location (0-based)
-     */
-    public int getSectorForLocation(Location location) {
-        if (sectors.isEmpty()) return 0;
-
-        for (int i = 0; i < sectors.size(); i++) {
-            SectorLine sector = sectors.get(i);
-            if (!hasPassedSectorLine(location, sector)) {
-                return i;
-            }
-        }
-        return sectors.size(); // Last sector
-    }
-
-    private boolean hasPassedSectorLine(Location location, SectorLine sector) {
-        float[] results = new float[1];
-        Location.distanceBetween(
-            location.getLatitude(), location.getLongitude(),
-            sector.startPoint.latitude, sector.startPoint.longitude,
-            results
-        );
-
-        // Simple check - more sophisticated implementation would track crossing direction
-        return results[0] > sector.radius;
-    }
-
-    /**
-     * Check if two line segments intersect
-     */
-    private boolean lineSegmentsIntersect(
-        double x1, double y1, double x2, double y2,
-        double x3, double y3, double x4, double y4) {
-
-        double denom = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4);
-        if (Math.abs(denom) < 0.0000001) return false; // Parallel lines
-
-        double t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / denom;
-        double u = -((x1 - x2) * (y1 - y3) - (y1 - y2) * (x1 - x3)) / denom;
-
-        return t >= 0 && t <= 1 && u >= 0 && u <= 1;
     }
 
     // Data class for track points

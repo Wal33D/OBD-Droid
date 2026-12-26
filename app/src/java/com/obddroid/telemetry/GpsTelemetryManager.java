@@ -26,14 +26,21 @@ import com.obddroid.utils.DebugLog;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Captures device GPS telemetry and publishes it as phone-sensor values in the app's
  * {@link ValueStore} (reserved PIDs F100-F104, spec 6.4), so the rest of the app (live data,
  * CSV logging, remote telemetry) can consume it just like vehicle data.
+ *
+ * <p>There is one for the whole app ({@link #get}), because its values are shared. A screen that
+ * shows them calls {@link #start} and, when it closes, {@link #release}. A CSV recording and
+ * Remote Telemetry go on after the screen closes: they call {@link #keepOn}, so the values they
+ * take do not stop with the screen. With the last of all these the phone is no longer listened to.
  */
 public class GpsTelemetryManager implements LocationListenerCompat {
 
@@ -79,9 +86,24 @@ public class GpsTelemetryManager implements LocationListenerCompat {
     private final Map<GpsField, ValueDefinition> definitions = new EnumMap<>(GpsField.class);
     private final Map<String, TelemetryFieldLoader.FieldDefinition> customFields;
 
+    /** The screens that switched it on; empty when not active. */
+    private final Set<Object> users = new HashSet<>();
+    /** What runs without a screen and takes the values if there are any; also while not active. */
+    private final Set<Object> keepers = new HashSet<>();
     private boolean active = false;
 
-    public GpsTelemetryManager(@NonNull Context context) {
+    private static GpsTelemetryManager instance;
+
+    /** The app's one manager, made on first use. */
+    @MainThread
+    public static GpsTelemetryManager get(@NonNull Context context) {
+        if (instance == null) {
+            instance = new GpsTelemetryManager(context);
+        }
+        return instance;
+    }
+
+    private GpsTelemetryManager(@NonNull Context context) {
         this.appContext = context.getApplicationContext();
         this.locationManager = (LocationManager) appContext.getSystemService(Context.LOCATION_SERVICE);
         this.store = LinkService.get().values();
@@ -94,33 +116,75 @@ public class GpsTelemetryManager implements LocationListenerCompat {
         return active;
     }
 
+    /**
+     * Switches GPS on for a user, if it is not on yet. Without the location permission it stays
+     * off; call this again once it is granted.
+     *
+     * @param user who needs the values, the screen; to be given to {@link #release}
+     */
     @MainThread
-    public void start() {
-        if (active) {
-            return;
-        }
-        if (locationManager == null) {
-            Log.w(TAG, "LocationManager unavailable");
-            return;
-        }
+    public void start(@NonNull Object user) {
+        if (!active) {
+            if (locationManager == null) {
+                Log.w(TAG, "LocationManager unavailable");
+                return;
+            }
 
-        registerDataItems();
-        requestLocationUpdates();
-        if (active) {
+            registerDataItems();
+            requestLocationUpdates();
+            if (!active) {
+                return;
+            }
             offerValues(PreferenceManager.getDefaultSharedPreferences(appContext));
+        }
+        users.add(user);
+    }
+
+    /**
+     * Keeps GPS on after the screens close, for something that runs without one. Does not
+     * switch it on, now or later: only the person does that, in Live Data.
+     *
+     * @param keeper the recording or the like; to be given to {@link #release} when it ends
+     */
+    @MainThread
+    public void keepOn(@NonNull Object keeper) {
+        keepers.add(keeper);
+    }
+
+    /**
+     * A user or keeper is gone. With the last one GPS goes off and the readings are dropped,
+     * so an old one is not taken for the current one. The definitions stay: the values can still
+     * be chosen in Settings, which only lists what is registered.
+     */
+    @MainThread
+    public void release(@NonNull Object userOrKeeper) {
+        users.remove(userOrKeeper);
+        keepers.remove(userOrKeeper);
+        if (!active || !users.isEmpty() || !keepers.isEmpty()) {
+            return;
+        }
+        stopListening();
+        for (ValueDefinition definition : definitions.values()) {
+            store.unregister(definition.key());
+            store.register(definition);
         }
     }
 
+    /** Switches GPS off whoever uses it, because the person asked for it. */
     @MainThread
     public void stop() {
-        if (!active || locationManager == null) {
-            return;
-        }
-        locationManager.removeUpdates(this);
-        active = false;
+        users.clear();
+        stopListening();
 
         // Unregister the GPS fields so they disappear from Live Data
         unregisterDataItems();
+    }
+
+    private void stopListening() {
+        if (active) {
+            locationManager.removeUpdates(this);
+            active = false;
+        }
     }
 
     private void unregisterDataItems() {

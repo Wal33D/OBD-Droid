@@ -469,7 +469,8 @@ public class CustomPidManager {
     /**
      * Import PIDs from CSV format, also from a file of an earlier version, which has no columns for
      * the limits, the update period and the on/off state. A row that cannot be added is skipped,
-     * and so is a PID that is there already; the import stops when there is no room for another PID.
+     * and so is a PID that is there already; the same PID for another vehicle is a new one. The
+     * import stops when there is no room for another PID.
      * If a PID that is there has other settings in the file, the result has a
      * {@link ImportResult#question}.
      */
@@ -479,13 +480,13 @@ public class CustomPidManager {
         // Text after the 8th column of an older file is not a setting
         boolean withSettings = !rows.isEmpty() && rows.get(0).fields.size() >= CSV_COLUMNS;
 
-        for (int i = 0; i < rows.size() && run.stopReason == null; i++) {
+        for (int i = 0; i < rows.size() && run.fileStop == null; i++) {
             CustomPidCsv.Row row = rows.get(i);
             int columns = row.fields.size();
             if (!row.closed) {
-                run.stopReason = "a quote in the row that starts in line " + row.line + " is not closed";
+                run.stopReading("a quote in the row that starts in line " + row.line + " is not closed");
             } else if (i > 0 && columns < OLD_CSV_COLUMNS) { // The first row is the header
-                run.skipped.add("Line " + row.line + ": " + columns + " columns instead of "
+                run.skip("Line " + row.line + ": " + columns + " columns instead of "
                         + (withSettings ? CSV_COLUMNS : OLD_CSV_COLUMNS));
             } else if (i > 0) {
                 String[] fields = new String[CSV_COLUMNS];
@@ -493,10 +494,10 @@ public class CustomPidManager {
                     boolean given = column < columns && (withSettings || column < OLD_CSV_COLUMNS);
                     fields[column] = given ? row.fields.get(column) : "";
                 }
-                run.add("Line " + row.line, fields);
+                run.read("Line " + row.line, fields);
             }
         }
-        return run.result();
+        return run.finish();
     }
 
     /**
@@ -528,10 +529,10 @@ public class CustomPidManager {
         }
 
         Import run = new Import();
-        for (int i = 0; i < pids.size() && run.stopReason == null; i++) {
-            run.add("Entry " + (i + 1), pids.get(i));
+        for (int i = 0; i < pids.size(); i++) {
+            run.read("Entry " + (i + 1), pids.get(i));
         }
-        return run.result();
+        return run.finish();
     }
 
     /** A field of an imported PID as text; empty if it is missing or null. */
@@ -617,82 +618,129 @@ public class CustomPidManager {
         }
     }
 
-    /** One import: adds the PIDs of a file one by one and counts what happened to them. */
-    private final class Import {
-        /**
-         * The PIDs that were there before, by {@link #identity}. Two PIDs of the file are not
-         * compared with each other: they can be for different vehicles, and a backup gives back
-         * what was saved.
-         */
-        private final Map<List<String>, List<CustomPid>> before = new HashMap<>();
-        /** The PIDs of the file that were there before. */
-        private final List<SettingsChange> found = new ArrayList<>();
-        private final List<String> skipped = new ArrayList<>();
-        private int imported;
-        private String stopReason;
+    /** A PID of the file, or the reason why there is none at that place. */
+    private static final class Entry {
+        final String where;
+        /** Null if the PID cannot be read; then {@link #skipped} says why. */
+        final CustomPid pid;
+        final FileSettings settings;
+        final String skipped;
+        /** The PID that was there before and is the same one, or null. */
+        CustomPid partner;
 
-        Import() {
-            for (CustomPid pid : getAllPids()) {
-                before.computeIfAbsent(identity(pid), key -> new ArrayList<>()).add(pid);
-            }
+        Entry(String where, CustomPid pid, FileSettings settings) {
+            this.where = where;
+            this.pid = pid;
+            this.settings = settings;
+            this.skipped = null;
         }
+
+        Entry(String skipped) {
+            this.where = null;
+            this.pid = null;
+            this.settings = null;
+            this.skipped = skipped;
+        }
+    }
+
+    /**
+     * One import. It reads the whole file first, then pairs its PIDs with those that were there
+     * before, and only then adds the ones with no partner: whether a PID is a new one can depend on
+     * a later line of the file.
+     */
+    private final class Import {
+        private final List<Entry> entries = new ArrayList<>();
+        /** Why the file cannot be read to its end, or null. */
+        private String fileStop;
 
         /**
          * @param where  the place in the file, for the message
          * @param fields the texts of the CSV columns
          */
-        void add(String where, String[] fields) {
+        void read(String where, String[] fields) {
             try {
                 CustomPid pid = createPid(fields[0], fields[1], fields[2], fields[3],
                         fields[4], fields[5], fields[6], fields[7]);
                 FileSettings settings = new FileSettings(fields);
                 settings.putOn(pid);
-                if (before.containsKey(identity(pid))) {
-                    found.add(new SettingsChange(where, pid, settings));
-                    return;
-                }
-                addPid(pid);
-                imported++;
-            } catch (CustomPidNumbers.NoneLeftException e) {
-                stopReason = e.getMessage();
+                entries.add(new Entry(where, pid, settings));
             } catch (Exception e) {
-                Log.w(TAG, "Failed to import PID: " + where, e);
-                skipped.add(skippedLine(where, fields[0], e));
+                Log.w(TAG, "Failed to read PID: " + where, e);
+                skip(skippedLine(where, fields[0], e));
             }
         }
 
+        /** Notes a place in the file with no PID that can be added. */
+        void skip(String reason) {
+            entries.add(new Entry(reason));
+        }
+
+        /** Notes that the rest of the file cannot be read. */
+        void stopReading(String reason) {
+            fileStop = reason;
+        }
+
         /**
-         * The PIDs that were there with other settings than in the file. Each goes with one PID of
-         * the file at most: first with one for the same vehicle, then with any that is left.
+         * Gives each PID of the file the PID that was there before and is the same one, if there is
+         * one: first for the same vehicle, then, if one of the two names no vehicle, one that is
+         * left. Each PID that was there has one partner at most, since a backup gives back what was
+         * saved. What was added by one import has a partner in the next, so that one adds nothing.
          */
-        private List<SettingsChange> changes() {
-            CustomPid[] partners = new CustomPid[found.size()];
-            for (boolean anyVehicle : new boolean[] {false, true}) {
-                for (int i = 0; i < partners.length; i++) {
-                    CustomPid inFile = found.get(i).pid;
-                    List<CustomPid> left = before.get(identity(inFile));
-                    for (int j = 0; j < left.size() && partners[i] == null; j++) {
-                        if (anyVehicle || vehicle(left.get(j)).equals(vehicle(inFile))) {
-                            partners[i] = left.remove(j);
+        private void pair() {
+            Map<List<String>, List<CustomPid>> before = new HashMap<>();
+            for (CustomPid pid : getAllPids()) {
+                before.computeIfAbsent(identity(pid), key -> new ArrayList<>()).add(pid);
+            }
+            for (boolean sameVehicle : new boolean[] {true, false}) {
+                for (Entry entry : entries) {
+                    if (entry.pid == null || entry.partner != null) {
+                        continue;
+                    }
+                    List<CustomPid> left = before.getOrDefault(identity(entry.pid), Collections.emptyList());
+                    for (int i = 0; i < left.size() && entry.partner == null; i++) {
+                        CustomPid here = left.get(i);
+                        if (sameVehicle ? vehicle(here).equals(vehicle(entry.pid))
+                                : namesNoVehicle(here) || namesNoVehicle(entry.pid)) {
+                            entry.partner = left.remove(i);
                         }
                     }
                 }
             }
-            List<SettingsChange> changes = new ArrayList<>();
-            for (int i = 0; i < partners.length; i++) {
-                SettingsChange inFile = found.get(i);
-                if (partners[i] != null && !inFile.settings.areOn(partners[i])) {
-                    changes.add(new SettingsChange(inFile.where, partners[i], inFile.settings));
-                }
-            }
-            return changes;
         }
 
-        ImportResult result() {
-            List<SettingsChange> changes = changes();
-            Log.i(TAG, "Imported " + imported + " PIDs, " + found.size() + " already there, "
+        /** Adds the PIDs that were not there and says what happened to each one. */
+        ImportResult finish() {
+            pair();
+            int imported = 0;
+            int alreadyThere = 0;
+            List<SettingsChange> changes = new ArrayList<>();
+            List<String> skipped = new ArrayList<>();
+            String stopReason = null;
+            for (Entry entry : entries) {
+                if (entry.pid == null) {
+                    skipped.add(entry.skipped);
+                } else if (entry.partner != null) {
+                    alreadyThere++;
+                    if (!entry.settings.areOn(entry.partner)) {
+                        changes.add(new SettingsChange(entry.where, entry.partner, entry.settings));
+                    }
+                } else {
+                    try {
+                        addPid(entry.pid);
+                        imported++;
+                    } catch (CustomPidNumbers.NoneLeftException e) {
+                        stopReason = e.getMessage();
+                        break;
+                    } catch (Exception e) {
+                        Log.w(TAG, "Failed to import PID: " + entry.where, e);
+                        skipped.add(skippedLine(entry.where, entry.pid.getName(), e));
+                    }
+                }
+            }
+            Log.i(TAG, "Imported " + imported + " PIDs, " + alreadyThere + " already there, "
                     + changes.size() + " of them with other settings, " + skipped.size() + " skipped");
-            return new ImportResult(imported, found.size(), changes, skipped, stopReason);
+            return new ImportResult(imported, alreadyThere, changes, skipped,
+                    stopReason == null ? fileStop : stopReason);
         }
     }
 
@@ -701,13 +749,21 @@ public class CustomPidManager {
         return where + " (" + name + "): " + (e.getMessage() == null ? "it could not be saved" : e.getMessage());
     }
 
-    /** The vehicle a PID is for. */
+    /** The vehicle a PID is for: make, model and years. */
     private static List<String> vehicle(CustomPid pid) {
-        return Arrays.asList(orEmpty(pid.getVehicleMake()), orEmpty(pid.getVehicleModel()),
-                orEmpty(pid.getVehicleYears()));
+        return Arrays.asList(orEmpty(pid.getVehicleMake()).trim(), orEmpty(pid.getVehicleModel()).trim(),
+                orEmpty(pid.getVehicleYears()).trim());
     }
 
-    /** What makes two PIDs the same one for an import: name, request and formula. */
+    /** True if a PID does not say which vehicle it is for. */
+    private static boolean namesNoVehicle(CustomPid pid) {
+        return String.join("", vehicle(pid)).isEmpty();
+    }
+
+    /**
+     * What two PIDs need in common to be the same one for an import, next to the vehicle: name,
+     * request and formula.
+     */
     private static List<String> identity(CustomPid pid) {
         String request = orEmpty(pid.getPidHex());
         if (CustomPidRequest.refusal(request) == null) {

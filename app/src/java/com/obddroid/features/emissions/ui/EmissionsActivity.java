@@ -19,7 +19,6 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.cardview.widget.CardView;
 import androidx.core.widget.NestedScrollView;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 
 import com.obddroid.R;
@@ -394,55 +393,11 @@ public class EmissionsActivity extends AppCompatActivity {
         updateDisplay();
 
         String timestamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
-        String displayTimestamp = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
         String fileName = "emissions_report_" + timestamp + ".csv";
+        String csv = EmissionsReportGenerator.generateCSV(dataManager);
 
         try {
-            ReportFileWriter.export(this, fileName, ReportFileWriter.MIME_CSV, writer -> {
-                // Compute summary stats
-                int availableCount = 0;
-                int readyCount = 0;
-                for (MonitorData monitor : dataManager.getMonitorDataMap().values()) {
-                    if (monitor.isAvailable) {
-                        availableCount++;
-                        if (monitor.isReady) {
-                            readyCount++;
-                        }
-                    }
-                }
-                int notReadyCount = availableCount - readyCount;
-
-                writer.write(String.format(Locale.US,
-                        "OBD-Droid Emissions Report,%s\n", displayTimestamp));
-                writer.write(String.format(Locale.US,
-                        "Available Monitors,%d\nReady Monitors,%d\nMonitors Needing Drive Cycle,%d\n\n",
-                        availableCount, readyCount, notReadyCount));
-                writer.write("Monitor,Available,Ready,Completions,Conditions,Completion %,IUMPR Quality\n");
-
-                for (MonitorData monitor : getOrderedMonitorList()) {
-                    if (monitor == null) {
-                        continue;
-                    }
-                    String completionPercent = monitor.getPercentageDisplay();
-                    String quality = monitor.getIUMPRQuality();
-                    // Avoid commas disrupting CSV by replacing with semicolons
-                    if (quality != null) {
-                        quality = quality.replace(",", ";");
-                    } else {
-                        quality = "";
-                    }
-
-                    writer.write(String.format(Locale.US,
-                            "\"%s\",%s,%s,%d,%d,%s,%s\n",
-                            monitor.name,
-                            monitor.isAvailable ? "Yes" : "No",
-                            monitor.isReady ? "Yes" : "No",
-                            monitor.completions,
-                            monitor.conditions,
-                            completionPercent,
-                            quality));
-                }
-            });
+            ReportFileWriter.export(this, fileName, ReportFileWriter.MIME_CSV, writer -> writer.write(csv));
             showSnackbar("Emissions report saved: " + fileName);
             log.info("Emissions report exported successfully: " + fileName);
         } catch (IOException e) {
@@ -527,18 +482,8 @@ public class EmissionsActivity extends AppCompatActivity {
             labelPaint.setColor(Color.GRAY);
             labelPaint.setAntiAlias(true);
 
-            // Compute summary stats
-            int availableCount = 0;
-            int readyCount = 0;
-            for (MonitorData monitor : dataManager.getMonitorDataMap().values()) {
-                if (monitor.isAvailable) {
-                    availableCount++;
-                    if (monitor.isReady) {
-                        readyCount++;
-                    }
-                }
-            }
-            int notReadyCount = availableCount - readyCount;
+            // Same verdict as the screen
+            EmissionsCalculator.ReadinessStatus readiness = EmissionsCalculator.calculateReadiness(dataManager);
 
             // Draw header
             int y = 60;
@@ -550,24 +495,19 @@ public class EmissionsActivity extends AppCompatActivity {
             // Draw summary
             canvas.drawText("Emissions Test Readiness Summary", 50, y, headingPaint);
             y += 30;
-            canvas.drawText("Available Monitors: " + availableCount, 70, y, bodyPaint);
+            canvas.drawText("Available Monitors: " + readiness.availableCount, 70, y, bodyPaint);
             y += 20;
-            canvas.drawText("Ready Monitors: " + readyCount, 70, y, bodyPaint);
+            canvas.drawText("Ready Monitors: " + readiness.readyCount, 70, y, bodyPaint);
             y += 20;
-            canvas.drawText("Monitors Needing Drive Cycle: " + notReadyCount, 70, y, bodyPaint);
+            canvas.drawText("Monitors Needing Drive Cycle: " + readiness.notReadyCount, 70, y, bodyPaint);
             y += 40;
 
             // Draw readiness indicator
             Paint statusPaint = new Paint();
             statusPaint.setTextSize(16);
             statusPaint.setAntiAlias(true);
-            if (readyCount == availableCount && availableCount > 0) {
-                statusPaint.setColor(Color.rgb(76, 175, 80)); // Green
-                canvas.drawText("✓ READY FOR EMISSIONS TEST", 70, y, statusPaint);
-            } else {
-                statusPaint.setColor(Color.rgb(255, 152, 0)); // Orange
-                canvas.drawText("⚠ NOT READY - Additional Drive Cycle Required", 70, y, statusPaint);
-            }
+            statusPaint.setColor(verdictColor(readiness.verdict));
+            canvas.drawText(readiness.getSymbol() + " " + readiness.getStatusText(), 70, y, statusPaint);
             y += 50;
 
             // Draw monitor details
@@ -639,59 +579,10 @@ public class EmissionsActivity extends AppCompatActivity {
         updateDisplay();
 
         String timestamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
-        String displayTimestamp = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
         String fileName = "emissions_report_" + timestamp + ".json";
 
         try {
-            // Compute summary stats
-            int availableCount = 0;
-            int readyCount = 0;
-            for (MonitorData monitor : dataManager.getMonitorDataMap().values()) {
-                if (monitor.isAvailable) {
-                    availableCount++;
-                    if (monitor.isReady) {
-                        readyCount++;
-                    }
-                }
-            }
-            int notReadyCount = availableCount - readyCount;
-
-            // Build JSON structure
-            JSONObject root = new JSONObject();
-            root.put("report_type", "OBD-Droid Emissions Report");
-            root.put("generated_at", displayTimestamp);
-            root.put("timestamp", new Date().getTime());
-
-            JSONObject summary = new JSONObject();
-            summary.put("available_monitors", availableCount);
-            summary.put("ready_monitors", readyCount);
-            summary.put("not_ready_monitors", notReadyCount);
-            summary.put("is_ready_for_test", (readyCount == availableCount && availableCount > 0));
-            summary.put("passes_epa_standards", (readyCount == availableCount && availableCount > 0));
-            if (dataManager.hasReadiness()) {
-                summary.put("mil_on", dataManager.isMilOn());
-                summary.put("emission_dtc_count", dataManager.getDtcCount());
-            }
-            root.put("summary", summary);
-
-            JSONArray monitorsArray = new JSONArray();
-            for (MonitorData monitor : getOrderedMonitorList()) {
-                if (monitor == null) continue;
-
-                JSONObject monitorObj = new JSONObject();
-                monitorObj.put("name", monitor.name);
-                monitorObj.put("available", monitor.isAvailable);
-                monitorObj.put("ready", monitor.isReady);
-                monitorObj.put("completions", monitor.completions);
-                monitorObj.put("conditions", monitor.conditions);
-                monitorObj.put("completion_percentage", monitor.getPercentageDisplay());
-
-                String quality = monitor.getIUMPRQuality();
-                monitorObj.put("iumpr_quality", quality != null ? quality : "");
-
-                monitorsArray.put(monitorObj);
-            }
-            root.put("monitors", monitorsArray);
+            JSONObject root = EmissionsReportGenerator.generateJSON(dataManager);
 
             // Vehicle info (if available)
             VehicleInfoFooter vehicleFooter = findViewById(R.id.vehicle_info_footer);
@@ -739,27 +630,16 @@ public class EmissionsActivity extends AppCompatActivity {
     private void updateOverallStatus() {
         // Calculate readiness using calculator
         EmissionsCalculator.ReadinessStatus status =
-            EmissionsCalculator.calculateReadiness(dataManager.getMonitorDataMap());
+            EmissionsCalculator.calculateReadiness(dataManager);
 
         log.info("=== Overall Status Calculation ===");
         log.info("  Available monitors: " + status.availableCount);
         log.info("  Ready monitors: " + status.readyCount);
         log.info("  Not ready monitors: " + status.notReadyCount);
-        log.info("  hasData: " + status.hasData + ", isReady: " + status.isReady);
+        log.info("  Verdict: " + status.verdict);
 
-        if (status.isReady) {
-            log.info("  Setting status: READY (green)");
-            emissionsStatusBanner.setBackgroundColor(COLOR_READY);
-            statusIcon.setText("✓");
-        } else if (!status.hasData) {
-            log.info("  Setting status: WAITING FOR DATA (gray)");
-            emissionsStatusBanner.setBackgroundColor(COLOR_UNKNOWN);
-            statusIcon.setText("?");
-        } else {
-            log.info("  Setting status: NOT READY (yellow)");
-            emissionsStatusBanner.setBackgroundColor(COLOR_NOT_READY);
-            statusIcon.setText("⚠");
-        }
+        emissionsStatusBanner.setBackgroundColor(verdictColor(status.verdict));
+        statusIcon.setText(status.getSymbol());
 
         // Update status text using calculator-provided strings
         overallStatusText.setText(status.getStatusText());
@@ -769,6 +649,19 @@ public class EmissionsActivity extends AppCompatActivity {
         updateTimestamp();
 
         log.info("=== Overall Status Update Complete ===");
+    }
+
+    private static int verdictColor(EmissionsCalculator.Verdict verdict) {
+        switch (verdict) {
+            case READY:
+                return COLOR_READY;
+            case MIL_ON:
+                return COLOR_ERROR;
+            case NOT_READY:
+                return COLOR_NOT_READY;
+            default:
+                return COLOR_UNKNOWN;
+        }
     }
 
     private void updateTimestamp() {

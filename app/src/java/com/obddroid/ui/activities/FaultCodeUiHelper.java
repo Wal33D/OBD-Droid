@@ -27,11 +27,10 @@ import com.obddroid.link.ObdResult;
 import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.decode.Units;
 import com.obddroid.services.FaultCodeService;
+import com.obddroid.services.ScannedCar;
 import com.obddroid.ui.valueviews.ValueFormat;
 import com.obddroid.utils.SnackbarHelper;
-import com.obddroid.services.VehicleManager;
 import com.obddroid.features.copilot.ui.CoPilotActivity;
-import com.obddroid.utils.VehicleData;
 
 import java.util.Collections;
 import java.util.HashMap;
@@ -40,6 +39,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.IntSupplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -122,7 +122,7 @@ final class FaultCodeUiHelper
             freezeFrameOption.setOnClickListener(v ->
             {
                 dialog.dismiss();
-                showFreezeFrameDialogForCode(activity, faultCode);
+                showFreezeFrameDialogForCode(activity, faultCode, () -> 0);
             });
         }
 
@@ -258,7 +258,7 @@ final class FaultCodeUiHelper
             freezeFrameOption.setOnClickListener(v ->
             {
                 dialog.dismiss();
-                showFreezeFrameDialog(activity, code, description);
+                showFreezeFrameDialog(activity, code, description, () -> 0);
             });
         }
 
@@ -323,8 +323,11 @@ final class FaultCodeUiHelper
     /**
      * Shows freeze frame 0: the vehicle's values when the ECU stored the frame, read through the
      * active link. When another code stored it, the heading names that code.
+     *
+     * @param refusal the text that says why the frame may not be read now, or 0; asked before each read
      */
-    private static void showFreezeFrameDialog(AppCompatActivity activity, String code, String description)
+    private static void showFreezeFrameDialog(AppCompatActivity activity, String code, String description,
+                                              IntSupplier refusal)
     {
         try
         {
@@ -356,6 +359,13 @@ final class FaultCodeUiHelper
 
             Runnable load = () ->
             {
+                int refused = refusal.getAsInt();
+                if (refused != 0)
+                {
+                    freezeDialog.dismiss();
+                    SnackbarHelper.showWarning(activity, activity.getString(refused));
+                    return;
+                }
                 loadingContainer.setVisibility(View.VISIBLE);
                 dataContainer.setVisibility(View.GONE);
                 noDataContainer.setVisibility(View.GONE);
@@ -612,50 +622,46 @@ final class FaultCodeUiHelper
     }
 
     static void showFreezeFrameDialogForCode(AppCompatActivity activity,
-                                              FaultCodeService.FaultCodeInfo faultCode)
+                                              FaultCodeService.FaultCodeInfo faultCode,
+                                              IntSupplier refusal)
     {
-        showFreezeFrameDialog(activity, faultCode.code, faultCode.description);
+        showFreezeFrameDialog(activity, faultCode.code, faultCode.description, refusal);
+    }
+
+    /** For a code of the car connected now. */
+    static void launchCoPilotForFaultCode(AppCompatActivity activity, String code, String description)
+    {
+        launchCoPilotForFaultCode(activity, code, description, ScannedCar.connectedNow().name());
+    }
+
+    /** What CoPilot is asked about a code; carName is the car it was read from, or null if not known. */
+    static String coPilotMessage(String code, String description, String carName)
+    {
+        StringBuilder message = new StringBuilder();
+        message.append("I have a fault code: ").append(code);
+        if (description != null && !description.isEmpty())
+        {
+            message.append(" - ").append(description);
+        }
+        if (carName != null)
+        {
+            message.append("\n\nVehicle: ").append(carName);
+        }
+        message.append("\n\nCan you analyze this code and tell me what it means, what might be causing it, and what I should do?");
+        return message.toString();
     }
 
     /**
      * Launch CoPilot with a pre-filled message about the fault code.
      * This allows the Agent API to analyze the code with full conversation context and tool access.
      */
-    static void launchCoPilotForFaultCode(AppCompatActivity activity, String code, String description)
+    static void launchCoPilotForFaultCode(AppCompatActivity activity, String code, String description,
+                                          String carName)
     {
         try
         {
-            // Build detailed fault code message with vehicle context if available
-            StringBuilder message = new StringBuilder();
-            message.append("I have a fault code: ").append(code);
-            if (description != null && !description.isEmpty())
-            {
-                message.append(" - ").append(description);
-            }
-
-            // Add vehicle context if available
-            try
-            {
-                VehicleManager vehicleManager = VehicleManager.getInstance();
-                if (vehicleManager.isVehicleConnected())
-                {
-                    VehicleData vData = vehicleManager.getCurrentVehicleData();
-                    if (vData != null && vData.getDisplayName() != null && !vData.getDisplayName().isEmpty())
-                    {
-                        message.append("\n\nVehicle: ").append(vData.getDisplayName());
-                    }
-                }
-            }
-            catch (Exception e)
-            {
-                // Continue without vehicle info
-            }
-
-            message.append("\n\nCan you analyze this code and tell me what it means, what might be causing it, and what I should do?");
-
-            // Launch CoPilot with the fault code message
             Intent intent = new Intent(activity, CoPilotActivity.class);
-            intent.putExtra(CoPilotActivity.EXTRA_INITIAL_MESSAGE, message.toString());
+            intent.putExtra(CoPilotActivity.EXTRA_INITIAL_MESSAGE, coPilotMessage(code, description, carName));
             activity.startActivity(intent);
         }
         catch (Exception e)

@@ -73,6 +73,8 @@
     <string name="fault_codes_clear_success">Fault codes cleared successfully</string>
     <string name="fault_codes_clear_failed">Failed to clear codes: %1$s</string>
     <string name="fault_codes_clear_refused">The vehicle refused to clear the codes. Many vehicles only clear them with the engine off and the ignition on.</string>
+    <string name="fault_codes_clear_connect_first">Connect to the vehicle to clear its codes.</string>
+    <string name="fault_codes_other_car">The codes on this page were from the car connected before. Scan again to read this car.</string>
     <string name="fault_codes_no_codes">No fault codes</string>
     <string name="fault_codes_engine_ok">Engine running normally</string>
     <string name="fault_codes_clear_button">Clear fault codes</string>
@@ -133,6 +135,7 @@
     <string name="fault_codes_type_confirmed">Confirmed Code</string>
     <string name="fault_codes_type_permanent">Permanent Code\nClearing does not remove it. The vehicle removes it by itself after driving, once its own checks find the fault gone.</string>
     <string name="fault_codes_freeze_connect_first">Connect to vehicle first</string>
+    <string name="fault_codes_freeze_other_car">This code is from the car connected before. Scan again first.</string>
     <string name="fault_codes_freeze_not_available">No freeze frame available</string>
     <string name="fault_codes_nonda_watch_guide">Watch nonda\'s step-by-step guide</string>
     <string name="fault_codes_nonda_search_channel">Search nonda\'s channel for this code</string>

@@ -22,12 +22,15 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.obddroid.R;
 import com.obddroid.services.FaultCodeScan;
 import com.obddroid.services.FaultCodeService;
+import com.obddroid.services.ScannedCar;
+import com.obddroid.services.VehicleManager;
 import com.obddroid.ui.adapters.FaultCodeListAdapter;
 import com.obddroid.ui.components.VehicleInfoFooter;
 import com.obddroid.features.faultcodes.data.FaultCodeReportExporter;
 import com.obddroid.utils.SnackbarHelper;
 import com.obddroid.utils.HelpDialogUtils;
 import com.obddroid.utils.SystemBarColors;
+import com.obddroid.utils.VehicleData;
 
 import org.json.JSONException;
 
@@ -65,10 +68,39 @@ public class FaultCodesActivity extends AppCompatActivity {
     private FaultCodeReportExporter reportExporter;
 
     // State
-    private List<FaultCodeService.FaultCodeInfo> currentCodes = Collections.emptyList();
+    List<FaultCodeService.FaultCodeInfo> currentCodes = Collections.emptyList();
     private boolean isScanning;
     /** The scan on screen, or null when there is none to report. */
-    private FaultCodeScan currentScan;
+    FaultCodeScan currentScan;
+
+    // The codes belong to one car. Each of these comes once it is known which car is connected, or
+    // that its VIN stays unknown
+    private final VehicleManager.VehicleChangeListener vehicleChangeListener =
+            new VehicleManager.SimpleVehicleChangeListener() {
+                @Override
+                public void onVINChanged(String vin) {
+                    checkCar();
+                }
+
+                @Override
+                public void onVehicleDecoded(VehicleData vehicleData) {
+                    checkCar();
+                }
+
+                @Override
+                public void onVINRetrievalFailed() {
+                    checkCar();
+                }
+
+                @Override
+                public void onDecodingError(String error) {
+                    checkCar();
+                }
+
+                private void checkCar() {
+                    runOnUiThread(() -> dropCodesOfAnotherCar());
+                }
+            };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -95,6 +127,13 @@ public class FaultCodesActivity extends AppCompatActivity {
         }
 
         showEmptyState();
+        VehicleManager.getInstance(this).addListener(vehicleChangeListener);
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        VehicleManager.getInstance(this).removeListener(vehicleChangeListener);
     }
 
     private void initializeViews() {
@@ -127,6 +166,9 @@ public class FaultCodesActivity extends AppCompatActivity {
         intent.putExtra(FaultCodeDetailsActivity.EXTRA_CODE_TYPE, code.type.name());
         intent.putExtra(FaultCodeDetailsActivity.EXTRA_HAS_FREEZE, code.mayHaveFreeze);
         intent.putExtra(FaultCodeDetailsActivity.EXTRA_ECU, code.ecu);
+        if (currentScan != null) {
+            intent.putExtra(FaultCodeDetailsActivity.EXTRA_CAR, currentScan.car());
+        }
         startActivity(intent);
     }
 
@@ -168,6 +210,30 @@ public class FaultCodesActivity extends AppCompatActivity {
         isScanning = false;
         hideProgress();
         showScan(scan);
+        dropCodesOfAnotherCar();  // the car can have changed during the scan
+    }
+
+    /** What is connected now, as seen from the car the codes were read from. */
+    ScannedCar.Connected connectedTo(ScannedCar car) {
+        return car.connected();
+    }
+
+    /**
+     * Takes the scan off the page, and says so, when another car is connected than the one it read.
+     * Without a vehicle it stays readable.
+     *
+     * @return true if it was taken off
+     */
+    boolean dropCodesOfAnotherCar() {
+        if (currentScan == null || isDestroyed()
+                || connectedTo(currentScan.car()) != ScannedCar.Connected.OTHER_CAR) {
+            return false;
+        }
+        log.info("Another car is connected: its codes have not been read, the last scan is dropped");
+        currentCodes = Collections.emptyList();
+        showEmptyState();
+        SnackbarHelper.showWarning(this, getString(R.string.fault_codes_other_car), SnackbarHelper.Duration.LONG);
+        return true;
     }
 
     /** Shows what the scan found, and which lists it could not read, or not in full. */
@@ -193,6 +259,7 @@ public class FaultCodesActivity extends AppCompatActivity {
             SnackbarHelper.showWarning(this, message, SnackbarHelper.Duration.LONG);
         }
         showScan(scan);
+        dropCodesOfAnotherCar();
 
         log.info("Verification complete. " + currentCodes.size() + " codes remain");
     }
@@ -231,7 +298,7 @@ public class FaultCodesActivity extends AppCompatActivity {
             SnackbarHelper.Duration.LONG);
     }
 
-    private void clearCodes() {
+    void clearCodes() {
         if (isScanning) {
             log.fine("Clear request ignored – operation already in progress");
             SnackbarHelper.showInfo(this, "Scan operation in progress. Please wait...");
@@ -244,13 +311,36 @@ public class FaultCodesActivity extends AppCompatActivity {
             return;
         }
 
+        if (!mayClear()) {
+            return;
+        }
+
         // Show confirmation dialog
         new AlertDialog.Builder(this)
             .setTitle("Clear Fault Codes")
             .setMessage("Are you sure you want to clear all fault codes? This action cannot be undone.")
-            .setPositiveButton("Clear", (dialog, which) -> performClearCodes())
+            .setPositiveButton("Clear", (dialog, which) -> clearConfirmed())
             .setNegativeButton("Cancel", null)
             .show();
+    }
+
+    /** The user confirmed the clear. The car can have changed while the dialog was open. */
+    void clearConfirmed() {
+        if (mayClear()) {
+            performClearCodes();
+        }
+    }
+
+    /** True only when the car whose codes are on screen is the one a clear would reach; says why if not. */
+    private boolean mayClear() {
+        if (currentScan == null || dropCodesOfAnotherCar()) {
+            return false;
+        }
+        if (connectedTo(currentScan.car()) == ScannedCar.Connected.NONE) {
+            SnackbarHelper.showWarning(this, getString(R.string.fault_codes_clear_connect_first));
+            return false;
+        }
+        return true;
     }
 
     void performClearCodes() {
@@ -366,7 +456,7 @@ public class FaultCodesActivity extends AppCompatActivity {
         scanButton.setText(R.string.fault_codes_button_rescan);
     }
 
-    private void showEmptyState() {
+    void showEmptyState() {
         emptyView.setVisibility(View.VISIBLE);
         faultCodesList.setVisibility(View.GONE);
         milStatusCard.setVisibility(View.GONE);

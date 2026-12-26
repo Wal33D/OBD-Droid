@@ -1,5 +1,7 @@
 package com.obddroid.ui.components;
 
+import com.obddroid.connection.VehicleStatus;
+import com.obddroid.services.VehicleManager;
 import com.obddroid.utils.VehicleData;
 
 import java.util.Locale;
@@ -39,11 +41,33 @@ final class VehicleInfoFormat {
     }
 
     /**
+     * Whether the footer counts the ECU as connected. Asked of the manager each time, not remembered
+     * from its events: a screen opened after the connection has heard none of them. NO_DATA is
+     * transient, so a known vehicle keeps its connection through it.
+     */
+    static boolean isEcuConnected(VehicleManager vm) {
+        VehicleStatus state = vm.getECUConnectionState();
+        if (state == VehicleStatus.NO_DATA) {
+            return vm.getCurrentVIN() != null && vm.getCurrentVehicleData() != null;
+        }
+        return state.isVehicleConnected();
+    }
+
+    /** The header for the connection as the manager knows it now, without a decoded vehicle. */
+    static ConnectionLook connectionLook(VehicleManager vm) {
+        return connectionLook(isEcuConnected(vm), vm.hasVINRetrievalFailed(),
+                vm.isVehicleInfoUnavailable(), vm.getCurrentVIN());
+    }
+
+    /**
      * The header for a connection without a decoded vehicle.
      * @param ecuConnected the adapter reached an ECU
      * @param vinRetrievalFailed the ECU answered but does not support Mode 9 (no VIN)
+     * @param infoUnavailable the VIN request or its decode ended without a vehicle
+     * @param vin the VIN when one was read, or null
      */
-    static ConnectionLook connectionLook(boolean ecuConnected, boolean vinRetrievalFailed) {
+    static ConnectionLook connectionLook(boolean ecuConnected, boolean vinRetrievalFailed,
+            boolean infoUnavailable, String vin) {
         if (!ecuConnected) {
             return new ConnectionLook("?", "#666666", "No Vehicle Connected",
                     "Waiting for OBD connection...", GREY);
@@ -51,6 +75,10 @@ final class VehicleInfoFormat {
         if (vinRetrievalFailed) {
             return new ConnectionLook("OBD", ORANGE, "ECU Connected",
                     "Vehicle Info not available (Mode 9 not supported)", ORANGE);
+        }
+        if (infoUnavailable) {
+            return new ConnectionLook("OBD", ORANGE, "ECU Connected",
+                    "Vehicle details not available" + vinTail(vin), ORANGE);
         }
         return new ConnectionLook("OBD", CYAN, "ECU Connected", "Retrieving vehicle information...", CYAN);
     }
@@ -73,11 +101,15 @@ final class VehicleInfoFormat {
 
     /** The line under the headline: engine (or "Connected") and the last six characters of the VIN. */
     static String statusLine(String engineDescription, String vin) {
-        String vinSuffix = (vin != null && vin.length() >= 6) ? (" • VIN: " + vin.substring(vin.length() - 6)) : "";
         if (engineDescription != null && !engineDescription.isEmpty()) {
-            return engineDescription + vinSuffix;
+            return engineDescription + vinTail(vin);
         }
-        return "Connected" + vinSuffix;
+        return "Connected" + vinTail(vin);
+    }
+
+    /** " • VIN: 109186", the last six characters; empty without a VIN. */
+    private static String vinTail(String vin) {
+        return (vin != null && vin.length() >= 6) ? (" • VIN: " + vin.substring(vin.length() - 6)) : "";
     }
 
     /**

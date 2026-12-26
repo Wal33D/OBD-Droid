@@ -39,6 +39,9 @@ public class VehicleManager {
     private boolean ecuSelected = false;
     private boolean vinRetrievalAttempted = false;
     private boolean vinRetrievalFailed = false;
+    // The VIN request or the decode ended without a vehicle. Kept through NO_DATA, unlike the two
+    // above: the request runs once per connection
+    private boolean vehicleInfoEnded = false;
 
     // Service 09 answers read on this connection, in arrival order
     private final List<VehicleInfo> vehicleInfo = new ArrayList<>();
@@ -263,6 +266,7 @@ public class VehicleManager {
     private void handleDecodingError(String error) {
         Log.e(TAG, "Failed to decode VIN: " + error);
         isDecoding = false;
+        vehicleInfoEnded = true;
         currentVehicleData = null;
 
         // Notify listeners of error
@@ -282,6 +286,7 @@ public class VehicleManager {
         ecuSelected = false;
         vinRetrievalAttempted = false;
         vinRetrievalFailed = false;
+        vehicleInfoEnded = false;
         clearVehicleInfo();
         // Don't reset ECU state here - it's managed separately
 
@@ -303,6 +308,7 @@ public class VehicleManager {
         ecuSelected = false;
         vinRetrievalAttempted = false;
         vinRetrievalFailed = false;
+        vehicleInfoEnded = false;
     }
 
     /** The Service 09 answers read on this connection (VIN, calibration IDs, counters...). */
@@ -347,6 +353,7 @@ public class VehicleManager {
         isDecoding = false;
         vinRetrievalAttempted = false;
         vinRetrievalFailed = false;
+        vehicleInfoEnded = false;
         // Don't notify disconnected - we're just refreshing
         // ECU state remains connected
     }
@@ -360,6 +367,7 @@ public class VehicleManager {
         // DON'T mark as permanently failed - allow manual retry via vehicle info page
         // vinRetrievalFailed = true;
         isDecoding = false;
+        vehicleInfoEnded = true;
 
         // Notify listeners that decoding failed
         for (VehicleChangeListener listener : listeners) {
@@ -433,6 +441,14 @@ public class VehicleManager {
      */
     public boolean hasVINRetrievalFailed() {
         return vinRetrievalAttempted && vinRetrievalFailed;
+    }
+
+    /**
+     * True when the VIN request got no VIN, or the VIN could not be decoded, and nothing is under
+     * way: there is no decoded vehicle and none is coming by itself.
+     */
+    public boolean isVehicleInfoUnavailable() {
+        return vehicleInfoEnded && !isDecoding && currentVehicleData == null;
     }
 
     /**

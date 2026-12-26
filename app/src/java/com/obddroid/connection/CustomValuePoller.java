@@ -42,6 +42,9 @@ import java.util.logging.Logger;
  *   <li><b>Failures:</b> after {@code data_disable_max} answers in a row without a usable value
  *       the value is left alone and marked unavailable (spec 5.2), until live data is started
  *       again or the vehicle comes back.</li>
+ *   <li><b>No result:</b> a formula may have no result for the bytes of one answer (A/B while B
+ *       is 0). The value is then marked unavailable until a reading gives a number, but the
+ *       vehicle did answer: it is no failure, and the value is read on.</li>
  *   <li><b>All left alone:</b> if no standard PID is polled either, nothing would notice that the
  *       ignition is off, so the vehicle itself is asked, once. If it is silent the engine looks
  *       for it from then on, and reading starts again when it is back.</li>
@@ -63,6 +66,8 @@ final class CustomValuePoller {
     private enum Kind {
         /** The formula gave a number. */
         VALUE,
+        /** The vehicle answered, but the formula has no result for these bytes. */
+        NO_VALUE,
         /** The vehicle answered nothing usable: counts towards leaving the value alone. */
         FAILED,
         /** The adapter could not reach the vehicle bus: is the vehicle still there? */
@@ -74,6 +79,7 @@ final class CustomValuePoller {
     }
 
     private static final class Outcome {
+        static final Outcome NO_VALUE = new Outcome(Kind.NO_VALUE, Double.NaN);
         static final Outcome FAILED = new Outcome(Kind.FAILED, Double.NaN);
         static final Outcome NO_BUS = new Outcome(Kind.NO_BUS, Double.NaN);
         static final Outcome RETRY = new Outcome(Kind.RETRY, Double.NaN);
@@ -254,8 +260,10 @@ final class CustomValuePoller {
             if (data == null) {
                 return Outcome.FAILED; // a negative response, or not an answer to this request
             }
-            double value = PidFormulaParser.evaluate(entry.definition.formula(), data);
-            return Double.isNaN(value) || Double.isInfinite(value) ? Outcome.FAILED : new Outcome(Kind.VALUE, value);
+            return new Outcome(Kind.VALUE, PidFormulaParser.evaluate(entry.definition.formula(), data));
+        } catch (PidFormulaParser.NoValueException e) {
+            log.fine("custom value " + entry.definition.mnemonic() + " has no value now: " + e.getMessage());
+            return Outcome.NO_VALUE;
         } catch (PidFormulaParser.FormulaException | RuntimeException e) {
             log.fine("custom value " + entry.definition.mnemonic() + " not read: " + e);
             return Outcome.FAILED;
@@ -417,6 +425,7 @@ final class CustomValuePoller {
     private void finished(Entry entry, long started, Outcome outcome) {
         boolean publish = false;
         boolean unavailable = false;
+        boolean leftAlone = false;
         boolean ask = false;
         synchronized (lock) {
             if (outcome.kind == Kind.NOT_CONNECTED) {
@@ -435,9 +444,13 @@ final class CustomValuePoller {
             if (outcome.kind == Kind.VALUE) {
                 entry.failures = 0;
                 publish = current;
+            } else if (outcome.kind == Kind.NO_VALUE) {
+                entry.failures = 0;
+                unavailable = current;
             } else if (outcome.kind == Kind.FAILED && ++entry.failures >= failuresAllowed.getAsInt()) {
                 entry.suspended = true;
                 unavailable = current;
+                leftAlone = true;
                 ask = current && wanted && !closed && allSuspended();
             }
         }
@@ -453,7 +466,9 @@ final class CustomValuePoller {
                 log.fine("custom value " + d.mnemonic() + " is no longer registered");
             }
         } else if (unavailable) {
-            log.info("custom value " + d.mnemonic() + " gets no usable answer: not read any more");
+            if (leftAlone) {
+                log.info("custom value " + d.mnemonic() + " gets no usable answer: not read any more");
+            }
             store.markUnavailable(d.service(), d.pid());
         }
         if (ask) {

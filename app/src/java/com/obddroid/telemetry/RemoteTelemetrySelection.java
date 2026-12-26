@@ -23,12 +23,20 @@ import java.util.regex.Pattern;
  *
  * <p>Before the ValueStore, the picker saved old-engine item keys such as {@code 0C.0.0}
  * (PID in hex, byte offset, bit offset). Those never matched a value, so nothing was shared.
- * {@link #migrate} turns each into the keys of every field of that PID.
+ * {@link #migrate} turns each into the keys of every field of that PID. When none of them names
+ * a value any more, nothing is shared until the user chooses again ({@link #CHOOSE_AGAIN}).
  */
 public final class RemoteTelemetrySelection {
 
     /** The values the picker lists and the setting can name. */
     public static final int SERVICE = 0x01;
+
+    /**
+     * Stands in a migrated selection that has no other entry left. An empty selection shares
+     * every value; this entry names none, so a migration never makes the app share more. The
+     * settings screen drops it when the user chooses values.
+     */
+    static final String CHOOSE_AGAIN = "choose_values_again";
 
     /** An old-engine item key: two hex digits of PID, then byte and bit offsets. */
     private static final Pattern OLD_ITEM = Pattern.compile("([0-9A-Fa-f]{2})\\.\\d+\\.\\d+");
@@ -49,16 +57,23 @@ public final class RemoteTelemetrySelection {
         if (selected == null || selected.isEmpty()) {
             return true;
         }
-        if (mnemonic != null && selected.contains(mnemonic)) {
+        if (mnemonic != null && !CHOOSE_AGAIN.equals(mnemonic) && selected.contains(mnemonic)) {
             return true;
         }
         return selected.contains(ValueKeys.format(ValueKey.of(key.service(), key.pid(), key.field())));
     }
 
+    /** True if a migration left no value to share, so the user has to choose the values again. */
+    static boolean mustChooseAgain(Set<String> selected) {
+        return selected != null && selected.size() == 1 && selected.contains(CHOOSE_AGAIN);
+    }
+
     /**
      * The selection with every old-engine item key replaced by the keys of all the fields of
      * that PID the store defines for {@link #SERVICE}; an old key for a PID it does not define
-     * is dropped. Other entries are kept as they are. Returns the same set if nothing changed.
+     * is dropped. Other entries are kept as they are. If no entry is left, the result holds
+     * {@link #CHOOSE_AGAIN}: it is never empty unless the saved selection is. Returns the same
+     * set if nothing changed.
      */
     public static Set<String> migrate(Set<String> saved, ValueStore store) {
         if (saved == null || saved.isEmpty()) {
@@ -83,6 +98,9 @@ public final class RemoteTelemetrySelection {
                     out.add(ValueKeys.format(d.key()));
                 }
             }
+        }
+        if (out.isEmpty()) {
+            out.add(CHOOSE_AGAIN);
         }
         return changed ? out : saved;
     }

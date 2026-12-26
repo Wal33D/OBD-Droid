@@ -47,6 +47,7 @@ While sharing runs, each publish interval sends one MQTT message per shared valu
 - **A value that went away is no longer published.** That is a PID that stopped answering, a custom value that was deleted or edited, a phone sensor that was switched off, and every vehicle value once the connection ends or is replaced.
 - **Its retained topic is cleared.** With "Retain Messages" on, the next interval sends one empty retained message to the topic. The server then drops the reading it kept, and a client that subscribes later gets nothing instead of an old number. Clients that are subscribed at that moment receive the empty message: read it as "no value". A clear that could not be sent is tried again at the next interval.
 - **With "Retain Messages" off** the server keeps nothing, so no empty message is sent.
+- **A selection saved by an old version never grows into "everything".** Its item keys (`0C.0.0`) become the value keys of the same PID when sharing starts. If the app no longer knows any of them, nothing is shared: the setting then holds the entry `choose_values_again`, which names no value, and the "Last attempt" line of the settings screen asks the user to choose again. Only a missing or empty selection shares every value.
 - **Stopping sharing clears nothing.** Closing the app is the same. The last retained readings stay on the server, and a later run of sharing clears only topics it has published itself.
 
 ## Vehicle History Experience Refresh

@@ -55,14 +55,15 @@ public class EcuScanHistoryManager {
             writer.write(json.toString(2));  // Pretty print with indent
             writer.close();
 
-            Log.i(TAG, "Saved scan: " + filename);
+            Log.i(TAG, "Saved scan: " + logName(filename));
 
             // Clean up old scans if needed
             cleanupOldScans(scan.getVin());
 
             return true;
         } catch (Exception e) {
-            Log.e(TAG, "Error saving scan: " + e.getMessage(), e);
+            // Only the kind of failure: the message of a file exception holds the path, and so the VIN.
+            Log.e(TAG, "Error saving scan: " + e.getClass().getSimpleName());
             return false;
         }
     }
@@ -92,7 +93,9 @@ public class EcuScanHistoryManager {
                             scans.add(scan);
                         }
                     } catch (Exception e) {
-                        Log.w(TAG, "Error loading scan file: " + file.getName(), e);
+                        // Not the exception itself: its message can hold the path or the text of the file.
+                        Log.w(TAG, "Error loading scan file: " + logName(file.getName())
+                                + ", " + e.getClass().getSimpleName());
                     }
                 }
             }
@@ -159,7 +162,7 @@ public class EcuScanHistoryManager {
                 for (File file : files) {
                     if (!file.delete()) {
                         allDeleted = false;
-                        Log.w(TAG, "Failed to delete scan file: " + file.getName());
+                        Log.w(TAG, "Failed to delete scan file: " + logName(file.getName()));
                     }
                 }
                 Log.i(TAG, "Cleared " + files.length + " scans for VIN: " + VinMask.mask(vin));
@@ -184,6 +187,21 @@ public class EcuScanHistoryManager {
             }
             Log.i(TAG, "Cleaned up " + (scans.size() - MAX_SCANS_PER_VIN) + " old scans");
         }
+    }
+
+    /**
+     * What the log may say of a scan file named {@code <VIN>_<time>.json}: the masked VIN and the time.
+     */
+    static String logName(String fileName) {
+        int cut = fileName.lastIndexOf('_');
+        if (cut < 0) {
+            return VinMask.mask(fileName);
+        }
+        String time = fileName.substring(cut + 1);
+        if (time.endsWith(".json")) {
+            time = time.substring(0, time.length() - ".json".length());
+        }
+        return VinMask.mask(fileName.substring(0, cut)) + " " + time;
     }
 
     /**

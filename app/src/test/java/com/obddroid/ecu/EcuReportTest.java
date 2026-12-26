@@ -10,9 +10,12 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import org.junit.Test;
 
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.Date;
 import java.util.GregorianCalendar;
 import java.util.List;
+import java.util.TimeZone;
 
 /** An ECU report keeps the VIN of the car it was read from (obd-6kgq). The VINs are invented. */
 public class EcuReportTest {
@@ -43,6 +46,21 @@ public class EcuReportTest {
         assertFalse(report.isFromFile());
         assertNull(report.fileLabel());
         assertEquals("after a disconnect", CAR_A, EcuReport.scanned(CAR_A, null, engine()).vin());
+    }
+
+    /** obd-z8di: local time was written with a 'Z', which says UTC. */
+    @Test
+    public void theJsonTimeIsTheMomentOfTheExport() throws Exception {
+        Instant moment = Instant.parse("2026-01-02T22:13:20Z");
+        TimeZone zone = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("GMT-5"));
+        try {
+            JSONObject json = new JSONObject(
+                    EcuReport.scanned(CAR_A, null, engine()).toJson(Date.from(moment)));
+            assertEquals(moment, OffsetDateTime.parse(json.getString("export_date")).toInstant());
+        } finally {
+            TimeZone.setDefault(zone);
+        }
     }
 
     @Test

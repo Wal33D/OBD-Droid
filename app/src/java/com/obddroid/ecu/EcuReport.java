@@ -1,5 +1,7 @@
 package com.obddroid.ecu;
 
+import com.obddroid.utils.ReportTime;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -131,7 +133,7 @@ public final class EcuReport {
     /** The export as JSON. */
     public String toJson(Date now) throws JSONException {
         JSONObject root = new JSONObject();
-        root.put("export_date", new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).format(now));
+        root.put("export_date", ReportTime.withOffset(now));
         root.put("vin", orEmpty(vin));
         root.put("ecu_count", ecus.size());
 

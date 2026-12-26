@@ -786,7 +786,8 @@ public class CsvLoggingService extends Service {
             super("CsvWriterThread");
             this.queue = new ArrayList<>();
             this.path = path;
-            this.timestampFormatter = new SimpleDateFormat("yyyy-MM-dd'T'HHmmss'Z'", Locale.US);
+            // Local time, so without the 'Z' that means UTC
+            this.timestampFormatter = new SimpleDateFormat("yyyy-MM-dd'T'HHmmss", Locale.US);
             this.alreadyLoggedError = false;
             testWrite();
         }

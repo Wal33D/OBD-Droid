@@ -109,8 +109,9 @@ public class CustomPidIntegration {
 
     /** The custom value under a reserved PID, or null if the custom PID is not valid. */
     static CustomValue toCustomValue(CustomPid customPid, int reservedPid) {
-        if (!CustomPidAdapter.isValid(customPid)) {
-            Log.w(TAG, "Invalid custom PID: " + customPid.getName());
+        String reason = CustomPidAdapter.notReadReason(customPid);
+        if (reason != null) {
+            Log.w(TAG, "Custom PID not read: " + customPid.getName() + ": " + reason);
             return null;
         }
         try {

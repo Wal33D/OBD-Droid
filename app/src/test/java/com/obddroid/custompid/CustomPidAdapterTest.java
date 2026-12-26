@@ -2,6 +2,8 @@ package com.obddroid.custompid;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -12,7 +14,8 @@ import org.junit.Test;
 
 /**
  * Which custom PIDs become custom values (obd-c7s): those whose request the link sends, by the
- * link's own rule, {@link CustomPidRequest}. And which range they carry (obd-tt4).
+ * link's own rule, {@link CustomPidRequest}. Which range they carry (obd-tt4). And what the list
+ * says of a saved PID that is not read (obd-yk0k).
  */
 public class CustomPidAdapterTest {
 
@@ -55,6 +58,47 @@ public class CustomPidAdapterTest {
                 assertEquals(CustomPidRequest.refusal(request), expected.getMessage());
             }
         }
+    }
+
+    @Test
+    public void aRefusedRequestIsTheReasonAPidIsNotRead() {
+        CustomPid pid = pid("1A90");
+        assertEquals(CustomPidRequest.refusal("1A90"), CustomPidAdapter.notReadReason(pid));
+        pid.setFormula("A*1.8+32 F");
+        assertEquals(CustomPidRequest.refusal("1A90"), CustomPidAdapter.notReadReason(pid));
+    }
+
+    @Test
+    public void aFormulaAnEarlierVersionTookIsKeptAndIsTheReasonAPidIsNotRead() {
+        for (String formula : new String[] {
+                "A*1.8+32 F", "(A*256+B)/10;", "=A-40", "[A]-40", "A-40\u00B0", "x(A*2)"}) {
+            CustomPid pid = pid("221634");
+            pid.setFormula(formula);
+            String reason = CustomPidAdapter.notReadReason(pid);
+            assertNotNull(formula + " has no reason", reason);
+            assertTrue(reason, reason.endsWith(PidFormulaParser.refusal(formula)));
+            assertNull(formula, CustomPidIntegration.toCustomValue(pid, RESERVED_PID));
+            assertEquals(formula, pid.getFormula());
+        }
+        CustomPid pid = pid("221634");
+        pid.setFormula("A*1.8+32 F");
+        assertEquals("the formula is not valid: Unexpected 'F' at position 10",
+                CustomPidAdapter.notReadReason(pid));
+    }
+
+    @Test
+    public void aPidWithoutANameSaysSo() {
+        CustomPid pid = pid("221634");
+        pid.setName("");
+        assertEquals("the PID has no name", CustomPidAdapter.notReadReason(pid));
+        assertNull(CustomPidIntegration.toCustomValue(pid, RESERVED_PID));
+    }
+
+    @Test
+    public void aPidThatIsReadHasNoReason() {
+        CustomPid pid = pid("221634");
+        assertNull(CustomPidAdapter.notReadReason(pid));
+        assertNotNull(CustomPidIntegration.toCustomValue(pid, RESERVED_PID));
     }
 
     @Test

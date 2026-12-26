@@ -32,8 +32,8 @@ import androidx.localbroadcastmanager.content.LocalBroadcastManager;
 
 import com.obddroid.R;
 import com.obddroid.custompid.CustomPid;
+import com.obddroid.custompid.CustomPidAdapter;
 import com.obddroid.custompid.CustomPidManager;
-import com.obddroid.custompid.CustomPidRequest;
 import com.obddroid.custompid.CustomPidIntegration;
 import com.obddroid.custompid.CustomPidLoader;
 import com.obddroid.custompid.PidFormulaParser;
@@ -64,14 +64,14 @@ import java.util.List;
 public class CustomPidManagerActivity extends AppCompatActivity {
     private static final String TAG = "CustomPidManagerActivity";
 
-    /** Goes before the reason, where a saved PID is shown whose request the link refuses. */
+    /** Goes before the reason, where a saved PID is shown whose request or formula is refused. */
     private static final String NOT_READ = "Not read: ";
 
     private CustomPidManager pidManager;
     private ListView listView;
     private TextView emptyView;
     private Button btnAddPid;
-    private CustomPidAdapter adapter;
+    private PidListAdapter adapter;
     private List<CustomPid> pidList;
 
     // File picker launchers
@@ -113,7 +113,7 @@ public class CustomPidManagerActivity extends AppCompatActivity {
 
         // Setup adapter
         pidList = new ArrayList<>();
-        adapter = new CustomPidAdapter(this, pidList);
+        adapter = new PidListAdapter(this, pidList);
         listView.setAdapter(adapter);
 
         // Setup click listeners
@@ -227,7 +227,7 @@ public class CustomPidManagerActivity extends AppCompatActivity {
         builder.setTitle(pid.getName());
 
         String status = pid.isEnabled() ? "✓ ENABLED" : "✗ Disabled";
-        String refusal = CustomPidRequest.refusal(pid.getPidHex());
+        String refusal = CustomPidAdapter.notReadReason(pid);
         if (refusal != null) {
             status += "\n" + NOT_READ + refusal;
         }
@@ -481,11 +481,11 @@ public class CustomPidManagerActivity extends AppCompatActivity {
     /**
      * Adapter for custom PID list
      */
-    private static class CustomPidAdapter extends BaseAdapter {
+    private static class PidListAdapter extends BaseAdapter {
         private final Context context;
         private final List<CustomPid> pids;
 
-        CustomPidAdapter(Context context, List<CustomPid> pids) {
+        PidListAdapter(Context context, List<CustomPid> pids) {
             this.context = context;
             this.pids = pids;
         }
@@ -522,8 +522,8 @@ public class CustomPidManagerActivity extends AppCompatActivity {
 
             pidName.setText(pid.getName());
             pidHex.setText(pid.getPidHex());
-            // a request the link refuses is never read: say so, with the reason
-            String refusal = CustomPidRequest.refusal(pid.getPidHex());
+            // a PID with a refused request or formula is never read: say so, with the reason
+            String refusal = CustomPidAdapter.notReadReason(pid);
             pidFormula.setText(refusal == null ? pid.getFormula() : formulaAndRefusal(pid.getFormula(), refusal));
             pidUnits.setText(pid.getUnits() != null ? pid.getUnits() : "");
 

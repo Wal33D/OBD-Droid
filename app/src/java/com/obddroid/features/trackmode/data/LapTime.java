@@ -78,7 +78,7 @@ public class LapTime implements Serializable, Comparable<LapTime> {
         telemetryPoints.add(point);
 
         // Update max values in real-time
-        if (point.speed > maxSpeed) maxSpeed = point.speed;
+        if (point.speed != null && point.speed > maxSpeed) maxSpeed = point.speed;
         maxRpm = larger(maxRpm, point.rpm);
         maxThrottle = larger(maxThrottle, point.throttlePosition);
         if (point.gForceLateral != null) {
@@ -124,11 +124,18 @@ public class LapTime implements Serializable, Comparable<LapTime> {
         if (telemetryPoints.isEmpty()) return;
 
         double totalSpeed = 0;
+        int speeds = 0;
         double totalDist = 0;
         Location prevLocation = null;
 
         for (TelemetryPoint point : telemetryPoints) {
-            totalSpeed += point.speed;
+            if (point.speed != null) {
+                totalSpeed += point.speed;
+                speeds++;
+            }
+
+            // Where the position was not known, the way goes straight on to the next known one
+            if (point.latitude == null || point.longitude == null) continue;
 
             if (prevLocation != null) {
                 float[] results = new float[1];
@@ -145,7 +152,7 @@ public class LapTime implements Serializable, Comparable<LapTime> {
             prevLocation.setLongitude(point.longitude);
         }
 
-        avgSpeed = (float)(totalSpeed / telemetryPoints.size());
+        avgSpeed = speeds == 0 ? 0 : (float)(totalSpeed / speeds);
         totalDistance = totalDist;
     }
 
@@ -183,12 +190,16 @@ public class LapTime implements Serializable, Comparable<LapTime> {
      */
     public static class TelemetryPoint implements Serializable {
         public long timestamp;
-        public double latitude;
-        public double longitude;
-        public double altitude;
-        public float speed; // km/h
-        public float bearing; // degrees
-        public float accuracy; // meters
+
+        // GPS data. Null is no reading: there is no GPS fix now, so the position is not known.
+        public Double latitude;
+        public Double longitude;
+        public Double altitude;
+        public Float bearing; // degrees
+        public Float accuracy; // meters
+
+        /** km/h, of the GPS or, without a fix, of the vehicle. Null when neither gives one. */
+        public Float speed;
 
         // OBD data. Null is no reading: none has arrived yet, or the adapter is gone. The stored
         // JSON leaves such a field out.
@@ -206,8 +217,13 @@ public class LapTime implements Serializable, Comparable<LapTime> {
         public Float gForceVertical; // G, positive up
         public Float yaw; // degrees/sec, positive to the left
 
-        public TelemetryPoint(long timestamp, double lat, double lon) {
+        /** A point whose position is not known. */
+        public TelemetryPoint(long timestamp) {
             this.timestamp = timestamp;
+        }
+
+        public TelemetryPoint(long timestamp, double lat, double lon) {
+            this(timestamp);
             this.latitude = lat;
             this.longitude = lon;
         }

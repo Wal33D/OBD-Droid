@@ -7,12 +7,14 @@ import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.location.Location;
 import android.location.LocationManager;
+import android.os.SystemClock;
 import android.util.Log;
 import com.obddroid.connection.LinkService;
 import com.obddroid.connection.LiveValues;
 import com.obddroid.link.value.ValueStore;
 import com.obddroid.features.trackmode.data.LapTime;
 import com.obddroid.features.trackmode.detection.LapTimingManager;
+import com.obddroid.telemetry.GpsTelemetryManager;
 import com.obddroid.utils.DebugLog;
 import java.util.Arrays;
 import java.util.Collections;
@@ -21,6 +23,7 @@ import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 import androidx.core.location.LocationListenerCompat;
@@ -51,11 +54,23 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
         void stop(TelemetryRecorder recorder);
     }
 
+    /** A GPS fix and when it came, on the {@link #elapsedNanos} clock. */
+    private static final class Fix {
+        final Location location;
+        final long cameNanos;
+
+        Fix(Location location, long cameNanos) {
+            this.location = location;
+            this.cameNanos = cameNanos;
+        }
+    }
+
     private final Feed gps;
     private final Feed motion;
     private final LapTimingManager lapTimingManager;
     private final Supplier<ValueStore> values;
     private final Gearing gearing;
+    private final LongSupplier elapsedNanos; // also runs while the phone sleeps
 
     // Recording state
     private volatile boolean isRecording = false;
@@ -63,7 +78,7 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
     private ScheduledExecutorService recordingExecutor;
 
     // Latest telemetry values
-    private Location currentLocation;
+    private volatile Fix lastFix; // read through currentLocation(), which knows when it is too old
     private volatile Float currentSpeed; // km/h; null: neither GPS nor the vehicle gives one
 
     // Null: the phone has no gravity sensor, or it has not reported yet
@@ -82,16 +97,22 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
     public TelemetryRecorder(Context context, LapTimingManager lapTimingManager) {
         // The app knows no car's gear ratios yet
         this(lapTimingManager, () -> LinkService.get().values(), Gearing.UNKNOWN,
-                new GpsFeed(context), new MotionFeed(context));
+                new GpsFeed(context), new MotionFeed(context), SystemClock::elapsedRealtimeNanos);
     }
 
     TelemetryRecorder(LapTimingManager lapTimingManager, Supplier<ValueStore> values,
                       Gearing gearing, Feed gps, Feed motion) {
+        this(lapTimingManager, values, gearing, gps, motion, SystemClock::elapsedRealtimeNanos);
+    }
+
+    TelemetryRecorder(LapTimingManager lapTimingManager, Supplier<ValueStore> values,
+                      Gearing gearing, Feed gps, Feed motion, LongSupplier elapsedNanos) {
         this.lapTimingManager = lapTimingManager;
         this.values = values;
         this.gearing = gearing;
         this.gps = gps;
         this.motion = motion;
+        this.elapsedNanos = elapsedNanos;
     }
 
     /**
@@ -156,6 +177,10 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
             }
         }
 
+        // The car may be somewhere else when the recorder starts again
+        lastFix = null;
+        currentSpeed = null;
+
         DebugLog.d(TAG, "Stopped telemetry recording");
     }
 
@@ -173,30 +198,35 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
 
     /** Records one point in the current lap. */
     void sample() {
+        // One look at the fix, so that the position and the speed of a point belong together
+        Location location = currentLocation();
         // First the OBD data, so that the point holds what the vehicle gives now
-        updateObdData();
-        lapTimingManager.addTelemetryPoint(createTelemetryPoint());
+        updateObdData(location);
+        lapTimingManager.addTelemetryPoint(createTelemetryPoint(location));
     }
 
     /**
      * Create telemetry point from current data
+     *
+     * @param location where the car is now, or null when that is not known
      */
-    private LapTime.TelemetryPoint createTelemetryPoint() {
+    private LapTime.TelemetryPoint createTelemetryPoint(Location location) {
         long timestamp = System.currentTimeMillis();
 
-        LapTime.TelemetryPoint point = new LapTime.TelemetryPoint(
-            timestamp,
-            currentLocation != null ? currentLocation.getLatitude() : 0,
-            currentLocation != null ? currentLocation.getLongitude() : 0
-        );
-
-        // GPS data
-        if (currentLocation != null) {
-            point.altitude = currentLocation.getAltitude();
-            point.speed = currentSpeed;
-            point.bearing = currentLocation.getBearing();
-            point.accuracy = currentLocation.getAccuracy();
+        LapTime.TelemetryPoint point;
+        if (location == null) {
+            point = new LapTime.TelemetryPoint(timestamp);
+        } else {
+            // GPS data
+            point = new LapTime.TelemetryPoint(
+                timestamp, location.getLatitude(), location.getLongitude());
+            point.altitude = location.getAltitude();
+            point.bearing = location.getBearing();
+            point.accuracy = location.getAccuracy();
         }
+
+        // Of the GPS, or else of the vehicle
+        point.speed = currentSpeed;
 
         // OBD data
         point.rpm = currentRpm;
@@ -221,8 +251,10 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
     /**
      * Update OBD data from the vehicle's live values in the app's value store. A value that is no
      * longer there, as after the adapter drops, is no reading: the old one is not kept.
+     *
+     * @param location the GPS fix, whose speed goes before the vehicle's, or null without one
      */
-    private void updateObdData() {
+    private void updateObdData(Location location) {
         ValueStore store = null;
         try {
             store = values.get();
@@ -237,9 +269,7 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
         currentIntakeTemp = reading(store, 0x0F);
 
         // Vehicle speed (PID 0x0D), used when GPS is not available
-        if (currentLocation == null) {
-            currentSpeed = reading(store, 0x0D);
-        }
+        currentSpeed = location != null ? kmh(location) : reading(store, 0x0D);
 
         currentGear = gearing.gearAt(currentSpeed, currentRpm);
     }
@@ -250,11 +280,27 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
         return number == null ? null : number.floatValue();
     }
 
+    private static Float kmh(Location location) {
+        return location.getSpeed() * 3.6f; // from m/s
+    }
+
+    /**
+     * The last GPS fix while it still says where the car is. Fixes can stop without a word, as in a
+     * tunnel; after {@link GpsTelemetryManager#READINGS_CURRENT_NANOS} without one there is none.
+     */
+    private Location currentLocation() {
+        Fix fix = lastFix;
+        if (fix == null) return null;
+
+        long age = elapsedNanos.getAsLong() - fix.cameNanos;
+        return age < GpsTelemetryManager.READINGS_CURRENT_NANOS ? fix.location : null;
+    }
+
     // LocationListener implementation
     @Override
     public void onLocationChanged(Location location) {
-        currentLocation = location;
-        currentSpeed = location.getSpeed() * 3.6f; // m/s to km/h
+        lastFix = new Fix(location, elapsedNanos.getAsLong());
+        currentSpeed = kmh(location);
 
         // Update lap timing manager
         lapTimingManager.onLocationUpdate(location);
@@ -267,6 +313,8 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
 
     @Override
     public void onProviderDisabled(String provider) {
+        // No other fix comes until it is on again
+        lastFix = null;
         DebugLog.d(TAG, "GPS provider disabled");
     }
 
@@ -315,7 +363,7 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
     public Float getCurrentRpm() { return currentRpm; }
     public Integer getCurrentGear() { return currentGear; }
     public GForce getGForce() { return gForce; }
-    public Location getCurrentLocation() { return currentLocation; }
+    public Location getCurrentLocation() { return currentLocation(); }
     public boolean isRecording() { return isRecording; }
 
     /** Location updates from the GPS provider. */

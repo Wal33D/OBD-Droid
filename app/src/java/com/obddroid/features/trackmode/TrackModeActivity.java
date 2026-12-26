@@ -41,6 +41,7 @@ import com.obddroid.features.trackmode.recording.GForce;
 import com.obddroid.features.trackmode.recording.ScreenRecording;
 import com.obddroid.features.trackmode.recording.TelemetryRecorder;
 import com.obddroid.features.trackmode.ui.GForceMeterView;
+import com.obddroid.features.trackmode.ui.LapTexts;
 import com.obddroid.features.trackmode.ui.LapTimerView;
 import com.obddroid.features.trackmode.ui.ReadingText;
 import com.obddroid.features.trackmode.ui.TrackText;
@@ -50,7 +51,6 @@ import com.obddroid.utils.SnackbarHelper;
 import com.obddroid.utils.MapTileConfig;
 import com.obddroid.utils.MapTileHelper;
 import com.obddroid.utils.SystemBarColors;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -108,7 +108,7 @@ public class TrackModeActivity extends AppCompatActivity implements
 
     // Session state
     private boolean isSessionActive = false;
-    private List<Long> sectorSplits = new ArrayList<>();
+    private final LapTexts lapTexts = new LapTexts();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -506,6 +506,11 @@ public class TrackModeActivity extends AppCompatActivity implements
         btnEndSession.setEnabled(true);
 
         updateSessionUI();
+        // Nothing of the session before stays on the screen
+        lapTexts.startSession();
+        showLapTexts();
+        updateSectorTimes();
+        if (lapTimerView != null) lapTimerView.reset();
 
         SnackbarHelper.showInfo(this,
                 "Session started - Cross finish line to begin lap timing");
@@ -587,7 +592,7 @@ public class TrackModeActivity extends AppCompatActivity implements
     public void onLapStarted(int lapNumber) {
         runOnUiThread(() -> {
             tvLapCount.setText(String.format(Locale.getDefault(), "Lap %d", lapNumber));
-            sectorSplits.clear();
+            lapTexts.startLap();
             SnackbarHelper.showInfo(this,
                     "Lap " + lapNumber + " started");
         });
@@ -601,10 +606,10 @@ public class TrackModeActivity extends AppCompatActivity implements
                 sessionSaver.save();
             }
 
-            tvLastLapTime.setText(lap.getFormattedLapTime());
+            lapTexts.completeLap(lap);
+            showLapTexts();
 
             if (lap.isPurpleLap()) {
-                tvBestLapTime.setText(lap.getFormattedLapTime());
                 tvBestLapTime.setTextColor(Color.parseColor("#9B59B6")); // Purple
                 SnackbarHelper.showSuccess(this,
                         "New best lap! " + lap.getFormattedLapTime());
@@ -622,7 +627,7 @@ public class TrackModeActivity extends AppCompatActivity implements
     @Override
     public void onSectorCompleted(int sector, long sectorTime) {
         runOnUiThread(() -> {
-            sectorSplits.add(sectorTime);
+            lapTexts.completeSector(sectorTime);
             updateSectorTimes();
             SnackbarHelper.showInfo(this,
                     "Sector " + (sector + 1) + ": " + LapTime.formatTime(sectorTime));
@@ -645,7 +650,8 @@ public class TrackModeActivity extends AppCompatActivity implements
     @Override
     public void onLapTimeUpdate(long currentLapTime, long predictedTotal, long delta) {
         runOnUiThread(() -> {
-            tvCurrentLapTime.setText(LapTime.formatTime(currentLapTime));
+            lapTexts.runLap(currentLapTime);
+            tvCurrentLapTime.setText(lapTexts.current());
             // Delta is updated in updateUI()
         });
     }
@@ -658,16 +664,21 @@ public class TrackModeActivity extends AppCompatActivity implements
         });
     }
 
+    private void showLapTexts() {
+        tvCurrentLapTime.setText(lapTexts.current());
+        tvLastLapTime.setText(lapTexts.last());
+        tvBestLapTime.setText(lapTexts.best());
+    }
+
     /**
      * Update sector times display
      */
     private void updateSectorTimes() {
         sectorTimesLayout.removeAllViews();
 
-        for (int i = 0; i < sectorSplits.size(); i++) {
+        for (String sector : lapTexts.sectors()) {
             TextView sectorView = new TextView(this);
-            sectorView.setText(String.format(Locale.getDefault(), "S%d: %s", i + 1,
-                    LapTime.formatTime(sectorSplits.get(i))));
+            sectorView.setText(sector);
             sectorView.setTextColor(Color.WHITE);
             sectorView.setPadding(16, 8, 16, 8);
             sectorTimesLayout.addView(sectorView);

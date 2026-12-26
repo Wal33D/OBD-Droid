@@ -29,6 +29,7 @@ import com.obddroid.ui.helpers.SafetyNotices;
 import com.obddroid.R;
 import com.obddroid.connection.LinkService;
 import com.obddroid.connection.LiveValues;
+import com.obddroid.link.decode.Units;
 import com.obddroid.link.value.ValueStore;
 import com.obddroid.features.trackmode.data.LapTime;
 import com.obddroid.features.trackmode.data.SessionSaver;
@@ -42,6 +43,7 @@ import com.obddroid.features.trackmode.recording.TelemetryRecorder;
 import com.obddroid.features.trackmode.ui.GForceMeterView;
 import com.obddroid.features.trackmode.ui.LapTimerView;
 import com.obddroid.features.trackmode.ui.ReadingText;
+import com.obddroid.features.trackmode.ui.TrackText;
 import com.obddroid.ui.components.VehicleInfoFooter;
 import com.obddroid.utils.PermissionManager;
 import com.obddroid.utils.SnackbarHelper;
@@ -88,7 +90,8 @@ public class TrackModeActivity extends AppCompatActivity implements
 
     // What the gauges show; null: the vehicle gives no reading now
     private Float liveRpm;
-    private Float liveSpeed;
+    private Float shownSpeed; // in unitSystem
+    private Units.UnitSystem unitSystem = Units.UnitSystem.METRIC;
 
     // Track components
     private TrackDatabase trackDatabase;
@@ -149,6 +152,7 @@ public class TrackModeActivity extends AppCompatActivity implements
     @Override
     protected void onResume() {
         super.onResume();
+        applyUnits();
 
         // Start telemetry recorder to get GPS updates (even before session)
         // This allows us to show the map and current location
@@ -265,7 +269,7 @@ public class TrackModeActivity extends AppCompatActivity implements
             gaugeRpm.setSpeedTextListener(needle -> ReadingText.of(liveRpm == null ? null : needle, 1));
         }
         if (gaugeSpeed != null) {
-            gaugeSpeed.setSpeedTextListener(needle -> ReadingText.of(liveSpeed == null ? null : needle, 1));
+            gaugeSpeed.setSpeedTextListener(needle -> ReadingText.of(shownSpeed == null ? null : needle, 1));
         }
 
         // Set initial states
@@ -275,6 +279,25 @@ public class TrackModeActivity extends AppCompatActivity implements
         // Button listeners
         btnStartSession.setOnClickListener(v -> startSession());
         btnEndSession.setOnClickListener(v -> endSession());
+    }
+
+    /** Takes the Units setting, which can change while this screen is in the background. */
+    private void applyUnits() {
+        unitSystem = LiveValues.unitSystem(this);
+        String unit = TrackText.speedUnit(unitSystem);
+        TextView speedUnit = findViewById(R.id.tv_speed_unit);
+        speedUnit.setText(unit);
+        if (gaugeSpeed != null) {
+            gaugeSpeed.setUnit(unit);
+            gaugeSpeed.setMaxSpeed(TrackText.gaugeMax(unitSystem));
+        }
+        showDistance();
+    }
+
+    private void showDistance() {
+        if (tvTrackDistance == null) return;
+        double meters = currentSession != null ? currentSession.getTotalDistance() : 0;
+        tvTrackDistance.setText(getString(R.string.track_mode_distance, TrackText.distance(meters, unitSystem)));
     }
 
     /**
@@ -334,10 +357,7 @@ public class TrackModeActivity extends AppCompatActivity implements
 
                 // Update distance if in session
                 if (isSessionActive && tvTrackDistance != null) {
-                    float distance = currentSession != null ?
-                        (float)(currentSession.getTotalDistance() / 1000.0) : 0;
-                    tvTrackDistance.setText(String.format(Locale.US,
-                        "Distance: %.2f km", distance));
+                    showDistance();
                 }
             }
         }
@@ -351,7 +371,7 @@ public class TrackModeActivity extends AppCompatActivity implements
 
         // Update speed
         Float speed = telemetryRecorder.getCurrentSpeed();
-        tvSpeed.setText(ReadingText.of(speed, 0));
+        tvSpeed.setText(ReadingText.of(TrackText.speed(speed, unitSystem), 0));
 
         // Update RPM
         Float rpm = telemetryRecorder.getCurrentRpm();
@@ -550,23 +570,7 @@ public class TrackModeActivity extends AppCompatActivity implements
     private void showSessionSummary() {
         if (currentSession == null) return;
 
-        String summary = String.format(Locale.getDefault(),
-                "Session Complete!\n\n" +
-                "Type: %s\n" +
-                "Duration: %s\n" +
-                "Total Laps: %d\n" +
-                "Valid Laps: %d\n" +
-                "Best Lap: %s\n" +
-                "Max Speed: %.1f km/h\n" +
-                "Total Distance: %.2f km",
-                currentSession.getSessionType().getDisplayName(),
-                currentSession.getFormattedDuration(),
-                currentSession.getTotalLaps(),
-                currentSession.getValidLaps(),
-                LapTime.formatTime(currentSession.getBestLapTime()),
-                currentSession.getMaxSpeed(),
-                currentSession.getTotalDistance() / 1000.0
-        );
+        String summary = TrackText.sessionSummary(currentSession, unitSystem);
 
         new AlertDialog.Builder(this)
                 .setTitle("Session Summary")
@@ -709,14 +713,14 @@ public class TrackModeActivity extends AppCompatActivity implements
         }
 
         Float oldRpm = liveRpm;
-        Float oldSpeed = liveSpeed;
+        Float oldSpeed = shownSpeed;
         liveRpm = rpm == null ? null : rpm.floatValue();
-        liveSpeed = speed == null ? null : speed.floatValue();
+        shownSpeed = TrackText.speed(speed == null ? null : speed.floatValue(), unitSystem);
 
         moveGauge(gaugeRpm, oldRpm, liveRpm);
-        moveGauge(gaugeSpeed, oldSpeed, liveSpeed);
+        moveGauge(gaugeSpeed, oldSpeed, shownSpeed);
         tvRpm.setText(ReadingText.of(liveRpm, 0));
-        tvSpeed.setText(ReadingText.of(liveSpeed, 0));
+        tvSpeed.setText(ReadingText.of(shownSpeed, 0));
 
         // GPS data and G-forces come from TelemetryRecorder's own location and motion sensors
     }

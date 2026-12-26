@@ -29,7 +29,7 @@
     <string name="emissions_last_updated_format">Last updated: %1$s</string>
 
     <!-- fuel_economy -->
-    <string name="fuel_economy_vehicle_moving_calculating_mpg">Vehicle Moving - Calculating MPG</string>
+    <string name="fuel_economy_vehicle_moving">Vehicle Moving - Calculating fuel economy</string>
     <string name="fuel_economy_no_readings_yet">No readings yet</string>
 
     <!-- recalls -->
@@ -41,6 +41,7 @@
     <string name="recalls_connect_to_a_vehicle_to_check_for">Connect to a vehicle to check for safety recalls</string>
 
     <!-- track_mode -->
+    <string name="track_mode_distance">Distance: %1$s</string>
     <string name="track_mode_delta_faster">-%1$s</string>
     <string name="track_mode_delta_slower">+%1$s</string>
 

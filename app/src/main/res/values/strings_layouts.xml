@@ -127,17 +127,19 @@
     <string name="fault_code_details_actions">Actions</string>
 
     <!-- layout/activity_fuel_economy.xml -->
-    <string name="fuel_economy_vehicle_stopped_mpg_calculation">Vehicle Stopped - MPG calculation paused</string>
-    <string name="fuel_economy_0_mph">0 mph</string>
+    <string name="fuel_economy_vehicle_stopped">Vehicle Stopped - Fuel economy paused</string>
     <string name="fuel_economy_inst">Inst</string>
     <string name="fuel_economy_mpg">mpg</string>
+    <string name="fuel_economy_l_100_km">L/100 km</string>
     <string name="fuel_economy_avg">Avg</string>
     <string name="fuel_economy_average_fuel_economy">AVERAGE FUEL ECONOMY</string>
     <string name="fuel_economy_percent">%</string>
     <string name="fuel_economy_fuel_level">FUEL LEVEL</string>
     <string name="fuel_economy_miles">miles</string>
+    <string name="fuel_economy_km">km</string>
     <string name="fuel_economy_range">RANGE</string>
     <string name="fuel_economy_gal_h">gal/h</string>
+    <string name="fuel_economy_l_h">L/h</string>
     <string name="fuel_economy_fuel_flow">FUEL FLOW</string>
     <string name="fuel_economy_throttle">THROTTLE</string>
     <string name="fuel_economy_hrs">hrs</string>
@@ -181,11 +183,9 @@
     <string name="track_mode_lap_0_0">Lap 0/0</string>
     <string name="track_mode_track_map">Track Map</string>
     <string name="track_mode_position_start_finish">Position: Start/Finish</string>
-    <string name="track_mode_distance_0_0_km">Distance: 0.0 km</string>
     <string name="track_mode_engine_rpm">Engine RPM</string>
     <string name="track_mode_speed">Speed</string>
     <string name="track_mode_telemetry">TELEMETRY</string>
-    <string name="track_mode_km_h">km/h</string>
     <string name="track_mode_rpm">RPM</string>
     <string name="track_mode_tv_gear">N</string>
     <string name="track_mode_gear">GEAR</string>
@@ -298,10 +298,15 @@
     <string name="fuel_calibration_after_filling_up_your_tank">After filling up your tank, enter:</string>
     <string name="fuel_calibration_miles_driven_since_last_fill_up">Miles driven since last fill-up</string>
     <string name="fuel_calibration_input_miles_driven">e.g., 287.5</string>
+    <string name="fuel_calibration_kilometers_driven_since_last_fill_up">Kilometers driven since last fill-up</string>
+    <string name="fuel_calibration_input_kilometers_driven">e.g., 460</string>
     <string name="fuel_calibration_gallons_added_at_pump">Gallons added at pump</string>
     <string name="fuel_calibration_input_gallons_added">e.g., 9.8</string>
+    <string name="fuel_calibration_liters_added_at_pump">Liters added at pump</string>
+    <string name="fuel_calibration_input_liters_added">e.g., 37.1</string>
     <string name="fuel_calibration_calibration_results">Calibration Results</string>
     <string name="fuel_calibration_actual_mpg">Actual MPG:</string>
+    <string name="fuel_calibration_actual_l_100_km">Actual L/100 km:</string>
     <string name="sample_actual_mpg" translatable="false">29.3</string>
     <string name="fuel_calibration_app_showed">App showed:</string>
     <string name="sample_app_mpg" translatable="false">25.1</string>

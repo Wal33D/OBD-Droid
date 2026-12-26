@@ -3,6 +3,7 @@ package com.obddroid.features.fueleconomy.data;
 import android.content.Context;
 import android.text.TextUtils;
 
+import com.obddroid.connection.LiveValues;
 import com.obddroid.services.VehicleManager;
 import com.obddroid.utils.ReportFileWriter;
 import com.obddroid.utils.VehicleData;
@@ -16,18 +17,20 @@ import java.util.Date;
 import java.util.Locale;
 
 /**
- * Handles exporting fuel economy snapshots to CSV/JSON reports.
+ * Handles exporting fuel economy snapshots to CSV/JSON reports, in the units of the Units setting.
  */
 public class FuelEconomyReportExporter {
 
     private static final String MIME_TYPE_CSV = "text/csv";
     private static final String MIME_TYPE_JSON = "application/json";
+    private static final String NEW_LINE = System.lineSeparator();
     private final Context context;
 
     public FuelEconomyReportExporter(Context context) {
         this.context = context.getApplicationContext();
     }
 
+    /** The values as the feature keeps them, in US units whatever the Units setting says. */
     public static class Snapshot {
         public String vin;
         public String vehicleName;
@@ -63,102 +66,95 @@ public class FuelEconomyReportExporter {
         Snapshot populated = populateDefaults(snapshot);
         String filename = buildFilename(populated.vin, "csv");
 
-        return ReportFileWriter.write(context, filename, MIME_TYPE_CSV, writer -> {
-            writer.write("Generated At,");
-            writer.write(csvEscape(currentTimestamp()));
-            writer.newLine();
+        FuelUnits units = FuelUnits.of(LiveValues.unitSystem(context));
+        return ReportFileWriter.writeText(context, filename, MIME_TYPE_CSV,
+            csvText(populated, units, currentTimestamp()));
+    }
 
-            writer.write("VIN,");
-            writer.write(csvEscape(populated.vin));
-            writer.newLine();
+    /** The CSV report, in these units; each row with a unit names it. */
+    static String csvText(Snapshot snapshot, FuelUnits units, String generatedAt) {
+        String economy = units.economyUnit();
+        StringBuilder csv = new StringBuilder();
+        row(csv, "Generated At", generatedAt);
+        row(csv, "VIN", snapshot.vin);
+        row(csv, "Vehicle", snapshot.vehicleName);
+        row(csv, "Fuel Economy Status", firstNonEmpty(snapshot.statusText, "N/A"));
+        row(csv, "Status Detail", firstNonEmpty(snapshot.statusDetail, "N/A"));
+        if (snapshot.tankCapacityGallons != null) {
+            row(csv, "Tank Capacity (" + units.volumeUnit() + ")",
+                String.format(Locale.US, "%.1f", units.volume(snapshot.tankCapacityGallons)));
+        }
+        row(csv, "VE Calibrated", snapshot.veCalibrated ? "Yes" : "No");
+        csv.append(NEW_LINE);
 
-            writer.write("Vehicle,");
-            writer.write(csvEscape(populated.vehicleName));
-            writer.newLine();
+        row(csv, "Metric", "Value");
+        row(csv, "Instant " + economy, formatFloat(units.economy(snapshot.instantMpg)));
+        row(csv, "Average " + economy, formatFloat(units.economy(snapshot.averageMpg)));
+        row(csv, "Fuel Level (%)", formatFloat(snapshot.fuelLevelPercent));
+        row(csv, "Estimated Range (" + units.distanceUnit() + ")",
+            formatFloat(units.distance(snapshot.estimatedRangeMiles)));
+        row(csv, "Fuel Flow (" + units.flowUnit() + ")", formatFloat(units.volume(snapshot.fuelFlowGalPerHour)));
+        row(csv, "Throttle Position (%)", formatFloat(snapshot.throttlePercent));
+        row(csv, "Vehicle Speed (" + units.speedUnit() + ")", formatFloat(units.speed(snapshot.vehicleSpeedMph)));
+        row(csv, "Time to Empty", firstNonEmpty(snapshot.timeToEmpty, "N/A"));
+        csv.append(NEW_LINE);
 
-            writer.write("Fuel Economy Status,");
-            writer.write(csvEscape(firstNonEmpty(populated.statusText, "N/A")));
-            writer.newLine();
+        csv.append("Historical Averages,,").append(NEW_LINE);
+        row(csv, "Recent " + economy + " (0-5 min)", formatFloat(units.economy(snapshot.recentAvgMpg)));
+        row(csv, "Medium " + economy + " (0-30 min)", formatFloat(units.economy(snapshot.mediumAvgMpg)));
+        row(csv, "Long Term " + economy + " (0-3 hr)", formatFloat(units.economy(snapshot.longTermAvgMpg)));
+        return csv.toString();
+    }
 
-            writer.write("Status Detail,");
-            writer.write(csvEscape(firstNonEmpty(populated.statusDetail, "N/A")));
-            writer.newLine();
-
-            if (populated.tankCapacityGallons != null) {
-                writer.write("Tank Capacity (gal),");
-                writer.write(csvEscape(String.format(Locale.US, "%.1f", populated.tankCapacityGallons)));
-                writer.newLine();
-            }
-
-            writer.write("VE Calibrated,");
-            writer.write(populated.veCalibrated ? "Yes" : "No");
-            writer.newLine();
-            writer.newLine();
-
-            writer.write("Metric,Value");
-            writer.newLine();
-            writer.write("Instant MPG," + csvEscape(formatFloat(populated.instantMpg)));
-            writer.newLine();
-            writer.write("Average MPG," + csvEscape(formatFloat(populated.averageMpg)));
-            writer.newLine();
-            writer.write("Fuel Level (%)," + csvEscape(formatFloat(populated.fuelLevelPercent)));
-            writer.newLine();
-            writer.write("Estimated Range (mi)," + csvEscape(formatFloat(populated.estimatedRangeMiles)));
-            writer.newLine();
-            writer.write("Fuel Flow (gal/h)," + csvEscape(formatFloat(populated.fuelFlowGalPerHour)));
-            writer.newLine();
-            writer.write("Throttle Position (%)," + csvEscape(formatFloat(populated.throttlePercent)));
-            writer.newLine();
-            writer.write("Vehicle Speed (mph)," + csvEscape(formatFloat(populated.vehicleSpeedMph)));
-            writer.newLine();
-            writer.write("Time to Empty," + csvEscape(firstNonEmpty(populated.timeToEmpty, "N/A")));
-            writer.newLine();
-            writer.newLine();
-
-            writer.write("Historical Averages,,");
-            writer.newLine();
-            writer.write("Recent (0-5 min)," + csvEscape(formatFloat(populated.recentAvgMpg)));
-            writer.newLine();
-            writer.write("Medium (0-30 min)," + csvEscape(formatFloat(populated.mediumAvgMpg)));
-            writer.newLine();
-            writer.write("Long Term (0-3 hr)," + csvEscape(formatFloat(populated.longTermAvgMpg)));
-            writer.newLine();
-        });
+    private static void row(StringBuilder csv, String label, String value) {
+        csv.append(label).append(',').append(csvEscape(value)).append(NEW_LINE);
     }
 
     public String exportToJson(Snapshot snapshot) throws IOException, JSONException {
         Snapshot populated = populateDefaults(snapshot);
         String filename = buildFilename(populated.vin, "json");
 
+        FuelUnits units = FuelUnits.of(LiveValues.unitSystem(context));
+        return ReportFileWriter.writeText(context, filename, MIME_TYPE_JSON,
+            json(populated, units, currentTimestampIso()).toString(2));
+    }
+
+    /** The JSON report, in these units; each key with a unit names it. */
+    static JSONObject json(Snapshot snapshot, FuelUnits units, String generatedAt) throws JSONException {
+        boolean imperial = units == FuelUnits.IMPERIAL;
+        String economy = imperial ? "Mpg" : "LitersPer100Km";
+
         JSONObject root = new JSONObject();
-        root.put("generatedAt", currentTimestampIso());
-        root.put("vin", populated.vin);
-        root.put("vehicle", populated.vehicleName);
-        root.put("status", firstNonEmpty(populated.statusText, "N/A"));
-        root.put("statusDetail", firstNonEmpty(populated.statusDetail, "N/A"));
-        root.put("veCalibrated", populated.veCalibrated);
-        if (populated.tankCapacityGallons != null) {
-            root.put("tankCapacityGallons", populated.tankCapacityGallons);
+        root.put("generatedAt", generatedAt);
+        root.put("vin", snapshot.vin);
+        root.put("vehicle", snapshot.vehicleName);
+        root.put("status", firstNonEmpty(snapshot.statusText, "N/A"));
+        root.put("statusDetail", firstNonEmpty(snapshot.statusDetail, "N/A"));
+        root.put("veCalibrated", snapshot.veCalibrated);
+        if (snapshot.tankCapacityGallons != null) {
+            putNumber(root, imperial ? "tankCapacityGallons" : "tankCapacityLiters",
+                units.volume(snapshot.tankCapacityGallons));
         }
 
         JSONObject metrics = new JSONObject();
-        putNumber(metrics, "instantMpg", populated.instantMpg);
-        putNumber(metrics, "averageMpg", populated.averageMpg);
-        putNumber(metrics, "fuelLevelPercent", populated.fuelLevelPercent);
-        putNumber(metrics, "estimatedRangeMiles", populated.estimatedRangeMiles);
-        putNumber(metrics, "fuelFlowGallonsPerHour", populated.fuelFlowGalPerHour);
-        putNumber(metrics, "throttlePositionPercent", populated.throttlePercent);
-        putNumber(metrics, "vehicleSpeedMph", populated.vehicleSpeedMph);
-        metrics.put("timeToEmpty", firstNonEmpty(populated.timeToEmpty, "N/A"));
+        putNumber(metrics, "instant" + economy, units.economy(snapshot.instantMpg));
+        putNumber(metrics, "average" + economy, units.economy(snapshot.averageMpg));
+        putNumber(metrics, "fuelLevelPercent", snapshot.fuelLevelPercent);
+        putNumber(metrics, imperial ? "estimatedRangeMiles" : "estimatedRangeKm",
+            units.distance(snapshot.estimatedRangeMiles));
+        putNumber(metrics, imperial ? "fuelFlowGallonsPerHour" : "fuelFlowLitersPerHour",
+            units.volume(snapshot.fuelFlowGalPerHour));
+        putNumber(metrics, "throttlePositionPercent", snapshot.throttlePercent);
+        putNumber(metrics, imperial ? "vehicleSpeedMph" : "vehicleSpeedKmh", units.speed(snapshot.vehicleSpeedMph));
+        metrics.put("timeToEmpty", firstNonEmpty(snapshot.timeToEmpty, "N/A"));
         root.put("metrics", metrics);
 
         JSONObject history = new JSONObject();
-        putNumber(history, "recentMpg", populated.recentAvgMpg);
-        putNumber(history, "mediumMpg", populated.mediumAvgMpg);
-        putNumber(history, "longTermMpg", populated.longTermAvgMpg);
+        putNumber(history, "recent" + economy, units.economy(snapshot.recentAvgMpg));
+        putNumber(history, "medium" + economy, units.economy(snapshot.mediumAvgMpg));
+        putNumber(history, "longTerm" + economy, units.economy(snapshot.longTermAvgMpg));
         root.put("historicalAverages", history);
-
-        return ReportFileWriter.writeText(context, filename, MIME_TYPE_JSON, root.toString(2));
+        return root;
     }
 
     private static Snapshot populateDefaults(Snapshot snapshot) {

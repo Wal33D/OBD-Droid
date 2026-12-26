@@ -10,6 +10,7 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 
 import com.google.android.material.snackbar.Snackbar;
+import com.obddroid.features.fueleconomy.data.FuelUnits;
 import com.obddroid.services.VehicleManager;
 import com.obddroid.utils.VehicleData;
 import com.obddroid.utils.VehiclePreferences;
@@ -26,8 +27,14 @@ final class TankCapacity {
 
     private static final Logger log = Logger.getLogger(TankCapacity.class.getName());
 
+    private static final float MIN_GALLONS = 5f;
+    private static final float MAX_GALLONS = 100f;
+
     /** What the screen does around the prompt. */
     interface Host {
+        /** The units the dialog asks in; the capacity itself is kept in gallons. */
+        FuelUnits units();
+
         void showSnackbar(String message, int duration);
 
         /** Recompute range and time to empty after the capacity changed. */
@@ -98,13 +105,35 @@ final class TankCapacity {
         }
     }
 
+    /** The capacity as the dialog's field shows it, in these units. */
+    static String fieldText(float gallons, FuelUnits units) {
+        return String.format(Locale.US, "%.1f", units.volume(gallons));
+    }
+
+    /**
+     * The gallons to store for what was typed in these units, or NaN outside 5-100 gallons.
+     *
+     * @throws NumberFormatException if it is not a number
+     */
+    static float typedGallons(String typed, FuelUnits units) {
+        float gallons = units.toGallons(Float.parseFloat(typed.trim()));
+        return gallons >= MIN_GALLONS && gallons <= MAX_GALLONS ? gallons : Float.NaN;
+    }
+
+    /** What to say when {@link #typedGallons} is NaN. */
+    static String rangeMessage(FuelUnits units) {
+        return String.format(Locale.US, "Please enter a value between %.0f and %.0f %s",
+                Math.ceil(units.volume(MIN_GALLONS)), Math.floor(units.volume(MAX_GALLONS)), units.volumeName());
+    }
+
     /** Confirm or adjust the estimate (5-100 gallons), or "Later"; either way it is not asked again. */
     private void showDialog(final float estimatedGallons, final String vin, final VehicleData vehicleData) {
+        final FuelUnits units = host.units();
         final EditText input = new EditText(activity);
         input.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        input.setText(String.format(Locale.US, "%.1f", estimatedGallons));
+        input.setText(fieldText(estimatedGallons, units));
         input.setSelectAllOnFocus(true);
-        input.setHint("Tank capacity (gallons)");
+        input.setHint("Tank capacity (" + units.volumeName() + ")");
 
         int padding = (int) (16 * activity.getResources().getDisplayMetrics().density);
         input.setPadding(padding, padding, padding, padding);
@@ -112,16 +141,16 @@ final class TankCapacity {
         String message = String.format(Locale.US,
                 "For accurate range calculations, we need your fuel tank capacity.\n\n" +
                 "Vehicle: %s\n" +
-                "Estimated: %.1f gallons\n\n" +
+                "Estimated: %s %s\n\n" +
                 "Is this correct? You can adjust the value below if needed.\n\n" +
                 "Note: You can change this later in settings.",
-                vehicleData.getDisplayName(), estimatedGallons);
+                vehicleData.getDisplayName(), fieldText(estimatedGallons, units), units.volumeName());
 
         AlertDialog dialog = new AlertDialog.Builder(activity)
                 .setTitle("Confirm Fuel Tank Size")
                 .setMessage(message)
                 .setView(input)
-                .setPositiveButton("Confirm", (dialogInterface, which) -> save(input, vin))
+                .setPositiveButton("Confirm", (dialogInterface, which) -> save(input, vin, units))
                 .setNegativeButton("Later", (dialogInterface, which) -> {
                     vehiclePreferences.markTankSizePrompted(vin);
                     log.info("User deferred tank capacity confirmation");
@@ -138,24 +167,24 @@ final class TankCapacity {
         }
     }
 
-    private void save(EditText input, String vin) {
+    private void save(EditText input, String vin, FuelUnits units) {
         try {
-            float capacity = Float.parseFloat(input.getText().toString().trim());
+            float capacity = typedGallons(input.getText().toString(), units);
 
-            if (capacity >= 5f && capacity <= 100f) {
+            if (!Float.isNaN(capacity)) {
                 if (vehiclePreferences.setTankCapacity(vin, capacity)) {
                     vehiclePreferences.markTankSizePrompted(vin);
                     cachedGallons = capacity;
                     log.info("User confirmed tank capacity: " + capacity + " gal");
 
-                    host.showSnackbar("Tank capacity saved: " + String.format(Locale.US, "%.1f", capacity) + " gal",
+                    host.showSnackbar("Tank capacity saved: " + fieldText(capacity, units) + " " + units.volumeUnit(),
                             Snackbar.LENGTH_SHORT);
                     host.refresh();
                 } else {
                     log.warning("Failed to save tank capacity");
                 }
             } else {
-                host.showSnackbar("Please enter a value between 5 and 100 gallons", Snackbar.LENGTH_LONG);
+                host.showSnackbar(rangeMessage(units), Snackbar.LENGTH_LONG);
             }
         } catch (NumberFormatException e) {
             log.warning("Invalid tank capacity input: " + input.getText());

@@ -1,35 +1,17 @@
 package com.obddroid.features.fueleconomy.ui;
 
 import com.obddroid.features.fueleconomy.data.FuelEconomyCalculator;
+import com.obddroid.features.fueleconomy.data.FuelUnits;
 
 import java.util.Locale;
 
 /**
- * The fuel economy screen's plain-Java rules: reading numbers back from its text views for the report,
+ * The fuel economy screen's plain-Java rules: numbers and speed as text,
  * the time-to-empty text, the calibration VE and the info dialog text. No views, so they can be unit tested.
  */
 final class FuelEconomyFormat {
 
     private FuelEconomyFormat() {
-    }
-
-    /**
-     * The number in a displayed value ("23.4", "12 mph"), or NaN for empty, "--" or no digits.
-     */
-    static float parseNumber(CharSequence displayed) {
-        String text = displayed != null ? displayed.toString().trim() : "";
-        if (text.isEmpty() || "--".equals(text)) {
-            return Float.NaN;
-        }
-        String normalized = text.replaceAll("[^0-9.\\-]", "");
-        if (normalized.isEmpty()) {
-            return Float.NaN;
-        }
-        try {
-            return Float.parseFloat(normalized);
-        } catch (NumberFormatException e) {
-            return Float.NaN;
-        }
     }
 
     /** The number with that many decimals, or "--" for NaN (nothing to show). */
@@ -38,6 +20,11 @@ final class FuelEconomyFormat {
             return "--";
         }
         return String.format(Locale.getDefault(), "%." + decimals + "f", value);
+    }
+
+    /** The speed with its unit: "62 mph" or "100 km/h". */
+    static String speed(float mph, FuelUnits units) {
+        return number(units.speed(mph), 0) + " " + units.speedUnit();
     }
 
     /** The trimmed text, or null for empty or "--". */
@@ -53,11 +40,11 @@ final class FuelEconomyFormat {
     }
 
     /**
-     * Time to empty: "h:mm" under 10 hours, decimal hours above, "--" without meaningful fuel flow
-     * (0.05 gal/h or less).
+     * Time to empty: "h:mm" under 10 hours, decimal hours above, "--" without a fuel level (NaN) or
+     * meaningful fuel flow (0.05 gal/h or less).
      */
     static String timeToEmpty(float remainingGallons, float fuelFlowGalH) {
-        if (!(fuelFlowGalH > 0.05f)) {
+        if (Float.isNaN(remainingGallons) || !(fuelFlowGalH > 0.05f)) {
             return "--";
         }
         float hoursToEmpty = remainingGallons / fuelFlowGalH;
@@ -75,7 +62,7 @@ final class FuelEconomyFormat {
     }
 
     /** The info dialog: what the screen shows and which calculation method is in use. */
-    static String infoMessage(boolean mapAvailable, boolean calibrated) {
+    static String infoMessage(boolean mapAvailable, boolean calibrated, FuelUnits units) {
         String calcMethod;
         String calcAccuracy;
         if (mapAvailable) {
@@ -88,11 +75,11 @@ final class FuelEconomyFormat {
 
         return "This page provides comprehensive fuel economy tracking and analysis for your vehicle.\n\n" +
                 "REAL-TIME METRICS:\n" +
-                "• Instant MPG - Current fuel efficiency\n" +
-                "• Average MPG - Overall fuel economy\n" +
+                "• Instant " + units.economyUnit() + " - Current fuel efficiency\n" +
+                "• Average " + units.economyUnit() + " - Overall fuel economy\n" +
                 "• Fuel Level - Percentage remaining\n" +
-                "• Range - Estimated miles to empty\n" +
-                "• Fuel Flow - Current consumption rate (gal/h)\n" +
+                "• Range - Estimated " + (units == FuelUnits.METRIC ? "kilometers" : "miles") + " to empty\n" +
+                "• Fuel Flow - Current consumption rate (" + units.flowUnit() + ")\n" +
                 "• Throttle Position - Current throttle %\n" +
                 "• Time to Empty - Estimated time remaining\n\n" +
                 "HISTORICAL CHART:\n" +

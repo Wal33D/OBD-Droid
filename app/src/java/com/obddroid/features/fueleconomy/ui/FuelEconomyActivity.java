@@ -20,6 +20,7 @@ import com.obddroid.link.value.ValueStore;
 import com.obddroid.features.fueleconomy.data.FuelEconomyDataManager;
 import com.obddroid.features.fueleconomy.data.FuelEconomyPreferences;
 import com.obddroid.features.fueleconomy.data.FuelEconomyReportExporter;
+import com.obddroid.features.fueleconomy.data.FuelUnits;
 import com.obddroid.services.VehicleManager;
 import com.obddroid.ui.components.VehicleInfoFooter;
 import com.obddroid.utils.SystemBarColors;
@@ -150,7 +151,7 @@ public class FuelEconomyActivity extends AppCompatActivity {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
         }
 
-        views = new FuelEconomyViews(this);
+        views = new FuelEconomyViews(this, units());
         log.info("Views initialized");
 
         dataManager = new FuelEconomyDataManager(Clock.SYSTEM); // the value store's clock
@@ -159,6 +160,11 @@ public class FuelEconomyActivity extends AppCompatActivity {
         fuelRate = new FuelRateModel(obd, fuelEconomyPreferences, vehicleManager);
         tracker = new FuelEconomyTracker(obd, fuelRate::fuelRateGalH, dataManager, vehicleManager.getCurrentVIN());
         tankCapacity = new TankCapacity(this, vehicleManager, new VehiclePreferences(this), new TankCapacity.Host() {
+            @Override
+            public FuelUnits units() {
+                return FuelEconomyActivity.this.units();
+            }
+
             @Override
             public void showSnackbar(String message, int duration) {
                 FuelEconomyActivity.this.showSnackbar(message, duration);
@@ -171,6 +177,11 @@ public class FuelEconomyActivity extends AppCompatActivity {
         });
         calibrationDialog = new FuelCalibrationDialog(this, fuelEconomyPreferences, vehicleManager,
             new FuelCalibrationDialog.Host() {
+                @Override
+                public FuelUnits units() {
+                    return FuelEconomyActivity.this.units();
+                }
+
                 @Override
                 public float appMpg() {
                     return dataManager.getLongTermAverage();
@@ -212,6 +223,11 @@ public class FuelEconomyActivity extends AppCompatActivity {
         tankCapacity.promptIfNeeded();
     }
 
+    /** The units of the Units setting, which can change while this screen is in the background. */
+    private FuelUnits units() {
+        return FuelUnits.of(LiveValues.unitSystem(this));
+    }
+
     /**
      * Wire up footer overlay to close footer when clicking outside
      */
@@ -240,6 +256,8 @@ public class FuelEconomyActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         log.info("=== FuelEconomyActivity onResume() ===");
+
+        views.setUnits(units());
 
         // Always request live data polling to ensure OBD data is being collected,
         // even when values are stored already (e.g. when navigating from LiveDataActivity).
@@ -319,7 +337,7 @@ public class FuelEconomyActivity extends AppCompatActivity {
 
         new android.app.AlertDialog.Builder(this)
             .setTitle("Fuel Economy")
-            .setMessage(FuelEconomyFormat.infoMessage(mapAvailable, calibrated))
+            .setMessage(FuelEconomyFormat.infoMessage(mapAvailable, calibrated, units()))
             .setPositiveButton("Got it", null)
             .show();
     }
@@ -396,17 +414,9 @@ public class FuelEconomyActivity extends AppCompatActivity {
         updateRange(reading.rangeMpg());
     }
 
+    /** The range is NaN, nothing to show, without a fuel level or MPG. */
     private void updateRange(float mpg) {
-        if (Float.isNaN(mpg)) {
-            views.showRange(Float.NaN);
-            return;
-        }
-        try {
-            float remainingFuel = (views.fuelLevel() / 100f) * tankCapacity.gallons();
-            views.showRange(remainingFuel * mpg);
-        } catch (Exception e) {
-            log.warning("Error calculating range: " + e.getMessage());
-        }
+        views.showRange((views.fuelLevel() / 100f) * tankCapacity.gallons() * mpg);
     }
 
     /** Once a second: status, MPG, throttle, time to empty and fuel level, pulled as a backup to the listener. */
@@ -428,13 +438,7 @@ public class FuelEconomyActivity extends AppCompatActivity {
     }
 
     private void updateTimeToEmpty() {
-        try {
-            float fuelLevelPct = views.fuelLevel();
-            float fuelFlowRate = views.fuelFlow();
-            float remainingFuel = (fuelLevelPct / 100f) * tankCapacity.gallons();
-            views.showTimeToEmpty(FuelEconomyFormat.timeToEmpty(remainingFuel, fuelFlowRate));
-        } catch (Exception e) {
-            views.showTimeToEmpty("--");
-        }
+        float remainingFuel = (views.fuelLevel() / 100f) * tankCapacity.gallons();
+        views.showTimeToEmpty(FuelEconomyFormat.timeToEmpty(remainingFuel, views.fuelFlow()));
     }
 }

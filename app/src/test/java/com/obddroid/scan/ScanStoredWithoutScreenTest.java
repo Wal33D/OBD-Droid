@@ -251,6 +251,40 @@ public class ScanStoredWithoutScreenTest {
         assertFalse(screen.completed.get(0).isSuccess());
     }
 
+    /** obd-ijwv: the screen was never told that this scan started. */
+    @Test
+    public void aScreenOpenedDuringAScanGetsTheProgressAndTheStepsAfterIt() {
+        Screen screen = new Screen();
+        ScanProgress[] given = new ScanProgress[1];
+        service.stages = Arrays.asList(new Stage("one"), new Stage("two") {
+            @Override
+            public StageResult execute(ScanContext context) throws InterruptedException {
+                given[0] = service.setProgressListener(screen);
+                return super.execute(context);
+            }
+        }, new Stage("three"));
+
+        service.scan();
+
+        assertEquals(3, given[0].getTotalStages());
+        assertEquals(1, given[0].getCompletedStages());
+        assertEquals("one", given[0].getFinishedStages().get(0).getName());
+        assertEquals("two", given[0].getCurrentStage());
+        assertEquals("the stages that ended after the screen opened", 2, screen.stageResults.size());
+    }
+
+    @Test
+    public void withNoScanRunningThereIsNoProgress() {
+        assertNull(service.setProgressListener(new Screen()));
+
+        service.scan();
+        assertNull("after a finished scan", service.setProgressListener(new Screen()));
+
+        service.stages = Arrays.asList(cancelling());
+        service.scan();
+        assertNull("after a cancelled scan", service.setProgressListener(new Screen()));
+    }
+
     @Test
     public void aScreenOpenedAfterwardsGetsTheUnseenResultOnce() {
         service.scan();

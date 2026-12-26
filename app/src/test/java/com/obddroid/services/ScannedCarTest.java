@@ -7,6 +7,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 
 import com.obddroid.connection.ObdLink;
+import com.obddroid.services.ScannedCar.Connected;
 import com.obddroid.utils.VehicleData;
 
 import org.junit.After;
@@ -71,6 +72,45 @@ public class ScannedCarTest {
         ScannedCar named = car.namedBy(new ScannedCar(CAR_A, "Test A", new Date(2000)));
         assertEquals("Test A", named.name());
         assertEquals(new Date(1000), named.readAt());
+    }
+
+    @Test
+    public void theVinTellsWhetherItIsTheSameCar() {
+        ScannedCar scanned = car(CAR_A, "c1");
+        assertEquals(Connected.THIS_CAR, scanned.connected(true, car(CAR_A, "c1")));
+        assertEquals(Connected.THIS_CAR, scanned.connected(true, car(CAR_A, "c2")));
+        assertEquals(Connected.OTHER_CAR, scanned.connected(true, car(CAR_B, "c2")));
+        // The adapter was moved without the app losing its connection to it
+        assertEquals(Connected.OTHER_CAR, scanned.connected(true, car(CAR_B, "c1")));
+    }
+
+    @Test
+    public void withoutAVinOnlyTheSameConnectionIsTheSameCar() {
+        assertEquals(Connected.THIS_CAR, car(null, "c1").connected(true, car(null, "c1")));
+        assertEquals(Connected.THIS_CAR, car(null, "c1").connected(true, car(CAR_A, "c1")));
+        assertEquals(Connected.OTHER_CAR, car(null, "c1").connected(true, car(null, "c2")));
+        assertEquals(Connected.OTHER_CAR, car(null, "c1").connected(true, car(CAR_B, "c2")));
+        assertEquals(Connected.OTHER_CAR, car(CAR_A, "c1").connected(true, car(null, "c2")));
+        assertEquals(Connected.OTHER_CAR, car(null, null).connected(true, car(null, null)));
+    }
+
+    @Test
+    public void withoutAVehicleNoCarIsConnected() {
+        assertEquals(Connected.NONE, car(CAR_A, "c1").connected(false, car(CAR_A, null)));
+        assertEquals(Connected.NONE, car(null, "c1").connected(false, car(null, null)));
+    }
+
+    @Test
+    public void theVinOfAnotherConnectionIsNotTakenAtTheEndOfAScan() {
+        assertNull(car(null, "c1").atEnd(car(CAR_B, "c2")).vin());
+
+        ScannedCar sameConnection = car(null, "c1").atEnd(car(CAR_A, "c1"));
+        assertEquals(CAR_A, sameConnection.vin());
+        assertEquals(Connected.THIS_CAR, sameConnection.connected(true, car(null, "c1")));
+    }
+
+    private static ScannedCar car(String vin, String connectionId) {
+        return new ScannedCar(vin, null, new Date(1000), connectionId);
     }
 
     private void connect(String vin, String model) {

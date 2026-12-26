@@ -7,6 +7,7 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.app.SearchManager;
 import android.view.MenuItem;
@@ -20,21 +21,21 @@ import androidx.core.content.ContextCompat;
 
 import com.obddroid.R;
 import com.obddroid.features.copilot.CoPilotFeature;
-import com.obddroid.connection.LinkService;
 import com.obddroid.services.FaultCodeService.CodeType;
-import com.obddroid.services.VehicleManager;
+import com.obddroid.services.ScannedCar;
 import com.obddroid.ui.components.VehicleInfoFooter;
 import com.obddroid.utils.SnackbarHelper;
 import com.obddroid.utils.SystemBarColors;
-import com.obddroid.utils.VehicleData;
 
+import java.util.Date;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
  * Activity for displaying detailed information and actions for a specific fault code.
  * Provides options to view freeze frame, search web, watch videos, ask AI, and copy code.
- * Web searches are enhanced with vehicle year/make/model context for more relevant results.
+ * Web searches and CoPilot get the year, make and model of the car the code was read from, which is
+ * not always the car connected now.
  */
 public class FaultCodeDetailsActivity extends AppCompatActivity {
 
@@ -47,6 +48,8 @@ public class FaultCodeDetailsActivity extends AppCompatActivity {
     public static final String EXTRA_CODE_TYPE = "code_type";
     public static final String EXTRA_HAS_FREEZE = "has_freeze";
     public static final String EXTRA_ECU = "ecu";
+    /** The {@link ScannedCar} the code was read from. */
+    public static final String EXTRA_CAR = "car";
 
     // UI components
     private ImageView statusIcon;
@@ -69,6 +72,7 @@ public class FaultCodeDetailsActivity extends AppCompatActivity {
     private CodeType type;
     private boolean hasFreeze;
     private int ecu;
+    private ScannedCar car;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -89,6 +93,7 @@ public class FaultCodeDetailsActivity extends AppCompatActivity {
         type = typeOf(intent.getStringExtra(EXTRA_CODE_TYPE));
         hasFreeze = intent.getBooleanExtra(EXTRA_HAS_FREEZE, false);
         ecu = intent.getIntExtra(EXTRA_ECU, -1);
+        car = carOf(intent);
 
         if (faultCode == null || faultDescription == null) {
             log.severe("FaultCodeDetailsActivity started without required extras");
@@ -131,6 +136,15 @@ public class FaultCodeDetailsActivity extends AppCompatActivity {
         }
     }
 
+    /** The car an intent names; one that nothing is known of, so never the connected one, if it names none. */
+    @SuppressWarnings("deprecation")
+    private static ScannedCar carOf(Intent intent) {
+        ScannedCar car = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                ? intent.getSerializableExtra(EXTRA_CAR, ScannedCar.class)
+                : (ScannedCar) intent.getSerializableExtra(EXTRA_CAR);
+        return car != null ? car : new ScannedCar(null, null, new Date());
+    }
+
     /** The type an intent names; confirmed when it names none. */
     static CodeType typeOf(String name) {
         for (CodeType type : CodeType.values()) {
@@ -154,14 +168,10 @@ public class FaultCodeDetailsActivity extends AppCompatActivity {
     }
 
     private void setupClickListeners() {
-        // Check connection state
-        boolean isConnected = LinkService.get().isVehicleReachable();
-
         // Freeze Frame Option
-        if (!isConnected || !hasFreeze) {
-            freezeFrameStatus.setText(!isConnected ?
-                    R.string.fault_codes_freeze_connect_first :
-                    R.string.fault_codes_freeze_not_available);
+        int refusal = freezeFrameRefusal(car.connected(), hasFreeze);
+        if (refusal != 0) {
+            freezeFrameStatus.setText(refusal);
             freezeFrameOption.setAlpha(0.5f);
             freezeFrameOption.setEnabled(false);
             freezeFrameOption.setClickable(false);
@@ -195,6 +205,18 @@ public class FaultCodeDetailsActivity extends AppCompatActivity {
         copyCodeOption.setOnClickListener(v -> copyCodeToClipboard());
     }
 
+    /** Why the freeze frame of the code cannot be read from what is connected, or 0 if it can. */
+    static int freezeFrameRefusal(ScannedCar.Connected connected, boolean hasFreeze) {
+        switch (connected) {
+            case NONE:
+                return R.string.fault_codes_freeze_connect_first;
+            case OTHER_CAR:
+                return R.string.fault_codes_freeze_other_car;
+            default:
+                return hasFreeze ? 0 : R.string.fault_codes_freeze_not_available;
+        }
+    }
+
     private void setupVehicleFooter() {
         vehicleInfoFooter = findViewById(R.id.vehicle_footer);
         if (vehicleInfoFooter != null) {
@@ -210,43 +232,32 @@ public class FaultCodeDetailsActivity extends AppCompatActivity {
                 new com.obddroid.services.FaultCodeService.FaultCodeInfo(
                         faultCode, faultDescription, type == CodeType.PENDING, hasFreeze, ecu, type);
 
-        FaultCodeUiHelper.showFreezeFrameDialogForCode(this, faultCodeInfo);
+        FaultCodeUiHelper.showFreezeFrameDialogForCode(this, faultCodeInfo,
+                () -> freezeFrameRefusal(car.connected(), hasFreeze));
     }
 
     private void searchFaultCodeOnWeb() {
         try {
-            // Build intelligent search query with vehicle context
-            StringBuilder query = new StringBuilder();
-
-            // Get vehicle data from VehicleManager
-            VehicleData vehicleData = VehicleManager.getInstance().getCurrentVehicleData();
-
-            // Include vehicle make, model, year if available for more relevant results
-            if (vehicleData != null) {
-                if (vehicleData.modelYear != null && !vehicleData.modelYear.isEmpty()) {
-                    query.append(vehicleData.modelYear).append(" ");
-                }
-                if (vehicleData.make != null && !vehicleData.make.isEmpty()) {
-                    query.append(capitalizeWords(vehicleData.make)).append(" ");
-                }
-                if (vehicleData.model != null && !vehicleData.model.isEmpty()) {
-                    query.append(capitalizeWords(vehicleData.model)).append(" ");
-                }
-            }
-
-            // Add fault code
-            query.append(faultCode);
-
-            // Log the enhanced search query
-            log.info("Searching web for: " + query.toString());
+            String query = searchQuery(faultCode, carName());
+            log.info("Searching web for: " + query);
 
             Intent intent = new Intent(Intent.ACTION_WEB_SEARCH);
-            intent.putExtra(SearchManager.QUERY, query.toString());
+            intent.putExtra(SearchManager.QUERY, query);
             startActivity(intent);
         } catch (Exception e) {
             log.log(Level.SEVERE, "Failed to search web for fault code", e);
             SnackbarHelper.showError(this, getString(R.string.fault_codes_web_search_failed));
         }
+    }
+
+    /** The name of the car the code was read from, also if its VIN was decoded after the scan; or null. */
+    private String carName() {
+        return car.namedBy(ScannedCar.connectedNow()).name();
+    }
+
+    /** The code, after the year, make and model of its car when they are known. */
+    static String searchQuery(String code, String carName) {
+        return carName == null ? code : capitalizeWords(carName) + " " + code;
     }
 
     /**
@@ -256,7 +267,7 @@ public class FaultCodeDetailsActivity extends AppCompatActivity {
      * - "MERCEDES-BENZ" -> "Mercedes Benz"
      * - "mercedes-benz" -> "Mercedes Benz"
      */
-    private String capitalizeWords(String text) {
+    private static String capitalizeWords(String text) {
         if (text == null || text.isEmpty()) {
             return text;
         }
@@ -306,7 +317,7 @@ public class FaultCodeDetailsActivity extends AppCompatActivity {
     }
 
     private void askCoPilotAboutCode() {
-        FaultCodeUiHelper.launchCoPilotForFaultCode(this, faultCode, faultDescription);
+        FaultCodeUiHelper.launchCoPilotForFaultCode(this, faultCode, faultDescription, carName());
     }
 
     private void copyCodeToClipboard() {

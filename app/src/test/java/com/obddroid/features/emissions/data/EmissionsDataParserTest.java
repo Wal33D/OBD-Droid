@@ -126,7 +126,7 @@ public class EmissionsDataParserTest
 	}
 
 	@Test
-	public void withoutReadinessACompletedMonitorCountsAsReady()
+	public void withoutReadinessACompletionDoesNotDecideReadiness()
 	{
 		Map<String, MonitorData> map = new EmissionsDataManager().getMonitorDataMap();
 		int[] counters = sparkCounters();
@@ -134,8 +134,12 @@ public class EmissionsDataParserTest
 
 		EmissionsDataParser.applyIumpr(VehicleInfo.IPT_SPARK, counters, map, false);
 
-		assertReady(map, "CATALYST");
-		assertNotReady(map, "EVAP");
+		for (Map.Entry<String, MonitorData> entry : map.entrySet())
+		{
+			assertFalse(entry.getKey(), entry.getValue().isReady);
+			assertEquals(entry.getKey(), MonitorData.State.UNKNOWN, entry.getValue().getState());
+		}
+		assertEquals(15, map.get("CATALYST").completions);
 	}
 
 	@Test

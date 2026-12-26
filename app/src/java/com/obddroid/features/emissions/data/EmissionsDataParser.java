@@ -103,6 +103,7 @@ public class EmissionsDataParser {
      */
     public static int applyReadiness(List<MonitorStatus> statuses, Map<String, MonitorData> monitorDataMap) {
         for (MonitorData monitor : monitorDataMap.values()) {
+            monitor.readinessKnown = true;
             monitor.isAvailable = false;
             monitor.isReady = false;
         }
@@ -160,12 +161,14 @@ public class EmissionsDataParser {
     }
 
     /**
-     * Updates completions and conditions of each monitor from the IUMPR counters.
+     * Updates completions and conditions of each monitor from the IUMPR counters. They are totals
+     * over the life of the vehicle, so they never decide readiness: a completion does not say that
+     * the monitor completed since the codes were last cleared.
      *
      * @param infoType {@link VehicleInfo#IPT_SPARK} or {@link VehicleInfo#IPT_COMPRESSION}
      * @param counters the counters in INFOTYPE order
-     * @param readinessKnown true when PID 01 readiness was read; otherwise a monitor counts as
-     *        ready once it has completed at least once
+     * @param readinessKnown true when PID 01 readiness was read; otherwise the readiness of every
+     *        monitor is unknown
      * @return true if any counter was used
      */
     public static boolean applyIumpr(int infoType, int[] counters, Map<String, MonitorData> monitorDataMap,
@@ -177,6 +180,10 @@ public class EmissionsDataParser {
         log.info(String.format(Locale.US, "applyIumpr: INFOTYPE %02X, %d counters, OBDCOND=%d, IGNCNTR=%d",
             infoType, counters.length, obdConditions, counters[1]));
 
+        for (MonitorData monitor : monitorDataMap.values()) {
+            monitor.readinessKnown = readinessKnown;
+        }
+
         // Continuous monitors run whenever the engine runs: completions = conditions.
         if (obdConditions > 0) {
             updateContinuousMonitor(monitorDataMap, "MISFIRE", obdConditions);
@@ -185,23 +192,23 @@ public class EmissionsDataParser {
         }
 
         if (infoType == VehicleInfo.IPT_COMPRESSION) {
-            applyPair(monitorDataMap, "CATALYST", counters, COMPRESSION_NMHC, -1, readinessKnown);
-            applyPair(monitorDataMap, "O2SENSOR", counters, COMPRESSION_EGS, -1, readinessKnown);
-            applyPair(monitorDataMap, "EGR", counters, COMPRESSION_EGR, -1, readinessKnown);
+            applyPair(monitorDataMap, "CATALYST", counters, COMPRESSION_NMHC, -1);
+            applyPair(monitorDataMap, "O2SENSOR", counters, COMPRESSION_EGS, -1);
+            applyPair(monitorDataMap, "EGR", counters, COMPRESSION_EGR, -1);
         } else {
             // Dual-bank engines: bank 1 and bank 2 are added together.
-            applyPair(monitorDataMap, "CATALYST", counters, SPARK_CAT1, SPARK_CAT2, readinessKnown);
-            applyPair(monitorDataMap, "O2SENSOR", counters, SPARK_O2S1, SPARK_O2S2, readinessKnown);
-            applyPair(monitorDataMap, "EGR", counters, SPARK_EGR, -1, readinessKnown);
-            applyPair(monitorDataMap, "AIR", counters, SPARK_AIR, -1, readinessKnown);
-            applyPair(monitorDataMap, "EVAP", counters, SPARK_EVAP, -1, readinessKnown);
+            applyPair(monitorDataMap, "CATALYST", counters, SPARK_CAT1, SPARK_CAT2);
+            applyPair(monitorDataMap, "O2SENSOR", counters, SPARK_O2S1, SPARK_O2S2);
+            applyPair(monitorDataMap, "EGR", counters, SPARK_EGR, -1);
+            applyPair(monitorDataMap, "AIR", counters, SPARK_AIR, -1);
+            applyPair(monitorDataMap, "EVAP", counters, SPARK_EVAP, -1);
         }
         return true;
     }
 
     /** Applies one completion/conditions pair (and an optional second bank) if present. */
     private static void applyPair(Map<String, MonitorData> monitorDataMap, String monitorKey, int[] counters,
-                                  int first, int second, boolean readinessKnown) {
+                                  int first, int second) {
         int completions = 0;
         int conditions = 0;
         if (first + 1 < counters.length) {
@@ -213,7 +220,7 @@ public class EmissionsDataParser {
             conditions += counters[second + 1];
         }
         if (conditions > 0) {
-            updateMonitorPerformance(monitorDataMap, monitorKey, completions, conditions, readinessKnown);
+            updateMonitorPerformance(monitorDataMap, monitorKey, completions, conditions);
         }
     }
 
@@ -241,23 +248,17 @@ public class EmissionsDataParser {
 
     /** Update monitor performance data from IUMPR. */
     private static void updateMonitorPerformance(Map<String, MonitorData> monitorDataMap, String monitorKey,
-                                                  int completions, int conditions, boolean readinessKnown) {
+                                                  int completions, int conditions) {
         MonitorData monitor = monitorDataMap.get(monitorKey);
         if (monitor == null) return;
 
-        // Informational: PID 01 decides readiness when it was read.
+        // Informational: only PID 01 decides readiness.
         monitor.completions = completions;
         monitor.conditions = conditions;
 
         // Condition counts mean the monitor is fitted and operating.
         if (conditions > 0) {
             monitor.isAvailable = true;
-
-            // Without PID 01, a monitor counts as ready once it has completed at least once.
-            // The ratio itself is for regulatory tracking, not test readiness.
-            if (!readinessKnown) {
-                monitor.isReady = (completions > 0);
-            }
         }
 
         log.info(String.format(Locale.US, "  Updated monitor [%s]: completions=%d, conditions=%d, ratio=%.1f%%",

@@ -20,8 +20,9 @@ public class EmissionsDataManagerTest
 	{
 		EmissionsDataManager manager = new EmissionsDataManager();
 		manager.setIumprCounters(VehicleInfo.IPT_SPARK, EmissionsDataParserTest.sparkCounters());
-		// IUMPR alone: catalyst has completions, so it counts as ready
-		assertTrue(manager.getMonitor("CATALYST").isReady);
+		// IUMPR alone: catalyst has completions, but its readiness is unknown
+		assertFalse(manager.getMonitor("CATALYST").isReady);
+		assertEquals(MonitorData.State.UNKNOWN, manager.getMonitor("CATALYST").getState());
 
 		// PID 01: catalyst supported but incomplete, EVAP not supported
 		manager.setReadiness(Collections.singletonList(

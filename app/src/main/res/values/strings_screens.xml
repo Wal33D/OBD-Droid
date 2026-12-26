@@ -26,6 +26,7 @@
     <string name="emissions_drive_cycle_needed">Drive cycle needed</string>
     <string name="emissions_no_data">No Data</string>
     <string name="emissions_not_equipped">Not Equipped</string>
+    <string name="emissions_readiness_unknown">\? Unknown</string>
     <string name="emissions_last_updated_format">Last updated: %1$s</string>
 
     <!-- fuel_economy -->

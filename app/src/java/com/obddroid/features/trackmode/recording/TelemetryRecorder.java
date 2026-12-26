@@ -21,6 +21,7 @@ import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 import androidx.core.location.LocationListenerCompat;
 
@@ -53,6 +54,8 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
     private final Feed gps;
     private final Feed motion;
     private final LapTimingManager lapTimingManager;
+    private final Supplier<ValueStore> values;
+    private final Gearing gearing;
 
     // Recording state
     private volatile boolean isRecording = false;
@@ -61,10 +64,7 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
 
     // Latest telemetry values
     private Location currentLocation;
-    private float currentSpeed = 0; // km/h
-    private float currentAccelX = 0; // m/s^2
-    private float currentAccelY = 0; // m/s^2
-    private float currentAccelZ = 0; // m/s^2
+    private volatile Float currentSpeed; // km/h; null: neither GPS nor the vehicle gives one
     private float currentGyroX = 0; // rad/s
     private float currentGyroY = 0; // rad/s
     private float currentGyroZ = 0; // rad/s
@@ -72,25 +72,29 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
     private float currentPitch = 0; // degrees
     private float currentRoll = 0; // degrees
 
-    // OBD data
-    private float currentRpm = 0;
-    private float currentThrottle = 0;
-    private float currentEngineLoad = 0;
-    private float currentCoolantTemp = 0;
-    private float currentIntakeTemp = 0;
-    private int currentGear = 0;
+    // Null: the phone has no gravity sensor, or it has not reported yet
+    private volatile GForce gForce;
+    private float[] gravity;
 
-    // Calculated values
-    private float gForceLateral = 0;
-    private float gForceLongitudinal = 0;
-    private float gForceVertical = 0;
+    // OBD data; null: the vehicle gives no reading now
+    private volatile Float currentRpm;
+    private Float currentThrottle;
+    private Float currentEngineLoad;
+    private Float currentCoolantTemp;
+    private Float currentIntakeTemp;
+    private volatile Integer currentGear;
 
     public TelemetryRecorder(Context context, LapTimingManager lapTimingManager) {
-        this(lapTimingManager, new GpsFeed(context), new MotionFeed(context));
+        // The app knows no car's gear ratios yet
+        this(lapTimingManager, () -> LinkService.get().values(), Gearing.UNKNOWN,
+                new GpsFeed(context), new MotionFeed(context));
     }
 
-    TelemetryRecorder(LapTimingManager lapTimingManager, Feed gps, Feed motion) {
+    TelemetryRecorder(LapTimingManager lapTimingManager, Supplier<ValueStore> values,
+                      Gearing gearing, Feed gps, Feed motion) {
         this.lapTimingManager = lapTimingManager;
+        this.values = values;
+        this.gearing = gearing;
         this.gps = gps;
         this.motion = motion;
     }
@@ -168,18 +172,15 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
                 task -> new Thread(task, THREAD_NAME));
 
         recordingExecutor.scheduleAtFixedRate(() -> {
-            if (!isRecording) return;
-
-            // Create telemetry point with current data
-            LapTime.TelemetryPoint point = createTelemetryPoint();
-
-            // Add to current lap
-            lapTimingManager.addTelemetryPoint(point);
-
-            // Update OBD data if available
-            updateObdData();
-
+            if (isRecording) sample();
         }, 0, 1000 / RECORDING_RATE_HZ, TimeUnit.MILLISECONDS);
+    }
+
+    /** Records one point in the current lap. */
+    void sample() {
+        // First the OBD data, so that the point holds what the vehicle gives now
+        updateObdData();
+        lapTimingManager.addTelemetryPoint(createTelemetryPoint());
     }
 
     /**
@@ -211,9 +212,12 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
         point.gear = currentGear;
 
         // Motion sensor data
-        point.gForceLateral = gForceLateral;
-        point.gForceLongitudinal = gForceLongitudinal;
-        point.gForceVertical = gForceVertical;
+        GForce g = gForce;
+        if (g != null) {
+            point.gForceLateral = g.lateral;
+            point.gForceLongitudinal = g.longitudinal;
+            point.gForceVertical = g.vertical;
+        }
         point.yaw = currentGyroZ * 57.2958f; // Convert rad/s to deg/s
         point.pitch = currentPitch;
         point.roll = currentRoll;
@@ -222,82 +226,35 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
     }
 
     /**
-     * Update OBD data from the vehicle's live values in the app's value store
+     * Update OBD data from the vehicle's live values in the app's value store. A value that is no
+     * longer there, as after the adapter drops, is no reading: the old one is not kept.
      */
     private void updateObdData() {
+        ValueStore store = null;
         try {
-            ValueStore store = LinkService.get().values();
-
-            // RPM (PID 0x0C)
-            Double rpm = LiveValues.number(store, 0x0C);
-            if (rpm != null) {
-                currentRpm = rpm.floatValue();
-            }
-
-            // Throttle position (PID 0x11)
-            Double throttle = LiveValues.number(store, 0x11);
-            if (throttle != null) {
-                currentThrottle = throttle.floatValue();
-            }
-
-            // Engine load (PID 0x04)
-            Double load = LiveValues.number(store, 0x04);
-            if (load != null) {
-                currentEngineLoad = load.floatValue();
-            }
-
-            // Coolant temperature (PID 0x05)
-            Double coolant = LiveValues.number(store, 0x05);
-            if (coolant != null) {
-                currentCoolantTemp = coolant.floatValue();
-            }
-
-            // Intake air temperature (PID 0x0F)
-            Double intake = LiveValues.number(store, 0x0F);
-            if (intake != null) {
-                currentIntakeTemp = intake.floatValue();
-            }
-
-            // Vehicle speed (PID 0x0D), used when GPS is not available
-            Double obdSpeed = LiveValues.number(store, 0x0D);
-            if (obdSpeed != null && currentLocation == null) {
-                currentSpeed = obdSpeed.floatValue();
-            }
-
-            // Calculate gear from speed and RPM
-            if (currentRpm > 0 && currentSpeed > 0) {
-                currentGear = calculateGear(currentSpeed, currentRpm);
-            }
-        } catch (Exception e) {
-            Log.e(TAG, "Error updating OBD data", e);
+            store = values.get();
+        } catch (RuntimeException e) {
+            Log.e(TAG, "No live values", e);
         }
+
+        currentRpm = reading(store, 0x0C);
+        currentThrottle = reading(store, 0x11);
+        currentEngineLoad = reading(store, 0x04);
+        currentCoolantTemp = reading(store, 0x05);
+        currentIntakeTemp = reading(store, 0x0F);
+
+        // Vehicle speed (PID 0x0D), used when GPS is not available
+        if (currentLocation == null) {
+            currentSpeed = reading(store, 0x0D);
+        }
+
+        currentGear = gearing.gearAt(currentSpeed, currentRpm);
     }
 
-    /**
-     * Calculate gear based on speed and RPM
-     */
-    private int calculateGear(float speedKmh, float rpm) {
-        if (rpm < 500) return 0; // Neutral/clutch
-
-        // Gear ratios vary by vehicle, this is approximate
-        float ratio = (speedKmh * 1000 / 60) / (float)(rpm * 2 * Math.PI * 0.3); // Assuming 0.3m tire radius
-
-        if (ratio < 0.3) return 1;
-        else if (ratio < 0.5) return 2;
-        else if (ratio < 0.7) return 3;
-        else if (ratio < 0.9) return 4;
-        else if (ratio < 1.2) return 5;
-        else return 6;
-    }
-
-    /**
-     * Calculate G-forces from accelerometer
-     */
-    private void calculateGForces() {
-        // Convert m/s^2 to G (9.81 m/s^2 = 1G)
-        gForceLateral = currentAccelX / 9.81f;
-        gForceLongitudinal = currentAccelY / 9.81f;
-        gForceVertical = (currentAccelZ - 9.81f) / 9.81f; // Subtract gravity
+    /** The newest value of a Service 01 PID, or null when there is none. */
+    private static Float reading(ValueStore store, int pid) {
+        Double number = store == null ? null : LiveValues.number(store, pid);
+        return number == null ? null : number.floatValue();
     }
 
     // LocationListener implementation
@@ -323,15 +280,18 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
     // SensorEventListener implementation
     @Override
     public void onSensorChanged(SensorEvent event) {
-        if (event.sensor.getType() == Sensor.TYPE_ACCELEROMETER) {
-            currentAccelX = event.values[0];
-            currentAccelY = event.values[1];
-            currentAccelZ = event.values[2];
-            calculateGForces();
-        } else if (event.sensor.getType() == Sensor.TYPE_GYROSCOPE) {
-            currentGyroX = event.values[0];
-            currentGyroY = event.values[1];
-            currentGyroZ = event.values[2];
+        onMotion(event.sensor.getType(), event.values);
+    }
+
+    void onMotion(int sensorType, float[] values) {
+        if (sensorType == Sensor.TYPE_GRAVITY) {
+            gravity = values.clone();
+        } else if (sensorType == Sensor.TYPE_ACCELEROMETER) {
+            gForce = GForce.of(values, gravity);
+        } else if (sensorType == Sensor.TYPE_GYROSCOPE) {
+            currentGyroX = values[0];
+            currentGyroY = values[1];
+            currentGyroZ = values[2];
         }
     }
 
@@ -340,26 +300,13 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
         // Not used
     }
 
-    // Getters for current values
-    public float getCurrentSpeed() { return currentSpeed; }
-    public float getCurrentRpm() { return currentRpm; }
-    public float getCurrentThrottle() { return currentThrottle; }
-    public float getGForceLateral() { return gForceLateral; }
-    public float getGForceLongitudinal() { return gForceLongitudinal; }
-    public float getGForceVertical() { return gForceVertical; }
+    // Getters for current values; null is no reading
+    public Float getCurrentSpeed() { return currentSpeed; }
+    public Float getCurrentRpm() { return currentRpm; }
+    public Integer getCurrentGear() { return currentGear; }
+    public GForce getGForce() { return gForce; }
     public Location getCurrentLocation() { return currentLocation; }
     public boolean isRecording() { return isRecording; }
-
-    /**
-     * Get maximum G-force magnitude
-     */
-    public float getMaxGForce() {
-        return (float) Math.sqrt(
-            gForceLateral * gForceLateral +
-            gForceLongitudinal * gForceLongitudinal +
-            gForceVertical * gForceVertical
-        );
-    }
 
     /** Location updates from the GPS provider. */
     private static final class GpsFeed implements Feed {
@@ -388,7 +335,7 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
         }
     }
 
-    /** Accelerometer and gyroscope, where the phone has them. */
+    /** Accelerometer, gravity sensor and gyroscope, where the phone has them. */
     private static final class MotionFeed implements Feed {
         private final SensorManager sensorManager;
 
@@ -398,6 +345,7 @@ public class TelemetryRecorder implements LocationListenerCompat, SensorEventLis
 
         @Override
         public void start(TelemetryRecorder recorder) {
+            listen(recorder, Sensor.TYPE_GRAVITY);
             listen(recorder, Sensor.TYPE_ACCELEROMETER);
             listen(recorder, Sensor.TYPE_GYROSCOPE);
         }

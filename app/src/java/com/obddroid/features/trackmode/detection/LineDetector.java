@@ -14,7 +14,7 @@ import com.obddroid.features.trackmode.data.Track;
 final class LineDetector {
     static final long NO_PASS = Long.MIN_VALUE;
 
-    private static final double EARTH_RADIUS = 6371000.0;
+    static final double EARTH_RADIUS = 6371000.0;
     // Sine of the angle below which path and line are taken for parallel. It has no unit, so it
     // holds for a short step and a short line too.
     private static final double PARALLEL_LIMIT = 1e-9;

@@ -26,10 +26,10 @@ public class LapTime implements Serializable, Comparable<LapTime> {
     // Telemetry summary
     private float maxSpeed; // km/h
     private float avgSpeed; // km/h
-    private float maxRpm;
-    private float maxGForce;
-    private float maxBraking; // Max deceleration
-    private float maxThrottle; // Max throttle percentage
+    private Float maxRpm; // null: no reading in this lap
+    private Float maxGForce; // null: no reading in this lap
+    private Float maxBraking; // Max deceleration; null: no reading in this lap
+    private Float maxThrottle; // Max throttle percentage; null: no reading in this lap
     private double totalDistance; // Lap distance in meters
 
     // Detailed telemetry data points. The recorder's thread adds to the list while the main and
@@ -79,11 +79,22 @@ public class LapTime implements Serializable, Comparable<LapTime> {
 
         // Update max values in real-time
         if (point.speed > maxSpeed) maxSpeed = point.speed;
-        if (point.rpm > maxRpm) maxRpm = point.rpm;
-        if (Math.abs(point.gForceLateral) > maxGForce) maxGForce = Math.abs(point.gForceLateral);
-        if (Math.abs(point.gForceLongitudinal) > maxGForce) maxGForce = Math.abs(point.gForceLongitudinal);
-        if (point.throttlePosition > maxThrottle) maxThrottle = point.throttlePosition;
-        if (point.gForceLongitudinal < -maxBraking) maxBraking = -point.gForceLongitudinal;
+        maxRpm = larger(maxRpm, point.rpm);
+        maxThrottle = larger(maxThrottle, point.throttlePosition);
+        if (point.gForceLateral != null) {
+            maxGForce = larger(maxGForce, Math.abs(point.gForceLateral));
+        }
+        if (point.gForceLongitudinal != null) {
+            maxGForce = larger(maxGForce, Math.abs(point.gForceLongitudinal));
+            maxBraking = larger(maxBraking, Math.max(0, -point.gForceLongitudinal));
+        }
+    }
+
+    /** The larger of two readings; null is no reading and never counts. */
+    static Float larger(Float a, Float b) {
+        if (a == null) return b;
+        if (b == null) return a;
+        return Math.max(a, b);
     }
 
     /**
@@ -139,18 +150,6 @@ public class LapTime implements Serializable, Comparable<LapTime> {
     }
 
     /**
-     * Get telemetry at a specific lap completion percentage
-     */
-    public synchronized TelemetryPoint getTelemetryAtProgress(double progressPercent) {
-        if (telemetryPoints.isEmpty()) return null;
-
-        int index = (int)(telemetryPoints.size() * progressPercent / 100.0);
-        index = Math.min(Math.max(0, index), telemetryPoints.size() - 1);
-
-        return telemetryPoints.get(index);
-    }
-
-    /**
      * Get telemetry at a specific time offset from lap start
      */
     public synchronized TelemetryPoint getTelemetryAtTime(long timeOffset) {
@@ -191,19 +190,20 @@ public class LapTime implements Serializable, Comparable<LapTime> {
         public float bearing; // degrees
         public float accuracy; // meters
 
-        // OBD Data
-        public float rpm;
-        public float throttlePosition; // percentage
-        public float engineLoad; // percentage
-        public float coolantTemp; // celsius
-        public float oilTemp; // celsius
-        public float intakeTemp; // celsius
-        public int gear; // calculated or from OBD
+        // OBD data. Null is no reading: none has arrived yet, or the adapter is gone. The stored
+        // JSON leaves such a field out.
+        public Float rpm;
+        public Float throttlePosition; // percentage
+        public Float engineLoad; // percentage
+        public Float coolantTemp; // celsius
+        public Float oilTemp; // celsius
+        public Float intakeTemp; // celsius
+        public Integer gear; // calculated or from OBD
 
-        // Motion sensors
-        public float gForceLateral; // G
-        public float gForceLongitudinal; // G
-        public float gForceVertical; // G
+        // Motion sensors. A null G-force is no reading.
+        public Float gForceLateral; // G, positive to the right
+        public Float gForceLongitudinal; // G, positive forward
+        public Float gForceVertical; // G, positive up
         public float yaw; // degrees/sec
         public float pitch; // degrees
         public float roll; // degrees
@@ -265,17 +265,21 @@ public class LapTime implements Serializable, Comparable<LapTime> {
     public float getAvgSpeed() { return avgSpeed; }
     public void setAvgSpeed(float avgSpeed) { this.avgSpeed = avgSpeed; }
 
-    public float getMaxRpm() { return maxRpm; }
-    public void setMaxRpm(float maxRpm) { this.maxRpm = maxRpm; }
+    /** Null when the lap has no engine speed reading. */
+    public Float getMaxRpm() { return maxRpm; }
+    public void setMaxRpm(Float maxRpm) { this.maxRpm = maxRpm; }
 
-    public float getMaxGForce() { return maxGForce; }
-    public void setMaxGForce(float maxGForce) { this.maxGForce = maxGForce; }
+    /** Null when the lap has no G-force reading. */
+    public Float getMaxGForce() { return maxGForce; }
+    public void setMaxGForce(Float maxGForce) { this.maxGForce = maxGForce; }
 
-    public float getMaxBraking() { return maxBraking; }
-    public void setMaxBraking(float maxBraking) { this.maxBraking = maxBraking; }
+    /** Null when the lap has no G-force reading. */
+    public Float getMaxBraking() { return maxBraking; }
+    public void setMaxBraking(Float maxBraking) { this.maxBraking = maxBraking; }
 
-    public float getMaxThrottle() { return maxThrottle; }
-    public void setMaxThrottle(float maxThrottle) { this.maxThrottle = maxThrottle; }
+    /** Null when the lap has no throttle reading. */
+    public Float getMaxThrottle() { return maxThrottle; }
+    public void setMaxThrottle(Float maxThrottle) { this.maxThrottle = maxThrottle; }
 
     public double getTotalDistance() { return totalDistance; }
     public void setTotalDistance(double totalDistance) { this.totalDistance = totalDistance; }

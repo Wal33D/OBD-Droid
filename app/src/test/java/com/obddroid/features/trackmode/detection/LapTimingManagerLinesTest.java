@@ -10,6 +10,7 @@ import com.obddroid.features.trackmode.data.Track;
 import com.obddroid.features.trackmode.data.TrackSession;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Random;
 import org.junit.After;
@@ -379,6 +380,62 @@ public class LapTimingManagerLinesTest {
         now += 10_000;
         fixOnRing(at, 0);
         assertEquals(before + 10_000, manager.getDeltaTime(), DELTA_ERROR);
+    }
+
+    /** Keeps what the screen is told about the time of the lap. */
+    private static final class Screen implements LapTimingManager.LapTimingListener {
+        final List<long[]> updates = Collections.synchronizedList(new ArrayList<>());
+
+        @Override
+        public void onLapTimeUpdate(long currentLapTime, long predictedTotal, long delta) {
+            updates.add(new long[] {currentLapTime, predictedTotal, delta});
+        }
+
+        @Override public void onLapStarted(int lapNumber) { }
+        @Override public void onLapCompleted(LapTime lap) { }
+        @Override public void onSectorCompleted(int sector, long sectorTime) { }
+        @Override public void onFinishLineApproaching(double distanceMeters) { }
+        @Override public void onLapInvalidated(String reason) { }
+    }
+
+    @Test
+    public void theTimeOfTheFirstLapRunsThoughThereIsNoBestLap() throws Exception {
+        LapTimingManager timing = new LapTimingManager(clock, Runnable::run);
+        Screen screen = new Screen();
+        timing.addListener(screen);
+        timing.startSession(ring(), session);
+        try {
+            clock.millis = now;
+            timing.onLocationUpdate(fixAt(400, now));
+            assertEquals("before the first lap", 0, screen.updates.size());
+
+            clock.millis = now + 1000;
+            timing.onLocationUpdate(fixAt(600, now + 1000));
+            assertTrue(timing.isLapInProgress());
+            assertFalse("no update with the fix", screen.updates.isEmpty());
+            assertUpdate(500, screen.updates.get(screen.updates.size() - 1));
+
+            // Between two fixes the timing thread goes on
+            clock.millis = now + 21_000;
+            screen.updates.clear();
+            long giveUp = System.nanoTime() + 5_000_000_000L;
+            while (screen.updates.size() < 2 && System.nanoTime() < giveUp) Thread.sleep(10);
+            assertTrue("no update between the fixes", screen.updates.size() >= 2);
+            assertUpdate(20_500, screen.updates.get(screen.updates.size() - 1));
+        } finally {
+            timing.stopSession();
+        }
+    }
+
+    private Fix fixAt(double east, double millis) {
+        Track.TrackPoint point = point(east, 0);
+        return new Fix(point.latitude, point.longitude, 200, Math.round(millis * 1e6));
+    }
+
+    private static void assertUpdate(long lapTime, long[] update) {
+        assertEquals("time of the lap", lapTime, update[0], TIME_ERROR);
+        assertEquals("nothing to predict from", 0, update[1]);
+        assertEquals("nothing to compare with", 0, update[2]);
     }
 
     @Test

@@ -4,26 +4,46 @@ import android.content.Context;
 
 import com.dtcdatabase.DTCDatabase;
 
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
+
 /**
  * DTC descriptions from the dtc-database submodule's SQLite database: 28,000+ generic and
  * manufacturer-specific codes (P, B, C and U), with locales.
  */
 public class DTCDatabaseCodeList implements DtcDescriptions {
 
-    private final DTCDatabase database;
-    private final String manufacturer;
+    /** The makers with a list of their own in the database, by the names it uses. */
+    static final Set<String> MAKERS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+        "ACURA", "AUDI", "BMW", "BUICK", "CADILLAC", "CHEVY", "CHRYSLER", "DODGE", "FORD", "GEO",
+        "GM", "GMC", "HONDA", "INFINITI", "JAGUAR", "JEEP", "KIA", "LEXUS", "LINCOLN", "MAZDA",
+        "MERCEDES", "MERCURY", "MITSUBISHI", "NISSAN", "OLDSMOBILE", "PLYMOUTH", "PONTIAC",
+        "SATURN", "SUBARU", "SUZUKI", "TOYOTA", "VOLKSWAGEN")));
 
-    /** Generic codes. */
+    private final DTCDatabase database;
+
     public DTCDatabaseCodeList(Context context) {
-        this(context, null);
+        this.database = DTCDatabase.getInstance(context);
     }
 
     /**
-     * @param manufacturer for manufacturer-specific codes (for example "FORD"); null for generic
+     * The database's name for a make from the VIN decoder ("Chevrolet" is "CHEVY", "MERCEDES-BENZ"
+     * and "Mercedes Benz" are "MERCEDES"), or null when it has no list for that make.
      */
-    public DTCDatabaseCodeList(Context context, String manufacturer) {
-        this.database = DTCDatabase.getInstance(context);
-        this.manufacturer = manufacturer;
+    static String makerOf(String make) {
+        if (make == null) {
+            return null;
+        }
+        String name = make.trim().toUpperCase(Locale.ROOT).replace('-', ' ');
+        if ("CHEVROLET".equals(name)) {
+            name = "CHEVY";
+        } else if ("MERCEDES BENZ".equals(name)) {
+            name = "MERCEDES";
+        }
+        return MAKERS.contains(name) ? name : null;
     }
 
     @Override
@@ -31,8 +51,20 @@ public class DTCDatabaseCodeList implements DtcDescriptions {
         if (code == null || code.isEmpty() || database == null) {
             return null;
         }
-        String description = database.getDescription(code, manufacturer);
+        String description = database.getDescription(code);
         return description == null || description.isEmpty() ? null : description;
+    }
+
+    @Override
+    public String describeForMake(String code, String make) {
+        String maker = makerOf(make);
+        if (maker == null || code == null || code.isEmpty() || database == null) {
+            return null;
+        }
+        // Answers with the generic row when the maker has none, so look at whose row it is
+        DTCDatabase.DTC row = database.getDTC(code, maker);
+        return row == null || !maker.equals(row.manufacturer) || row.description.isEmpty()
+            ? null : row.description;
     }
 
     /** Sets the locale for lookups, for example "en", "es" or "de". */

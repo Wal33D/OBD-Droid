@@ -71,6 +71,11 @@ public class LapTime implements Serializable, Comparable<LapTime> {
         calculateTelemetrySummary();
     }
 
+    /** A lap that was driven to its end but does not count. One the session cut short is not. */
+    public boolean isInvalidated() {
+        return !isValid && status != LapStatus.DNF;
+    }
+
     /**
      * Add a telemetry data point
      */

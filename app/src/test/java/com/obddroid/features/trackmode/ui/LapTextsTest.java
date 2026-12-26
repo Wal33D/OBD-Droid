@@ -1,6 +1,8 @@
 package com.obddroid.features.trackmode.ui;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import com.obddroid.features.trackmode.data.LapTime;
 import java.util.Arrays;
@@ -59,6 +61,31 @@ public class LapTextsTest {
 
         assertEquals("01:37.000", texts.last());
         assertEquals("01:35.500", texts.best());
+    }
+
+    /** obd-johl: as LapTimingManager.stopSession reports the lap in progress. */
+    @Test
+    public void theLapOpenAtTheEndOfTheSessionIsNotTheLastOne() {
+        LapTime open = new LapTime();
+        open.setStatus(LapTime.LapStatus.DNF);
+        open.setValid(false);
+
+        texts.completeLap(lap(48_000, true));
+        texts.completeLap(open);
+
+        assertEquals("00:48.000", texts.last());
+        assertEquals("00:48.000", texts.best());
+        assertFalse(open.isInvalidated());
+    }
+
+    @Test
+    public void aFinishedLapThatDoesNotCountIsInvalidated() {
+        LapTime lap = new LapTime();
+        assertFalse(lap.isInvalidated());
+
+        lap.setValid(false);
+        lap.completeLap();
+        assertTrue(lap.isInvalidated());
     }
 
     @Test

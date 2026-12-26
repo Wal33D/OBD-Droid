@@ -6,6 +6,7 @@ import android.text.TextUtils;
 import com.obddroid.connection.LiveValues;
 import com.obddroid.services.VehicleManager;
 import com.obddroid.utils.ReportFileWriter;
+import com.obddroid.utils.ReportTime;
 import com.obddroid.utils.VehicleData;
 
 import org.json.JSONException;
@@ -116,16 +117,16 @@ public class FuelEconomyReportExporter {
 
         FuelUnits units = FuelUnits.of(LiveValues.unitSystem(context));
         return ReportFileWriter.writeText(context, filename, MIME_TYPE_JSON,
-            json(populated, units, currentTimestampIso()).toString(2));
+            json(populated, units, new Date()).toString(2));
     }
 
     /** The JSON report, in these units; each key with a unit names it. */
-    static JSONObject json(Snapshot snapshot, FuelUnits units, String generatedAt) throws JSONException {
+    static JSONObject json(Snapshot snapshot, FuelUnits units, Date now) throws JSONException {
         boolean imperial = units == FuelUnits.IMPERIAL;
         String economy = imperial ? "Mpg" : "LitersPer100Km";
 
         JSONObject root = new JSONObject();
-        root.put("generatedAt", generatedAt);
+        root.put("generatedAt", ReportTime.withOffset(now));
         root.put("vin", snapshot.vin);
         root.put("vehicle", snapshot.vehicleName);
         root.put("status", firstNonEmpty(snapshot.statusText, "N/A"));
@@ -211,9 +212,5 @@ public class FuelEconomyReportExporter {
 
     private static String currentTimestamp() {
         return new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
-    }
-
-    private static String currentTimestampIso() {
-        return new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).format(new Date());
     }
 }

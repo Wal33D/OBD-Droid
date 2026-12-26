@@ -5,14 +5,15 @@ import android.text.TextUtils;
 
 import com.obddroid.services.FaultCodeScan;
 import com.obddroid.services.FaultCodeService;
-import com.obddroid.services.VehicleManager;
+import com.obddroid.services.ScannedCar;
 import com.obddroid.utils.ReportFileWriter;
-import com.obddroid.utils.VehicleData;
+import com.obddroid.utils.ReportTime;
 
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.BufferedWriter;
 import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -38,44 +39,51 @@ public class FaultCodeReportExporter {
     public String exportToCsv(FaultCodeScan scan,
                               String milHeader,
                               String milSubtitle) throws IOException {
+        Date now = new Date();
+        return ReportFileWriter.write(context, buildFilename(scan, now, "csv"), MIME_TYPE_CSV,
+                writer -> writeCsv(writer, scan, milHeader, milSubtitle, now));
+    }
+
+    static void writeCsv(BufferedWriter writer, FaultCodeScan scan, String milHeader, String milSubtitle,
+                         Date now) throws IOException {
         List<FaultCodeService.FaultCodeInfo> codes = scan.codes();
-        FaultCodeSummary summary = buildSummary(codes);
-        String filename = buildFilename(summary.vin, "csv");
+        FaultCodeSummary summary = buildSummary(scan);
+        // Metadata section
+        writer.write("Generated At,");
+        writer.write(csvEscape(ReportTime.withOffset(now)));
+        writer.newLine();
 
-        return ReportFileWriter.write(context, filename, MIME_TYPE_CSV, writer -> {
-            // Metadata section
-            writer.write("Generated At,");
-            writer.write(csvEscape(summary.generatedAt));
-            writer.newLine();
+        writer.write("Codes Read At,");
+        writer.write(csvEscape(ReportTime.withOffset(scan.car().readAt())));
+        writer.newLine();
 
-            writer.write("VIN,");
-            writer.write(csvEscape(summary.vin));
-            writer.newLine();
+        writer.write("VIN,");
+        writer.write(csvEscape(summary.vin));
+        writer.newLine();
 
-            writer.write("Vehicle,");
-            writer.write(csvEscape(summary.vehicleName));
-            writer.newLine();
+        writer.write("Vehicle,");
+        writer.write(csvEscape(summary.vehicleName));
+        writer.newLine();
 
-            writer.write("MIL Status,");
-            writer.write(csvEscape(firstNonEmpty(milHeader, "N/A")));
-            writer.newLine();
+        writer.write("MIL Status,");
+        writer.write(csvEscape(firstNonEmpty(milHeader, "N/A")));
+        writer.newLine();
 
-            writer.write("Summary,");
-            writer.write(csvEscape(buildSummaryLine(scan, milSubtitle)));
-            writer.newLine();
-            writer.newLine();
+        writer.write("Summary,");
+        writer.write(csvEscape(buildSummaryLine(scan, milSubtitle)));
+        writer.newLine();
+        writer.newLine();
 
-            // Data header
-            writer.write(CSV_COLUMNS);
-            writer.newLine();
+        // Data header
+        writer.write(CSV_COLUMNS);
+        writer.newLine();
 
-            if (codes != null) {
-                for (FaultCodeService.FaultCodeInfo code : codes) {
-                    writer.write(csvRow(code));
-                    writer.newLine();
-                }
+        if (codes != null) {
+            for (FaultCodeService.FaultCodeInfo code : codes) {
+                writer.write(csvRow(code));
+                writer.newLine();
             }
-        });
+        }
     }
 
     /** One code as a line under {@link #CSV_COLUMNS}. */
@@ -93,12 +101,19 @@ public class FaultCodeReportExporter {
     public String exportToJson(FaultCodeScan scan,
                                String milHeader,
                                String milSubtitle) throws IOException, JSONException {
+        Date now = new Date();
+        return ReportFileWriter.writeText(context, buildFilename(scan, now, "json"), MIME_TYPE_JSON,
+                json(scan, milHeader, milSubtitle, now).toString(2));
+    }
+
+    static JSONObject json(FaultCodeScan scan, String milHeader, String milSubtitle, Date now)
+            throws JSONException {
         List<FaultCodeService.FaultCodeInfo> codes = scan.codes();
-        FaultCodeSummary summary = buildSummary(codes);
-        String filename = buildFilename(summary.vin, "json");
+        FaultCodeSummary summary = buildSummary(scan);
 
         JSONObject root = new JSONObject();
-        root.put("generatedAt", summary.generatedAt);
+        root.put("generatedAt", ReportTime.withOffset(now));
+        root.put("codesReadAt", ReportTime.withOffset(scan.car().readAt()));
         root.put("vin", summary.vin);
         root.put("vehicle", summary.vehicleName);
         root.put("milStatus", firstNonEmpty(milHeader, "N/A"));
@@ -118,9 +133,7 @@ public class FaultCodeReportExporter {
             }
         }
         root.put("codes", codesArray);
-
-        String jsonString = root.toString(2);
-        return ReportFileWriter.writeText(context, filename, MIME_TYPE_JSON, jsonString);
+        return root;
     }
 
     /** One code in the JSON report. It has no freeze frame field: the scan did not ask for a frame. */
@@ -135,13 +148,10 @@ public class FaultCodeReportExporter {
         return item;
     }
 
-    private FaultCodeSummary buildSummary(List<FaultCodeService.FaultCodeInfo> codes) {
-        VehicleManager vm = VehicleManager.getInstance();
-        VehicleData vehicleData = vm.getCurrentVehicleData();
-        String vin = firstNonEmpty(vm.getCurrentVIN(), "UNKNOWN");
-        String vehicleName = vehicleData != null && !TextUtils.isEmpty(vehicleData.getDisplayName())
-                ? vehicleData.getDisplayName()
-                : "Unknown Vehicle";
+    /** The car the codes were read from, not the one connected now, and the counts. */
+    private static FaultCodeSummary buildSummary(FaultCodeScan scan) {
+        List<FaultCodeService.FaultCodeInfo> codes = scan.codes();
+        ScannedCar car = scan.car().namedBy(ScannedCar.connectedNow());
 
         int confirmed = 0;
         int pending = 0;
@@ -159,13 +169,12 @@ public class FaultCodeReportExporter {
         }
 
         return new FaultCodeSummary(
-                vin,
-                vehicleName,
+                vinText(car),
+                car.name() == null ? "Unknown Vehicle" : car.name(),
                 confirmed + pending + permanent,
                 confirmed,
                 pending,
-                permanent,
-                new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date())
+                permanent
         );
     }
 
@@ -188,10 +197,13 @@ public class FaultCodeReportExporter {
         return scan.count(type) + (scan.unreadPart(type) != null ? " (partly read)" : "");
     }
 
-    private static String buildFilename(String vin, String extension) {
-        String normalizedVin = TextUtils.isEmpty(vin) ? "unknown" : vin;
-        String timestamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
-        return "fault_codes_" + normalizedVin + "_" + timestamp + "." + extension;
+    private static String vinText(ScannedCar car) {
+        return car.vin() == null ? "UNKNOWN" : car.vin();
+    }
+
+    static String buildFilename(FaultCodeScan scan, Date now, String extension) {
+        String timestamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(now);
+        return "fault_codes_" + vinText(scan.car()) + "_" + timestamp + "." + extension;
     }
 
     private static String csvEscape(String value) {
@@ -216,22 +228,19 @@ public class FaultCodeReportExporter {
         final int confirmed;
         final int pending;
         final int permanent;
-        final String generatedAt;
 
         FaultCodeSummary(String vin,
                          String vehicleName,
                          int total,
                          int confirmed,
                          int pending,
-                         int permanent,
-                         String generatedAt) {
+                         int permanent) {
             this.vin = vin;
             this.vehicleName = vehicleName;
             this.total = total;
             this.confirmed = confirmed;
             this.pending = pending;
             this.permanent = permanent;
-            this.generatedAt = generatedAt;
         }
     }
 }

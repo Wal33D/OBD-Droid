@@ -9,6 +9,11 @@ import com.obddroid.link.decode.Units;
 import org.json.JSONObject;
 import org.junit.Test;
 
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.Date;
+import java.util.TimeZone;
+
 /** obd-gneu: Fuel Economy follows the Units setting on screen and in its reports; what it stores stays in US units. */
 public class FuelUnitsTest {
 
@@ -66,7 +71,7 @@ public class FuelUnitsTest {
 
     @Test
     public void jsonReportNamesTheUnitInEachKey() throws Exception {
-        JSONObject metric = FuelEconomyReportExporter.json(snapshot(), METRIC, "2026-01-02T03:04:05Z");
+        JSONObject metric = FuelEconomyReportExporter.json(snapshot(), METRIC, new Date());
         assertEquals(60.57, metric.getDouble("tankCapacityLiters"), 0.001);
         assertEquals(7.84, metric.getJSONObject("metrics").getDouble("instantLitersPer100Km"), 0.001);
         assertEquals(321.87, metric.getJSONObject("metrics").getDouble("estimatedRangeKm"), 0.001);
@@ -75,11 +80,25 @@ public class FuelUnitsTest {
         assertFalse(metric.getJSONObject("metrics").has("instantMpg"));
         assertFalse("no readings", metric.getJSONObject("historicalAverages").has("longTermLitersPer100Km"));
 
-        JSONObject imperial = FuelEconomyReportExporter.json(snapshot(), IMPERIAL, "2026-01-02T03:04:05Z");
+        JSONObject imperial = FuelEconomyReportExporter.json(snapshot(), IMPERIAL, new Date());
         assertEquals(16.0, imperial.getDouble("tankCapacityGallons"), 0.001);
         assertEquals(30.0, imperial.getJSONObject("metrics").getDouble("instantMpg"), 0.001);
         assertEquals(60.0, imperial.getJSONObject("metrics").getDouble("vehicleSpeedMph"), 0.001);
         assertEquals(30.0, imperial.getJSONObject("historicalAverages").getDouble("recentMpg"), 0.001);
+    }
+
+    /** obd-z8di: local time was written with a 'Z', which says UTC. */
+    @Test
+    public void theJsonTimeIsTheMomentOfTheExport() throws Exception {
+        Instant moment = Instant.parse("2026-01-02T22:13:20Z");
+        TimeZone zone = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("GMT-5"));
+        try {
+            JSONObject json = FuelEconomyReportExporter.json(snapshot(), METRIC, Date.from(moment));
+            assertEquals(moment, OffsetDateTime.parse(json.getString("generatedAt")).toInstant());
+        } finally {
+            TimeZone.setDefault(zone);
+        }
     }
 
     private static void assertRow(String csv, String row) {

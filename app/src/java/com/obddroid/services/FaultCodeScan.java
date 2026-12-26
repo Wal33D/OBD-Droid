@@ -24,20 +24,23 @@ public final class FaultCodeScan {
     /** The heading when no code was found but a list is missing: neither "codes" nor "no codes". */
     public static final String NOT_FULLY_READ = "Fault codes not fully read";
 
+    private final ScannedCar car;
     private final List<FaultCodeInfo> codes;
     private final Set<CodeType> requested;
     private final Map<CodeType, ObdError> errors;
     private final Map<CodeType, String> unreadParts;
 
     /**
+     * @param car       the car the codes were read from, and when
      * @param codes     the codes of all lists that were read, in display order
      * @param requested the lists the scan asked for
      * @param errors    the lists that gave no answer, with the reason
      * @param unreadParts the lists that were answered only in part, with what is missing
      *                    ({@link LinkRequests#unreadParts})
      */
-    public FaultCodeScan(List<FaultCodeInfo> codes, Set<CodeType> requested, Map<CodeType, ObdError> errors,
-                         Map<CodeType, String> unreadParts) {
+    public FaultCodeScan(ScannedCar car, List<FaultCodeInfo> codes, Set<CodeType> requested,
+                         Map<CodeType, ObdError> errors, Map<CodeType, String> unreadParts) {
+        this.car = car;
         this.codes = Collections.unmodifiableList(new ArrayList<>(codes));
         this.requested = Collections.unmodifiableSet(EnumSet.copyOf(requested));
         Map<CodeType, ObdError> copy = new EnumMap<>(CodeType.class);
@@ -46,6 +49,11 @@ public final class FaultCodeScan {
         Map<CodeType, String> parts = new EnumMap<>(CodeType.class);
         parts.putAll(unreadParts);
         this.unreadParts = Collections.unmodifiableMap(parts);
+    }
+
+    /** The car the codes were read from, and when; not always the car connected now. */
+    public ScannedCar car() {
+        return car;
     }
 
     /** The codes found, permanent first, then confirmed, then pending. */

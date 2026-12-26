@@ -5,6 +5,7 @@ import android.text.TextUtils;
 
 import com.obddroid.features.recalls.model.RecallSearchResult;
 import com.obddroid.utils.ReportFileWriter;
+import com.obddroid.utils.ReportTime;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -68,9 +69,15 @@ public class RecallExporter {
 
         String filename = buildExportFilename(result.getVin(), "json");
 
-        // Build JSON structure
+        String jsonString = json(result, new Date()).toString(2); // Pretty print with 2-space indent
+
+        return ReportFileWriter.writeText(context, filename, ReportFileWriter.MIME_JSON, jsonString);
+    }
+
+    /** The JSON report. */
+    static JSONObject json(RecallSearchResult result, Date now) throws JSONException {
         JSONObject root = new JSONObject();
-        root.put("generatedAt", new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).format(new Date()));
+        root.put("generatedAt", ReportTime.withOffset(now));
         root.put("vin", result.getVin());
         root.put("vehicle", result.getVehicleDisplayName());
         root.put("recallCount", result.getRecallCount());
@@ -97,10 +104,7 @@ public class RecallExporter {
             recallsArray.put(item);
         }
         root.put("recalls", recallsArray);
-
-        String jsonString = root.toString(2); // Pretty print with 2-space indent
-
-        return ReportFileWriter.writeText(context, filename, ReportFileWriter.MIME_JSON, jsonString);
+        return root;
     }
 
     /**
@@ -169,7 +173,7 @@ public class RecallExporter {
     /**
      * Put value in JSON object only if not empty.
      */
-    private void putIfNotEmpty(JSONObject target, String key, String value) throws JSONException {
+    private static void putIfNotEmpty(JSONObject target, String key, String value) throws JSONException {
         if (!TextUtils.isEmpty(value)) {
             target.put(key, value);
         }
@@ -178,7 +182,7 @@ public class RecallExporter {
     /**
      * Put boolean value in JSON object only if not null.
      */
-    private void putIfNotNull(JSONObject target, String key, Boolean value) throws JSONException {
+    private static void putIfNotNull(JSONObject target, String key, Boolean value) throws JSONException {
         if (value != null) {
             target.put(key, value);
         }

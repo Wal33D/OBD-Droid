@@ -182,6 +182,9 @@ public class CsvLoggingServiceTest {
         assertEquals("timestamp,0C_VALUE,0D_VALUE", linesOf(files.get(0)).get(0));
         assertEquals("timestamp,0C_VALUE,0D_VALUE,05_VALUE", linesOf(files.get(1)).get(0));
         for (File file : files) {
+            // obd-z8di: the name has local time, so no 'Z', which says UTC
+            assertTrue(file.getName(),
+                file.getName().matches("obddroid_\\d{4}-\\d{2}-\\d{2}T\\d{6}(_\\d+)?\\.csv"));
             List<String> lines = linesOf(file);
             assertTrue(lines.size() > 2);
             for (String line : lines) {

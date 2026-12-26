@@ -232,13 +232,15 @@ public class FaultCodeService {
                 : Futures.failed(new IllegalStateException("Scan already in progress"));
         }
 
-        CompletableFuture<FaultCodeScan> future = CompletableFuture.supplyAsync(() -> executeScan(types), scanExecutor);
+        ScannedCar car = ScannedCar.connectedNow();
+        CompletableFuture<FaultCodeScan> future =
+                CompletableFuture.supplyAsync(() -> executeScan(types, car), scanExecutor);
         currentScan = future;
         future.whenComplete((result, throwable) -> isScanning.set(false));
         return future;
     }
 
-    private FaultCodeScan executeScan(EnumSet<CodeType> types) {
+    private FaultCodeScan executeScan(EnumSet<CodeType> types, ScannedCar carAtStart) {
         log.info("Starting fault code scan for " + types);
         List<FaultCodeInfo> results = new ArrayList<>();
         Map<CodeType, ObdError> errors = new EnumMap<>(CodeType.class);
@@ -284,7 +286,8 @@ public class FaultCodeService {
             .comparing((FaultCodeInfo code) -> getTypePriority(code.type))
             .thenComparing(code -> code.code)
             .thenComparing(code -> code.ecu));
-        FaultCodeScan scan = new FaultCodeScan(results, types, errors, unreadParts);
+        FaultCodeScan scan = new FaultCodeScan(carAtStart.atEnd(ScannedCar.connectedNow()), results, types,
+                errors, unreadParts);
         log.info("Scan complete: " + scan.countsText());
         return scan;
     }

@@ -59,26 +59,27 @@ final class FuelEconomyViews {
         return Float.parseFloat(fuelLevelValue.getText().toString());
     }
 
+    /** NaN: no fuel flow to show, as for the MPG values and the range below. */
     void showFuelFlow(float galH) {
-        fuelFlowValue.setText(String.format(Locale.getDefault(), "%.1f", galH));
-        fuelFlowGauge.setValue(galH);
+        fuelFlowValue.setText(FuelEconomyFormat.number(galH, 1));
+        fuelFlowGauge.setValue(Float.isNaN(galH) ? 0f : galH);
     }
 
-    /** The fuel flow on screen; throws NumberFormatException before the first reading. */
+    /** The fuel flow on screen; throws NumberFormatException without one. */
     float fuelFlow() {
         return Float.parseFloat(fuelFlowValue.getText().toString());
     }
 
     void showInstantMpg(float mpg) {
-        instantMpgValue.setText(String.format(Locale.getDefault(), "%.1f", mpg));
+        instantMpgValue.setText(FuelEconomyFormat.number(mpg, 1));
     }
 
     void showAverageMpg(float mpg) {
-        averageMpgValue.setText(String.format(Locale.getDefault(), "%.1f", mpg));
+        averageMpgValue.setText(FuelEconomyFormat.number(mpg, 1));
     }
 
     void showRange(float miles) {
-        rangeValue.setText(String.format(Locale.getDefault(), "%.0f", miles));
+        rangeValue.setText(FuelEconomyFormat.number(miles, 0));
     }
 
     void showThrottle(float percent) {
@@ -91,7 +92,7 @@ final class FuelEconomyViews {
 
     /** Stopped (below 1 mph, MPG paused) or moving, with the speed and a coloured dot. */
     void showVehicleStatus(float speedMph) {
-        if (speedMph < 1.0f) {
+        if (speedMph < FuelEconomyTracker.MIN_SPEED_MPH) {
             vehicleStatusText.setText(R.string.fuel_economy_vehicle_stopped_mpg_calculation);
             vehicleSpeedValue.setText(R.string.fuel_economy_0_mph);
             vehicleStatusIndicator.setBackgroundTintList(

@@ -27,7 +27,8 @@ public class FuelEconomyNoReadingsTest {
 
     private static final String NO_READINGS_YET = "No readings yet";
 
-    private final FuelEconomyDataManager history = new FuelEconomyDataManager();
+    private long now = 1_000_000L;
+    private final FuelEconomyDataManager history = new FuelEconomyDataManager(() -> now);
 
     @Test
     public void calibrationDoesNotOpenWithoutReadings() {
@@ -59,10 +60,12 @@ public class FuelEconomyNoReadingsTest {
         assertTrue(Float.isNaN(snapshot.mediumAvgMpg));
         assertTrue(Float.isNaN(snapshot.longTermAvgMpg));
 
-        history.addDataPoint(30f);
+        history.addReading(now, 60f, 2f);
+        now += 1000;
+        history.addReading(now, 60f, 2f);
         snapshot.setHistory(history.getHistoricalData());
         assertEquals(30f, snapshot.recentAvgMpg, 0.001f);
-        assertTrue("the medium average starts at the fifth reading", Float.isNaN(snapshot.mediumAvgMpg));
+        assertEquals(30f, snapshot.mediumAvgMpg, 0.001f);
         assertEquals(30f, snapshot.longTermAvgMpg, 0.001f);
     }
 
@@ -89,14 +92,28 @@ public class FuelEconomyNoReadingsTest {
         assertFalse(canvas.texts.contains(NO_READINGS_YET));
     }
 
-    /** The activity cannot run on the JVM, so its source is read: one place adds readings, the live update. */
+    /**
+     * The activity cannot run on the JVM, so its source is read: it adds no readings itself, the
+     * tracker does, and it tells the tracker about the vehicle.
+     */
     @Test
-    public void onlyTheLiveUpdateAddsReadings() throws Exception {
-        File file = new File("src/java/com/obddroid/features/fueleconomy/ui/FuelEconomyActivity.java");
-        String source = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
-        int first = source.indexOf("addDataPoint(");
-        assertTrue(first > source.indexOf("private void updateMPGCalculation()"));
-        assertEquals("one caller", first, source.lastIndexOf("addDataPoint("));
+    public void onlyTheTrackerAddsReadings() throws Exception {
+        String activity = source("FuelEconomyActivity.java");
+        assertFalse(activity.contains("addReading("));
+        assertTrue(activity.contains("tracker.update()"));
+        assertTrue(activity.contains("tracker.onVin(vin)"));
+        assertTrue(activity.contains("tracker.onVehicleForgotten()"));
+        assertTrue(activity.contains("tracker.onVinNotRead()"));
+
+        String tracker = source("FuelEconomyTracker.java");
+        int first = tracker.indexOf("addReading(");
+        assertTrue(first > tracker.indexOf("Reading update()"));
+        assertEquals("one caller", first, tracker.lastIndexOf("addReading("));
+    }
+
+    private static String source(String name) throws Exception {
+        File file = new File("src/java/com/obddroid/features/fueleconomy/ui/" + name);
+        return new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
     }
 
     @SuppressWarnings("deprecation") // the only public Resources constructor

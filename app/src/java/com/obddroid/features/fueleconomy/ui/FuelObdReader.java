@@ -2,6 +2,8 @@ package com.obddroid.features.fueleconomy.ui;
 
 import com.obddroid.connection.LinkService;
 import com.obddroid.connection.LiveValues;
+import com.obddroid.link.decode.DecodedValue;
+import com.obddroid.link.value.ValueKey;
 import com.obddroid.link.value.ValueStore;
 
 import java.util.Arrays;
@@ -45,6 +47,22 @@ final class FuelObdReader {
         float mph = kmh.floatValue() * 0.621371f;
         log.fine("Speed: " + kmh + " km/h = " + mph + " mph");
         return mph;
+    }
+
+    /** When the newest vehicle speed (PID 0x0D) arrived, on the store's clock; -1 without data. */
+    long speedAtMillis() {
+        long newest = -1L;
+        for (DecodedValue v : store.values(LiveValues.SERVICE_01, 0x0D)) {
+            if (v.hasNumber()) {
+                newest = Math.max(newest, store.timestamp(ValueKey.of(v)));
+            }
+        }
+        return newest;
+    }
+
+    /** The engine speed (PID 0x0C) has a value. */
+    boolean hasRpm() {
+        return LiveValues.has(store, 0x0C);
     }
 
     /** Engine speed (PID 0x0C); 800 (idle) without data. */

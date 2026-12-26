@@ -1,0 +1,113 @@
+package com.obddroid.features.fueleconomy.ui;
+
+import com.obddroid.features.fueleconomy.data.FuelEconomyDataManager;
+import com.obddroid.features.fueleconomy.data.FuelEconomyDataManager.HistoricalData;
+
+/**
+ * What the fuel economy screen shows for the readings of this moment, and the only place that adds
+ * them to the averages. Below 1 mph MPG is paused and the fuel flow is the idle flow; without
+ * readings there is neither. The averages belong to one car: another one starts empty. No views,
+ * so it can be unit tested; used on the main thread.
+ */
+final class FuelEconomyTracker {
+
+    /** Below this speed the car counts as stopped. */
+    static final float MIN_SPEED_MPH = 1.0f;
+
+    /** The fuel rate for an engine state, {@link FuelRateModel#fuelRateGalH}. */
+    interface RateSource {
+        float fuelRateGalH(float rpm, float loadPercent, float speedMph);
+    }
+
+    /** The values to show; NaN where there is nothing to show. */
+    static final class Reading {
+        final float fuelFlowGalH;
+        final float instantMpg;
+        final HistoricalData history;
+
+        Reading(float fuelFlowGalH, float instantMpg, HistoricalData history) {
+            this.fuelFlowGalH = fuelFlowGalH;
+            this.instantMpg = instantMpg;
+            this.history = history;
+        }
+
+        /** Average MPG: the last 30 minutes. */
+        float averageMpg() {
+            return history.mediumAverage > 0 ? history.mediumAverage : Float.NaN;
+        }
+
+        /** The MPG to expect of the fuel left: the average, else an older one, else the instant value. */
+        float rangeMpg() {
+            if (history.mediumAverage > 0) {
+                return history.mediumAverage;
+            }
+            return history.longTermAverage > 0 ? history.longTermAverage : instantMpg;
+        }
+    }
+
+    private final FuelObdReader obd;
+    private final RateSource rate;
+    private final FuelEconomyDataManager averages;
+
+    /** The car the averages belong to, or null when its VIN is not known. */
+    private String vin;
+    /** The last connection ended and the car on the new one is not known yet. */
+    private boolean carUnconfirmed = false;
+
+    /**
+     * @param vin the VIN of the connected car, or null
+     */
+    FuelEconomyTracker(FuelObdReader obd, RateSource rate, FuelEconomyDataManager averages, String vin) {
+        this.obd = obd;
+        this.rate = rate;
+        this.averages = averages;
+        this.vin = vin;
+    }
+
+    /** Takes the current readings into the averages and returns what to show. */
+    Reading update() {
+        float speed = obd.speedMph();
+        float flow = Float.NaN;
+        float instantMpg = Float.NaN;
+
+        if (speed >= MIN_SPEED_MPH) {
+            flow = rate.fuelRateGalH(obd.rpm(), obd.engineLoad(), speed);
+            averages.addReading(obd.speedAtMillis(), speed, flow);
+            if (flow > 0.01f) {
+                // Cap unrealistic values (sometimes calculations go wild)
+                instantMpg = Math.min(Math.max(speed / flow, 5f), 99f);
+            }
+        } else {
+            averages.pause();
+            if (obd.hasRpm()) {
+                float rpm = obd.rpm();
+                flow = rpm > 0 ? rate.fuelRateGalH(rpm, obd.engineLoad(), speed) : 0f;
+            }
+        }
+        return new Reading(flow, instantMpg, averages.getHistoricalData());
+    }
+
+    /** The VIN was read: the averages of another car are dropped, those of the same car stay. */
+    void onVin(String newVin) {
+        if (!newVin.equals(vin)) {
+            averages.reset();
+        }
+        vin = newVin;
+        carUnconfirmed = false;
+    }
+
+    /** The vehicle was forgotten: the next connection may be to another car. */
+    void onVehicleForgotten() {
+        averages.pause();
+        carUnconfirmed = true;
+    }
+
+    /** The VIN could not be read. On a new connection that may be another car, so start again. */
+    void onVinNotRead() {
+        if (carUnconfirmed) {
+            averages.reset();
+            vin = null;
+            carUnconfirmed = false;
+        }
+    }
+}

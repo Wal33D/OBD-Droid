@@ -644,19 +644,11 @@ public class VehicleLinkTest {
         t.on("010A", "41 0A 64\r\r>"); // after the strict steps run out
         VehicleLink l = connected("010A", "NO DATA\r\r>", "010A", "NO DATA\r\r>", "010A", "NO DATA\r\r>",
                 "0100", "41 00 BE 3E B8 10\r\r>", "010A", "41 0A 64\r\r>");
-        final CountDownLatch unavailable = new CountDownLatch(1);
-        store.observe(0x01, 0x0A, new ValueStore.Observer() {
-            @Override
-            public void onUnavailable(int service, int pid) {
-                unavailable.countDown();
-            }
-        });
+        CountDownLatch unavailable = unavailable(1);
         l.poll(PollPlan.builder().add(0x0A, 50).build());
-        assertTrue(unavailable.await(WAIT, TimeUnit.SECONDS));
-        // Nothing is left to poll: the link idles until the user re-enables the PID.
-        l.submit("sync", c -> null).get(WAIT, TimeUnit.SECONDS);
+        // Other PIDs answer, only this one is unavailable: the link idles until the user re-enables it.
+        awaitUnavailable(l, unavailable);
         assertEquals(1, t.remainingExpectations());
-        assertEquals("other PIDs answer: only this one is unavailable", LinkState.VEHICLE_CONNECTED, l.state());
 
         CountDownLatch value = valuesOf(0x0A, 1);
         l.resume(0x0A);
@@ -756,16 +748,10 @@ public class VehicleLinkTest {
         VehicleLink l = connected("010A", "NO DATA\r\r>", "010A", "NO DATA\r\r>", "010A", "NO DATA\r\r>",
                 "0100", "41 00 BE 3E B8 10\r\r>");
         answer("41 0A 64", "010A");
-        CountDownLatch unavailable = new CountDownLatch(1);
-        store.observe(0x01, 0x0A, new ValueStore.Observer() {
-            @Override
-            public void onUnavailable(int service, int pid) {
-                unavailable.countDown();
-            }
-        });
+        CountDownLatch unavailable = unavailable(1);
         PollPlan plan = PollPlan.builder().add(0x0A).build();
         l.poll(plan);
-        assertTrue(unavailable.await(WAIT, TimeUnit.SECONDS));
+        awaitUnavailable(l, unavailable); // the check uses up its scripted answer before polling stops
         l.stopPolling().get(WAIT, TimeUnit.SECONDS);
         CountDownLatch value = valuesOf(0x0A, 1);
         l.poll(plan);

@@ -13,6 +13,7 @@ import android.view.MenuInflater;
 import android.view.MenuItem;
 import android.view.View;
 import android.widget.TextView;
+import androidx.annotation.StringRes;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.RecyclerView;
@@ -131,7 +132,7 @@ public class LiveDataActivity extends AppCompatActivity {
 
     /** Says when a recording starts and ends, and where its file is, while this screen shows. */
     private final CsvLoggingUiCoordinator recordingMessages = new CsvLoggingUiCoordinator(this,
-        (enabled, message) -> SnackbarHelper.showInfo(this, getString(message)),
+        (enabled, message) -> tell(message),
         this::invalidateOptionsMenu);
     /** The notification permission was just refused; said once the screen is back in front. */
     private boolean notificationsRefused;
@@ -237,7 +238,7 @@ public class LiveDataActivity extends AppCompatActivity {
 
         if (notificationsRefused) {
             notificationsRefused = false;
-            SnackbarHelper.showInfo(this, getString(R.string.live_data_recording_without_notification));
+            tell(R.string.live_data_recording_without_notification);
         } else {
             // Show streaming notification
             SnackbarHelper.showInfo(this, "Streaming live data, hang tight!");
@@ -291,6 +292,11 @@ public class LiveDataActivity extends AppCompatActivity {
         releaseTelemetry();
 
         log.info("=== LiveDataActivity destroyed ===");
+    }
+
+    /** Package-private for tests. */
+    void tell(@StringRes int message) {
+        SnackbarHelper.showInfo(this, getString(message));
     }
 
     /** Gives up GPS and the motion sensor, which go off unless another screen still uses them. */
@@ -429,7 +435,11 @@ public class LiveDataActivity extends AppCompatActivity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        onPermissionAnswer(requestCode, grantResults);
+    }
 
+    /** Package-private for tests. */
+    void onPermissionAnswer(int requestCode, int[] grantResults) {
         if (isNotificationRefusal(requestCode, grantResults)) {
             // The screen comes to the front after this, and its own message would replace the line
             notificationsRefused = true;

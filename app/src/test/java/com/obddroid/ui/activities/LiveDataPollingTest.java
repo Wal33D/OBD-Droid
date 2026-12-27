@@ -3,19 +3,10 @@ package com.obddroid.ui.activities;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-import android.content.Context;
-import android.content.SharedPreferences;
-import android.view.View;
-
-import androidx.lifecycle.ViewModelStore;
-
 import com.obddroid.connection.FakeLink;
 import com.obddroid.connection.LinkService;
 import com.obddroid.connection.LiveDataUsers;
-import com.obddroid.connection.MemoryPreferences;
 import com.obddroid.telemetry.FakePhone;
-import com.obddroid.telemetry.GpsTelemetryManager;
-import com.obddroid.telemetry.SensorTelemetryManager;
 import com.obddroid.ui.MainThread;
 
 import org.junit.After;
@@ -32,12 +23,12 @@ public class LiveDataPollingTest {
     private final LiveDataUsers users = LinkService.get().liveDataUsers();
     private final Object recording = new Object();
     private FakeLink link;
-    private Page page;
+    private LiveDataPage page;
 
     @Before
     public void open() {
         link = FakeLink.install(FakePhone.PHONE);
-        page = new Page();
+        page = new LiveDataPage();
         page.onResume();
         assertTrue(link.polling);
     }
@@ -95,58 +86,13 @@ public class LiveDataPollingTest {
     @Test
     public void theOldScreensLateEndLeavesThePollingToTheNewOne() {
         page.onPause();
-        Page oldPage = page;
-        page = new Page();
+        LiveDataPage oldPage = page;
+        page = new LiveDataPage();
         page.onResume();
         oldPage.onDestroy();
         assertTrue(link.polling);
 
         page.onDestroy();
         assertFalse(link.polling);
-    }
-
-    /** The screen without its window. */
-    private static final class Page extends LiveDataActivity {
-
-        private final SharedPreferences preferences = new MemoryPreferences();
-        private final ViewModelStore viewModels = new ViewModelStore();
-        boolean finishing;
-
-        Page() {
-            MainThread.attach(this);
-            // Both managers keep the first phone they get
-            GpsTelemetryManager.get(FakePhone.PHONE);
-            SensorTelemetryManager.get(FakePhone.PHONE);
-            initializeTelemetryManagers();
-        }
-
-        @Override
-        public ViewModelStore getViewModelStore() {
-            return viewModels;
-        }
-
-        @Override
-        public boolean isFinishing() {
-            return finishing;
-        }
-
-        @Override
-        public Context getApplicationContext() {
-            return FakePhone.PHONE;
-        }
-
-        @Override
-        public SharedPreferences getSharedPreferences(String name, int mode) {
-            return preferences;
-        }
-
-        @Override
-        public <T extends View> T findViewById(int id) {
-            return null; // so no message is drawn
-        }
-
-        @Override
-        public void invalidateOptionsMenu() {
-        }
     }
 }

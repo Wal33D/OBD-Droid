@@ -12,6 +12,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Build;
 
+import com.obddroid.AndroidVersion;
 import com.obddroid.connection.LinkService;
 import com.obddroid.connection.MemoryPreferences;
 import com.obddroid.link.VirtualClock;
@@ -31,7 +32,6 @@ import org.junit.rules.TemporaryFolder;
 
 import java.io.File;
 import java.io.IOException;
-import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -48,9 +48,11 @@ public class CsvRecordingStopTest {
     @Rule
     public final TemporaryFolder folder = new TemporaryFolder();
 
+    @Rule
+    public final AndroidVersion android = new AndroidVersion();
+
     private final List<String> events = new ArrayList<>();
     private final VirtualClock clock = new VirtualClock(5_000);
-    private final int sdk = Build.VERSION.SDK_INT;
     private final Recorder recorder = new Recorder();
 
     @Before
@@ -59,8 +61,7 @@ public class CsvRecordingStopTest {
     }
 
     @After
-    public void tearDown() throws ReflectiveOperationException {
-        setSdk(sdk);
+    public void tearDown() {
         recorder.onDestroy();
         CsvLoggingState.setRecording(false);
         CsvLoggingState.resetCounters();
@@ -69,16 +70,16 @@ public class CsvRecordingStopTest {
 
     /** Android 8+ ends the app when a service started for the foreground does not go there. */
     @Test
-    public void stopDoesNotPromiseAndroidAForegroundService() throws ReflectiveOperationException {
-        setSdk(Build.VERSION_CODES.O);
+    public void stopDoesNotPromiseAndroidAForegroundService() {
+        android.set(Build.VERSION_CODES.O);
         CsvLoggingState.setRecording(true);
         CsvLoggingController.toggleLogging(new Screen());
         assertEquals(Collections.singletonList("plain start"), events);
     }
 
     @Test
-    public void aRecordingIsStillStartedForTheForeground() throws ReflectiveOperationException {
-        setSdk(Build.VERSION_CODES.O);
+    public void aRecordingIsStillStartedForTheForeground() {
+        android.set(Build.VERSION_CODES.O);
         CsvLoggingController.toggleLogging(new Screen());
         assertEquals(Collections.singletonList("foreground start"), events);
     }
@@ -134,19 +135,6 @@ public class CsvRecordingStopTest {
         clock.advance(60_000);
         recorder.automaticTimer.run();
         assertFalse(CsvLoggingState.isRecording());
-    }
-
-    /** The Android version of the test's phone; without this it is 0, where every start is plain. */
-    private static void setSdk(int version) throws ReflectiveOperationException {
-        // The field is final, so plain reflection cannot set it; android.jar hides Unsafe from the compiler.
-        Class<?> type = Class.forName("sun.misc.Unsafe");
-        Field instance = type.getDeclaredField("theUnsafe");
-        instance.setAccessible(true);
-        Object unsafe = instance.get(null);
-        Field field = Build.VERSION.class.getField("SDK_INT");
-        Object base = type.getMethod("staticFieldBase", Field.class).invoke(unsafe, field);
-        Object offset = type.getMethod("staticFieldOffset", Field.class).invoke(unsafe, field);
-        type.getMethod("putInt", Object.class, long.class, int.class).invoke(unsafe, base, offset, version);
     }
 
     /** An open screen with the calls to Android written down. */

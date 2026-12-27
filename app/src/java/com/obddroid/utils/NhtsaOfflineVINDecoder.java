@@ -303,54 +303,47 @@ public class NhtsaOfflineVINDecoder {
     }
 
     /**
-     * Query detailed vehicle info using VIN schema patterns
+     * Query detailed vehicle info using VIN schema patterns. A manufacturer code and year usually has
+     * several schemas: some for one model line each, others for the plant or the weight class of all.
      */
     private void queryVinSchemaDetails(String vin, String wmi, int year, VehicleInfo info) {
-        // Get VIN schema for this WMI and year
-        String schemaQuery = "SELECT vs.Id, vs.Name " +
-                           "FROM Wmi w " +
-                           "JOIN Wmi_VinSchema wvs ON w.Id = wvs.WmiId " +
-                           "JOIN VinSchema vs ON wvs.VinSchemaId = vs.Id " +
-                           "WHERE w.Wmi = ? " +
-                           "AND wvs.YearFrom <= ? " +
-                           "AND (wvs.YearTo IS NULL OR wvs.YearTo >= ?) " +
-                           "LIMIT 1";
-
-        try {
-            List<String[]> found = rows.query(schemaQuery, wmi, String.valueOf(year), String.valueOf(year));
-            if (!found.isEmpty()) {
-                int schemaId = Integer.parseInt(found.get(0)[0]);
-                String schemaName = found.get(0)[1];
-                DebugLog.d(TAG, "Found VIN schema: " + schemaName + " (ID: " + schemaId + ")");
-
-                // Query patterns for detailed attributes
-                queryPatternAttributes(schemaId, vin, info);
-
-                // Fallback: Extract model from schema name only if pattern query didn't find it
-                if (info.model == null && schemaName != null) {
-                    extractModelFromSchema(schemaName, info);
-                }
+        List<String[]> matching = new ArrayList<>();
+        Set<String> schemasOfModels = new HashSet<>();
+        for (String[] row : rows.query("SELECT ElementId, Keys, AttributeId, VinSchemaId FROM Pattern "
+                + "WHERE VinSchemaId IN (SELECT wvs.VinSchemaId FROM Wmi w "
+                + "JOIN Wmi_VinSchema wvs ON w.Id = wvs.WmiId WHERE w.Wmi = ? "
+                + "AND wvs.YearFrom <= ? AND (wvs.YearTo IS NULL OR wvs.YearTo >= ?))",
+                wmi, String.valueOf(year), String.valueOf(year))) {
+            if (Integer.parseInt(row[0]) == ELEMENT_MODEL) {
+                schemasOfModels.add(row[3]);
             }
-        } catch (SQLException | IllegalStateException e) {
-            Log.w(TAG, "Error querying schema: " + e.getMessage());
-        }
-    }
-
-    /**
-     * Extract model name from VIN schema name
-     */
-    private void extractModelFromSchema(String schemaName, VehicleInfo info) {
-        // Schema names often contain model info: "Honda Accord Schema 2003"
-        String cleaned = schemaName.replaceAll("Schema.*", "").trim();
-
-        // Remove make name if present
-        if (info.make != null) {
-            cleaned = cleaned.replace(info.make, "").trim();
+            if (VinKey.match(row[1], vin) != VinKey.NO_MATCH) {
+                matching.add(row);
+            }
         }
 
-        if (!cleaned.isEmpty() && !cleaned.equalsIgnoreCase(info.make)) {
-            info.model = cleaned;
+        Matches models = new Matches();
+        for (String[] row : matching) {
+            if (Integer.parseInt(row[0]) == ELEMENT_MODEL) {
+                models.add(ELEMENT_MODEL, VinKey.match(row[1], vin), row[2]);
+            }
         }
+        String model = models.value(ELEMENT_MODEL);
+        // A schema of other models may well have a key that fits, but it tells about another car
+        for (String[] row : matching) {
+            if (model != null && Integer.parseInt(row[0]) == ELEMENT_MODEL && row[2].equals(model)) {
+                schemasOfModels.remove(row[3]);
+            }
+        }
+
+        Matches matches = new Matches();
+        for (String[] row : matching) {
+            if (!schemasOfModels.contains(row[3])) {
+                matches.add(Integer.parseInt(row[0]), VinKey.match(row[1], vin), row[2]);
+            }
+        }
+        info.model = nameOf("Model", model);
+        readAttributes(matches, info);
     }
 
     /** The values the best matching patterns give, by element id. */
@@ -377,20 +370,8 @@ public class NhtsaOfflineVINDecoder {
         }
     }
 
-    /**
-     * Query pattern attributes for body class, drivetrain, etc.
-     */
-    private void queryPatternAttributes(int schemaId, String vin, VehicleInfo info) {
-        Matches matches = new Matches();
-        for (String[] row : rows.query("SELECT ElementId, Keys, AttributeId FROM Pattern WHERE VinSchemaId = ?",
-                String.valueOf(schemaId))) {
-            int positions = VinKey.match(row[1], vin);
-            if (positions != VinKey.NO_MATCH) {
-                matches.add(Integer.parseInt(row[0]), positions, row[2]);
-            }
-        }
-
-        info.model = nameOf("Model", matches.value(ELEMENT_MODEL));
+    /** Takes body class, drivetrain, engine and so on from the matching patterns. */
+    private void readAttributes(Matches matches, VehicleInfo info) {
         info.series = matches.value(ELEMENT_SERIES);
         info.trim = matches.value(ELEMENT_TRIM);
 

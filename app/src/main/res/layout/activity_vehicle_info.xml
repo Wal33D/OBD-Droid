@@ -125,6 +125,7 @@
                     android:layout_marginBottom="@dimen/spacing_small"/>
 
                 <TextView
+                    android:id="@+id/empty_state_hint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/vehicle_info_connect_to_a_vehicle_to_view"

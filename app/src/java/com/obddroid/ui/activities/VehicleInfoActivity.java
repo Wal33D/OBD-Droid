@@ -25,6 +25,7 @@ import com.obddroid.connection.LiveValues;
 import com.obddroid.services.VehicleManager;
 import com.obddroid.ui.components.VehicleInfoFooter;
 import com.obddroid.utils.HelpDialogUtils;
+import com.obddroid.utils.OnlineVinDecoding;
 import com.obddroid.utils.ReportFileWriter;
 import com.obddroid.utils.SnackbarHelper;
 import com.obddroid.utils.SystemBarColors;
@@ -157,6 +158,14 @@ public class VehicleInfoActivity extends AppCompatActivity {
     private void showEmptyState() {
         if (emptyState != null) emptyState.setVisibility(View.VISIBLE);
         if (contentContainer != null) contentContainer.setVisibility(View.GONE);
+        TextView hint = findViewById(R.id.empty_state_hint);
+        if (hint != null) hint.setText(emptyStateHint(VehicleManager.getInstance(), OnlineVinDecoding.isOn(this)));
+    }
+
+    /** Why there is nothing to show: no car, or a car that only online decoding would know. */
+    static int emptyStateHint(VehicleManager vm, boolean onlineDecodingOn) {
+        return vm.isMissingOnlineDecoding() && !onlineDecodingOn ? R.string.vehicle_info_online_decoding_off
+                : R.string.vehicle_info_connect_to_a_vehicle_to_view;
     }
 
     private void populateHeader(String vin, VehicleData data) {

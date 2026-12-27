@@ -198,6 +198,7 @@
     <string name="vehicle_info_icon_car" translatable="false">🚗</string>
     <string name="vehicle_info_no_vehicle_data_available">No Vehicle Data Available</string>
     <string name="vehicle_info_connect_to_a_vehicle_to_view">Connect to a vehicle to view decoded VIN information</string>
+    <string name="vehicle_info_online_decoding_off">Online VIN decoding is off, and the phone could not look up this car by itself</string>
 
     <!-- layout/auto_reconnect_countdown_bar.xml -->
     <string name="auto_reconnect_countdown_bar_auto_reconnect">Auto-reconnect</string>

@@ -42,10 +42,18 @@ public class NhtsaVINDecoder {
      * Decode VIN using NHTSA online API
      *
      * @param vin Vehicle Identification Number
-     * @return the decoded vehicle; one that is not valid, with NHTSA's reason, when NHTSA does not
-     *     know the VIN; or null if there was no answer
+     * @return the decoded vehicle; one that is not valid, with the reason, when NHTSA does not know
+     *     the VIN or the user turned online decoding off; or null if there was no answer
      */
     public VehicleData decode(String vin) {
+        if (!OnlineVinDecoding.isOn(context)) {
+            DebugLog.d(TAG, "Online VIN decoding is off, nothing is sent");
+            VehicleData off = new VehicleData();
+            off.setValid(false);
+            off.setErrorMessage(OnlineVinDecoding.OFF_MESSAGE);
+            return off;
+        }
+
         if (!isNetworkAvailable()) {
             DebugLog.d(TAG, "Network not available, cannot use NHTSA API");
             return null;
@@ -62,9 +70,9 @@ public class NhtsaVINDecoder {
     }
 
     /**
-     * Fetch VIN data from NHTSA API
+     * Fetch VIN data from NHTSA API. The only request that carries a VIN to vPIC; tests replace it.
      */
-    private String fetchVinData(String vin) throws IOException {
+    String fetchVinData(String vin) throws IOException {
         URL url = new URL(NHTSA_API_URL + vin + "?format=json");
         HttpURLConnection connection = null;
 
@@ -365,7 +373,7 @@ public class NhtsaVINDecoder {
     /**
      * Check if network is available
      */
-    private boolean isNetworkAvailable() {
+    boolean isNetworkAvailable() {
         ConnectivityManager cm = (ConnectivityManager)
             context.getSystemService(Context.CONNECTIVITY_SERVICE);
         if (cm == null) return false;

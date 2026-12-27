@@ -7,6 +7,7 @@ import com.obddroid.connection.LinkService;
 import com.obddroid.connection.ObdLink;
 import com.obddroid.connection.VehicleStatus;
 import com.obddroid.link.decode.VehicleInfo;
+import com.obddroid.utils.OnlineVinDecoding;
 import com.obddroid.utils.VINDecoder;
 import com.obddroid.utils.VehicleData;
 import com.obddroid.utils.DebugLog;
@@ -42,6 +43,8 @@ public class VehicleManager {
     // The VIN request or the decode ended without a vehicle. Kept through NO_DATA, unlike the two
     // above: the request runs once per connection
     private boolean vehicleInfoEnded = false;
+    // It ended because online decoding is off and the phone does not know the car
+    private boolean onlineDecodingMissed = false;
 
     // Service 09 answers read on this connection, in arrival order
     private final List<VehicleInfo> vehicleInfo = new ArrayList<>();
@@ -102,6 +105,11 @@ public class VehicleManager {
             DebugLog.d(TAG, "VIN Decoder initialized (parallel race strategy)");
         }
         return instance;
+    }
+
+    /** For tests: the decoder that the next VIN goes to, or null for none. */
+    void setDecoder(VINDecoder decoder) {
+        vinDecoder = decoder;
     }
 
     /**
@@ -267,11 +275,12 @@ public class VehicleManager {
         Log.e(TAG, "Failed to decode VIN: " + error);
         isDecoding = false;
         vehicleInfoEnded = true;
+        onlineDecodingMissed = OnlineVinDecoding.OFF_MESSAGE.equals(error);
         currentVehicleData = null;
 
         // Notify listeners of error
         for (VehicleChangeListener listener : listeners) {
-            listener.onDecodingError("Unable to decode VIN: " + error);
+            listener.onDecodingError(onlineDecodingMissed ? error : "Unable to decode VIN: " + error);
         }
     }
 
@@ -287,6 +296,7 @@ public class VehicleManager {
         vinRetrievalAttempted = false;
         vinRetrievalFailed = false;
         vehicleInfoEnded = false;
+        onlineDecodingMissed = false;
         clearVehicleInfo();
         // Don't reset ECU state here - it's managed separately
 
@@ -309,6 +319,7 @@ public class VehicleManager {
         vinRetrievalAttempted = false;
         vinRetrievalFailed = false;
         vehicleInfoEnded = false;
+        onlineDecodingMissed = false;
     }
 
     /** The Service 09 answers read on this connection (VIN, calibration IDs, counters...). */
@@ -354,6 +365,7 @@ public class VehicleManager {
         vinRetrievalAttempted = false;
         vinRetrievalFailed = false;
         vehicleInfoEnded = false;
+        onlineDecodingMissed = false;
         // Don't notify disconnected - we're just refreshing
         // ECU state remains connected
     }
@@ -449,6 +461,14 @@ public class VehicleManager {
      */
     public boolean isVehicleInfoUnavailable() {
         return vehicleInfoEnded && !isDecoding && currentVehicleData == null;
+    }
+
+    /**
+     * True when there is no decoded vehicle because the user turned online decoding off and the
+     * phone could not look the car up by itself: the VIN is not to blame.
+     */
+    public boolean isMissingOnlineDecoding() {
+        return onlineDecodingMissed && isVehicleInfoUnavailable();
     }
 
     /**

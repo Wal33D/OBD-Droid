@@ -254,7 +254,8 @@ public class VINDecoder {
             // Total failure
             VehicleData errorData = new VehicleData();
             errorData.setValid(false);
-            errorData.setErrorMessage("VIN decode failed: " + e.getMessage());
+            errorData.setErrorMessage(OnlineVinDecoding.OFF_MESSAGE.equals(onlineError.get())
+                    ? OnlineVinDecoding.OFF_MESSAGE : "VIN decode failed: " + e.getMessage());
             return errorData;
         } finally {
             // Cancel any still-running tasks
@@ -263,7 +264,7 @@ public class VINDecoder {
         }
     }
 
-    /** The answer when both decoders failed, with NHTSA's reason if it gave one. */
+    /** The answer when both decoders failed, with the online decoder's reason if it gave one. */
     private static VehicleData failure(String onlineError, String offlineError) {
         VehicleData data = new VehicleData();
         data.setErrorMessage(onlineError != null ? onlineError

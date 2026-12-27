@@ -19,6 +19,9 @@ public final class SettingKeys {
     private SettingKeys() {
     }
 
+    /** The note that secrets are weakly protected; nothing is stored under it. New. */
+    public static final String WEAK_SECRETS = "appset_weak_secrets";
+
     // General
     public static final String MEASURE_SYSTEM = LiveValues.PREF_MEASURE_SYSTEM;
     /** New: hide the system bars on every screen (ui-spec 2.8). */

@@ -18,9 +18,12 @@
     <string name="appset_not_set">Not set</string>
     <string name="appset_none">None</string>
     <string name="appset_secret_set">Saved securely. Tap to change or remove.</string>
+    <string name="appset_secret_set_weak">Saved. Tap to change or remove.</string>
     <string name="appset_secret_not_set">Not set. Tap to enter.</string>
     <string name="appset_secret_dialog_message">Leave the field empty and confirm to remove it.</string>
     <string name="appset_secret_saved">Saved securely</string>
+    <string name="appset_secret_saved_weak">Saved</string>
+    <string name="appset_secret_not_saved">Could not be saved. Nothing was changed.</string>
     <string name="appset_secret_removed">Removed</string>
     <string name="appset_number_rejected">Enter a whole number from %1$d to %2$d.</string>
     <string name="appset_described_value">%1$s\n%2$s</string>
@@ -33,6 +36,10 @@
         <item quantity="one">%1$d commands: %2$s</item>
         <item quantity="other">%1$d commands: %2$s</item>
     </plurals>
+
+    <!-- Only on a phone without a working key store -->
+    <string name="appset_weak_secrets">Passwords and keys are weakly protected</string>
+    <string name="appset_weak_secrets_descr">This phone\'s secure key store does not work, so others may be able to read a password or key saved here.</string>
 
     <!-- General -->
     <string name="appset_measure_system">Units</string>

@@ -401,6 +401,11 @@ either keeps a stable name or the integrator repoints these three call sites.
 - Secrets (the remote telemetry password and the OpenAI API key) are stored only
   through `SecurePreferences`, never in plain preferences, and are never shown back:
   the summary says only whether one is set.
+- After a secret is typed, a short message says whether it was saved. When it could not
+  be saved, the message says so, and both the secret stored before and any plain copy
+  left by an old version stay (obd-dcxk).
+- On a phone without a working key store, one note above all other entries says that
+  passwords and keys are weakly protected there, and no text says "securely" (obd-dcxk).
 - A setting that another setting switches off (for example the CoPilot voice and AI
   model entries while CoPilot or AI analysis is off) is shown disabled, not hidden.
 - A build without CoPilot (`CoPilotFeature.isBuilt()` is false: the release default)
@@ -513,6 +518,10 @@ its PIDs the same way.
 - UI-SET-02: a summary shows the current value and changes when the value changes.
 - UI-SET-03: setting the password or the API key writes through `SecurePreferences`
   and leaves no plain preference behind; the summary never contains the secret.
+- UI-SET-03a: with a store that refuses to save, setting a secret says it could not be
+  saved, and the old secret and the plain copy stay.
+- UI-SET-03b: without a key store the weak protection note is on the screen once, with
+  one it is absent.
 - UI-SET-04: switching CoPilot off disables the voice entry; switching AI analysis
   off disables the model entry.
 - UI-SET-05: the value lists offer every registered definition, store `ValueKey`

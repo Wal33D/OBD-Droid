@@ -33,15 +33,27 @@ public final class SettingsController {
     private final SettingsTexts texts;
     private final ValueChoicesSource values;
 
+    /**
+     * @param definitions the entries of this build; where the phone has no working key store,
+     *                    {@link SettingsCatalog#WEAK_SECRETS_NOTE} is shown above them
+     */
     public SettingsController(List<SettingDefinition> definitions, PreferenceValues prefs, SecretStore secrets,
             SettingsTexts texts, ValueChoicesSource values) {
-        this.definitions = definitions;
+        this.definitions = secrets.isProtectedByKeystore() ? definitions : withWeakSecretsNote(definitions);
         this.prefs = prefs;
         this.secrets = secrets;
         this.texts = texts;
         this.values = values;
     }
 
+    private static List<SettingDefinition> withWeakSecretsNote(List<SettingDefinition> definitions) {
+        List<SettingDefinition> out = new ArrayList<>(definitions.size() + 1);
+        out.add(SettingsCatalog.WEAK_SECRETS_NOTE);
+        out.addAll(definitions);
+        return out;
+    }
+
+    /** The entries to show, in screen order. */
     public List<SettingDefinition> definitions() {
         return definitions;
     }
@@ -74,7 +86,7 @@ public final class SettingsController {
             case MULTILINE_TEXT:
                 return describe(d, linesSummary(stringValue(d)));
             case SECRET:
-                return texts.get(secrets.isSet(d.key()) ? R.string.appset_secret_set : R.string.appset_secret_not_set);
+                return texts.get(secretSummary(d.key()));
             case SINGLE_CHOICE: {
                 String v = stringValue(d);
                 Choice c = v == null ? null : d.choice(v);
@@ -89,6 +101,13 @@ public final class SettingsController {
             default:
                 return "";
         }
+    }
+
+    private int secretSummary(String key) {
+        if (!secrets.isSet(key)) {
+            return R.string.appset_secret_not_set;
+        }
+        return secrets.isProtectedByKeystore() ? R.string.appset_secret_set : R.string.appset_secret_set_weak;
     }
 
     /** The label of a choice. */
@@ -230,17 +249,25 @@ public final class SettingsController {
 
     /**
      * Stores a secret typed by the user in the secret store, or removes it when the text is
-     * empty. Any plain copy under the same key in the default preferences is removed.
+     * empty. Any plain copy under the same key in the default preferences is then removed. When
+     * the secret could not be saved, that copy stays: it may be the only one.
+     *
+     * @return the string resource that tells the user what happened
      */
-    public void setSecret(String key, String value) {
-        if (value == null || value.trim().isEmpty()) {
+    public int setSecret(String key, String value) {
+        boolean remove = value == null || value.trim().isEmpty();
+        if (remove) {
             secrets.clear(key);
-        } else {
-            secrets.set(key, SettingKeys.OPENAI_API_KEY.equals(key) ? value.trim() : value);
+        } else if (!secrets.set(key, SettingKeys.OPENAI_API_KEY.equals(key) ? value.trim() : value)) {
+            return R.string.appset_secret_not_saved;
         }
         if (prefs.contains(key)) {
             prefs.remove(key);
         }
+        if (remove) {
+            return R.string.appset_secret_removed;
+        }
+        return secrets.isProtectedByKeystore() ? R.string.appset_secret_saved : R.string.appset_secret_saved_weak;
     }
 
     // ---- value lists ---------------------------------------------------------------------

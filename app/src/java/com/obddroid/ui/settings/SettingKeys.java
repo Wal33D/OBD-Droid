@@ -5,6 +5,7 @@ import com.obddroid.connection.LiveValues;
 import com.obddroid.recording.CsvFormat;
 import com.obddroid.services.telemetry.RemoteTelemetryManager;
 import com.obddroid.ui.model.UiPreferences;
+import com.obddroid.utils.OnlineVinDecoding;
 
 /**
  * The preference keys of the settings screen (docs/ui-spec.md 3.2).
@@ -26,6 +27,8 @@ public final class SettingKeys {
     public static final String MEASURE_SYSTEM = LiveValues.PREF_MEASURE_SYSTEM;
     /** New: hide the system bars on every screen (ui-spec 2.8). */
     public static final String IMMERSIVE_MODE = UiPreferences.KEY_IMMERSIVE;
+    /** Whether a VIN may go to NHTSA; {@link OnlineVinDecoding} asks it before every request. */
+    public static final String DECODE_VIN_ONLINE = OnlineVinDecoding.KEY;
 
     // Connection
     public static final String AUTO_RECONNECT_ON_STARTUP = UiPreferences.KEY_AUTO_RECONNECT;

@@ -7,6 +7,7 @@ import com.obddroid.services.telemetry.RemoteTelemetryManager;
 import com.obddroid.ui.settings.SettingDefinition.Choice;
 import com.obddroid.ui.settings.SettingDefinition.Kind;
 import com.obddroid.ui.settings.SettingDefinition.Section;
+import com.obddroid.utils.OnlineVinDecoding;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -129,6 +130,10 @@ public final class SettingsCatalog {
         l.add(SettingDefinition.builder(Section.GENERAL, SettingKeys.IMMERSIVE_MODE, Kind.SWITCH,
                         R.string.appset_immersive)
                 .description(R.string.appset_immersive_descr).defaultValue(false).build());
+        l.add(SettingDefinition.builder(Section.GENERAL, SettingKeys.DECODE_VIN_ONLINE, Kind.SWITCH,
+                        R.string.appset_decode_vin_online)
+                .description(R.string.appset_decode_vin_online_descr)
+                .defaultValue(OnlineVinDecoding.DEFAULT).build());
 
         // Connection
         l.add(SettingDefinition.builder(Section.CONNECTION, SettingKeys.AUTO_RECONNECT_ON_STARTUP, Kind.SWITCH,

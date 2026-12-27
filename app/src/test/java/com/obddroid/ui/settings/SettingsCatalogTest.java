@@ -50,6 +50,7 @@ public class SettingsCatalogTest {
     private static final Row[] TABLE = {
             new Row(Section.GENERAL, "measure_system", Kind.SINGLE_CHOICE, "0", "0", "1"),
             new Row(Section.GENERAL, "ui_immersive_mode", Kind.SWITCH, false),
+            new Row(Section.GENERAL, "decode_vin_online", Kind.SWITCH, true), // from bead obd-0xuo
             new Row(Section.CONNECTION, "auto_reconnect_on_startup", Kind.SWITCH, true),
             new Row(Section.REMOTE_TELEMETRY, "remote_telemetry_host", Kind.TEXT, NONE),
             new Row(Section.REMOTE_TELEMETRY, "remote_telemetry_port", Kind.NUMBER, "8883"),

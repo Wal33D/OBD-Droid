@@ -1,6 +1,7 @@
 package com.obddroid.services;
 
 import android.Manifest;
+import android.app.Activity;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -8,6 +9,7 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.net.Uri;
@@ -25,6 +27,7 @@ import androidx.core.app.NotificationManagerCompat;
 import androidx.core.app.ServiceCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
+import androidx.preference.PreferenceManager;
 
 import com.obddroid.R;
 import com.obddroid.connection.LinkService;
@@ -36,6 +39,7 @@ import com.obddroid.link.value.ValueStore;
 import com.obddroid.telemetry.GpsTelemetryManager;
 import com.obddroid.telemetry.SensorTelemetryManager;
 import com.obddroid.ui.activities.MainActivity;
+import com.obddroid.utils.PermissionManager;
 
 import java.io.BufferedOutputStream;
 import java.io.File;
@@ -919,22 +923,50 @@ public class CsvLoggingService extends Service {
      */
     public static final class CsvLoggingController {
 
+        /** True once the driver was asked for the notification permission. */
+        static final String PREF_NOTIFICATION_ASKED = "csv_logging_notification_asked";
+
         private CsvLoggingController() {
             // utility holder
         }
 
-        public static void toggleLogging(Context context) {
+        public static void toggleLogging(Activity activity) {
             if (CsvLoggingState.isRecording()) {
-                stopLogging(context);
+                stopLogging(activity);
             } else {
-                startLogging(context);
+                startLogging(activity);
             }
         }
 
-        public static void startLogging(Context context) {
-            Intent intent = new Intent(context, CsvLoggingService.class);
+        /**
+         * Starts a recording. The first one asks for the notification permission (Android 13+),
+         * without which the recording has no notification and so no Stop button outside the app.
+         */
+        public static void startLogging(Activity activity) {
+            Intent intent = new Intent(activity, CsvLoggingService.class);
             intent.setAction(CsvLoggingService.ACTION_START);
-            startService(context, intent);
+            startAndAskOnce(
+                () -> startService(activity, intent),
+                Build.VERSION.SDK_INT,
+                PermissionManager.hasNotificationPermission(activity),
+                PreferenceManager.getDefaultSharedPreferences(activity),
+                () -> PermissionManager.requestNotificationPermission(activity)
+            );
+        }
+
+        /**
+         * Starts first, so the recording waits for no answer. A permission given later shows the
+         * notification at its next update. Package-private for tests.
+         */
+        static void startAndAskOnce(Runnable start, int sdk, boolean granted,
+                                    SharedPreferences preferences, Runnable ask) {
+            start.run();
+            if (sdk < Build.VERSION_CODES.TIRAMISU || granted
+                    || preferences.getBoolean(PREF_NOTIFICATION_ASKED, false)) {
+                return;
+            }
+            preferences.edit().putBoolean(PREF_NOTIFICATION_ASKED, true).apply();
+            ask.run();
         }
 
         public static void stopLogging(Context context) {

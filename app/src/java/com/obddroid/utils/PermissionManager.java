@@ -16,9 +16,6 @@ import androidx.core.content.ContextCompat;
 
 import com.obddroid.R;
 
-import java.util.ArrayList;
-import java.util.List;
-
 /**
  * Centralized permission management for Android 14+ compatibility
  * Handles all runtime permissions including Bluetooth, Storage, and Notifications
@@ -29,7 +26,6 @@ public class PermissionManager {
     public static final int PERMISSION_REQUEST_BLUETOOTH = 100;
     public static final int PERMISSION_REQUEST_STORAGE = 101;
     public static final int PERMISSION_REQUEST_NOTIFICATION = 102;
-    public static final int PERMISSION_REQUEST_ALL = 103;
     public static final int PERMISSION_REQUEST_LOCATION = 104;
 
     // Bluetooth permissions for Android 12+ (API 31+)
@@ -135,50 +131,6 @@ public class PermissionManager {
 
     public static void requestLocationPermission(Activity activity) {
         requestPermissions(activity, LOCATION_PERMISSIONS, PERMISSION_REQUEST_LOCATION);
-    }
-
-    /**
-     * Request all necessary permissions at once
-     */
-    public static void requestAllPermissions(Activity activity) {
-        List<String> permissionsNeeded = new ArrayList<>();
-
-        // Check Bluetooth permissions
-        if (!hasBluetoothPermissions(activity)) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                for (String perm : BLUETOOTH_PERMISSIONS_S) {
-                    if (!hasPermission(activity, perm)) {
-                        permissionsNeeded.add(perm);
-                    }
-                }
-            } else {
-                for (String perm : BLUETOOTH_PERMISSIONS_LEGACY) {
-                    if (!hasPermission(activity, perm)) {
-                        permissionsNeeded.add(perm);
-                    }
-                }
-            }
-        }
-
-        // Check storage permissions (only for older Android)
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && !hasStoragePermissions(activity)) {
-            for (String perm : STORAGE_PERMISSIONS) {
-                if (!hasPermission(activity, perm)) {
-                    permissionsNeeded.add(perm);
-                }
-            }
-        }
-
-        // Check notification permission (Android 13+)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission(activity)) {
-            permissionsNeeded.add(Manifest.permission.POST_NOTIFICATIONS);
-        }
-
-        if (!permissionsNeeded.isEmpty()) {
-            requestPermissions(activity,
-                permissionsNeeded.toArray(new String[0]),
-                PERMISSION_REQUEST_ALL);
-        }
     }
 
     /**

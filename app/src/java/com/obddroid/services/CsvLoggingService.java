@@ -137,7 +137,8 @@ public class CsvLoggingService extends Service {
     private ValueStore.Subscription valueSubscription;
     private final Set<String> knownColumns = new LinkedHashSet<>();
     private Handler handler;
-    private CsvWriterThread writer;
+    /** Package-private for tests. */
+    CsvWriterThread writer;
     /** Package-private for tests. */
     CsvData segment;
     /**
@@ -149,7 +150,8 @@ public class CsvLoggingService extends Service {
     private long lastSaved;
     private long lastWritten;
 
-    private final Runnable automaticTimer = new Runnable() {
+    /** Package-private for tests. */
+    final Runnable automaticTimer = new Runnable() {
         @Override
         public void run() {
             boolean shouldAutoPause = false;
@@ -195,7 +197,12 @@ public class CsvLoggingService extends Service {
     public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
         String action = intent != null ? intent.getAction() : null;
         if (ACTION_STOP.equals(action)) {
-            stopRecordingInternal(false);
+            if (CsvLoggingState.isRecording()) {
+                stopRecordingInternal(false);
+            } else {
+                // The recording ended by itself before this Stop came, which started the service again.
+                endUnlessStartedAgain(startId);
+            }
             return START_NOT_STICKY;
         }
         if (ACTION_START.equals(action)) {
@@ -263,6 +270,11 @@ public class CsvLoggingService extends Service {
     /** Package-private for tests. */
     void leaveForeground() {
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
+    }
+
+    /** Ends the service, but not when a newer command is waiting for it. Package-private for tests. */
+    void endUnlessStartedAgain(int startId) {
+        stopSelf(startId);
     }
 
     /** The row and segment intervals count from now. Package-private for tests. */
@@ -490,8 +502,11 @@ public class CsvLoggingService extends Service {
             .build();
     }
 
-    /** Without the notification permission (Android 13+) the system would drop it, so it is not sent. */
-    private void showNotification(Notification notification) {
+    /**
+     * Without the notification permission (Android 13+) the system would drop it, so it is not sent.
+     * Package-private for tests.
+     */
+    void showNotification(Notification notification) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
                 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
                         != PackageManager.PERMISSION_GRANTED) {
@@ -887,7 +902,8 @@ public class CsvLoggingService extends Service {
             return writer != null;
         }
 
-        private void writeQueued() {
+        /** Package-private for tests. */
+        void writeQueued() {
             while (true) {
                 CsvData segment;
                 synchronized (queue) {
@@ -984,7 +1000,7 @@ public class CsvLoggingService extends Service {
             Intent intent = new Intent(activity, CsvLoggingService.class);
             intent.setAction(CsvLoggingService.ACTION_START);
             startAndAskOnce(
-                () -> startService(activity, intent),
+                () -> startForRecording(activity, intent),
                 Build.VERSION.SDK_INT,
                 PermissionManager.hasNotificationPermission(activity),
                 PreferenceManager.getDefaultSharedPreferences(activity),
@@ -1007,13 +1023,18 @@ public class CsvLoggingService extends Service {
             ask.run();
         }
 
+        /**
+         * Ends the recording. A plain start: Android 8+ ends the app when a service started for the
+         * foreground does not go there, and a stopping one has no reason to. An open screen may do
+         * this, and so may the app while the recording is in the foreground.
+         */
         public static void stopLogging(Context context) {
             Intent intent = new Intent(context, CsvLoggingService.class);
             intent.setAction(CsvLoggingService.ACTION_STOP);
-            startService(context, intent);
+            context.startService(intent);
         }
 
-        private static void startService(Context context, Intent intent) {
+        private static void startForRecording(Context context, Intent intent) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 ContextCompat.startForegroundService(context, intent);
             } else {

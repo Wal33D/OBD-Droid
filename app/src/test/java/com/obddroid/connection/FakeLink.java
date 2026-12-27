@@ -31,6 +31,7 @@ public final class FakeLink extends AbstractObdLink {
     /** Live data was started and not stopped since. */
     public boolean polling;
     public boolean demo;
+    public String adapter;
 
     private FakeLink() {
         super(Runnable::run);
@@ -70,6 +71,11 @@ public final class FakeLink extends AbstractObdLink {
     @Override
     public ProtocolEngine engine() {
         return ProtocolEngine.NEW;
+    }
+
+    @Override
+    public String adapterId() {
+        return adapter;
     }
 
     @Override

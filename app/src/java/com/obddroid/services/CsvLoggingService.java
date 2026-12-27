@@ -54,6 +54,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -129,6 +130,9 @@ public class CsvLoggingService extends Service {
         public void onVehicleValuesCleared() {
             ValueStore store = values();
             forgetValues(key -> store.get(key) == null);
+            synchronized (lock) {
+                stopWaitingForVinLocked();
+            }
         }
 
         @Override
@@ -146,6 +150,10 @@ public class CsvLoggingService extends Service {
     CsvWriterThread writer;
     /** Package-private for tests. */
     CsvData segment;
+    /** Whose rows the file gets. */
+    private RecordedCar car = new RecordedCar();
+    /** The rows of {@link #segment} wait for the VIN, which tells whether they go in the same file. */
+    private boolean waitsForVin;
     /**
      * Times every interval of the recording. Wall time is only for the time a row carries and for
      * file names. Package-private for tests.
@@ -243,6 +251,8 @@ public class CsvLoggingService extends Service {
             }
 
             segment = new CsvData();
+            car = new RecordedCar();
+            waitsForVin = false;
             writer = newWriter(directory, failed -> onMainThread(() -> storageFailed(failed)));
             writer.start();
             CsvLoggingState.setLastFileName(null);
@@ -327,6 +337,7 @@ public class CsvLoggingService extends Service {
                 segment.saveRow();
                 CsvLoggingState.incrementDataRow();
             }
+            stopWaitingForVinLocked();
             writeSegmentLocked();
 
             if (valueSubscription != null) {
@@ -429,9 +440,15 @@ public class CsvLoggingService extends Service {
     private void handleDataSample(ValueKey key, DecodedValue value) {
         String mnemonic = columnName(values(), value);
         String formattedValue = formatValue(value);
+        ValueDefinition definition = values().definition(key.service(), key.pid(), key.field());
+        boolean ofVehicle = definition == null || definition.source() != ValueDefinition.Source.SENSOR;
+        RecordedCar.Source source = ofVehicle ? RecordedCar.Source.now() : null;
         synchronized (lock) {
             if (segment == null) {
                 segment = new CsvData();
+            }
+            if (ofVehicle) {
+                separateCarsLocked(source);
             }
             if (!knownColumns.contains(mnemonic)) {
                 refreshColumnsLocked();
@@ -450,8 +467,33 @@ public class CsvLoggingService extends Service {
         }
     }
 
+    /** Before a vehicle reading is taken: begins a new file if it is another car's. */
+    private void separateCarsLocked(RecordedCar.Source source) {
+        RecordedCar.Verdict verdict = car.reading(source, clock.nowMillis());
+        if (verdict != RecordedCar.Verdict.SAME && !waitsForVin) {
+            writeSegmentLocked(); // what the file's own car has left
+        }
+        waitsForVin = verdict == RecordedCar.Verdict.UNDECIDED;
+        if (verdict == RecordedCar.Verdict.ANOTHER) {
+            startNewFileLocked();
+        }
+    }
+
+    private void stopWaitingForVinLocked() {
+        if (waitsForVin) {
+            waitsForVin = false;
+            car.stopWaiting();
+            startNewFileLocked();
+        }
+    }
+
+    private void startNewFileLocked() {
+        segment.startNewFile();
+        knownColumns.clear(); // the columns of the last car went
+    }
+
     private void writeSegmentLocked() {
-        if (writer == null || segment == null || segment.size() == 0) {
+        if (waitsForVin || writer == null || segment == null || segment.size() == 0) {
             return;
         }
         CsvData current = segment;
@@ -688,6 +730,7 @@ public class CsvLoggingService extends Service {
         private Map<String, ValueKey> latestKeys;
         private Map<Long, Map<String, String>> rows;
         private boolean hasNewColumns;
+        private boolean startsNewFile;
         private boolean hasPendingData;
 
         CsvData() {
@@ -783,6 +826,21 @@ public class CsvLoggingService extends Service {
         /** Whether this segment has a column that the one before it did not have, and so needs a header of its own. */
         boolean hasNewColumns() {
             return hasNewColumns;
+        }
+
+        /** The rows here and from here on get a file of their own, with only the columns they use. */
+        void startNewFile() {
+            startsNewFile = true;
+            Set<String> used = new HashSet<>(latestValues.keySet());
+            for (Map<String, String> row : rows.values()) {
+                used.addAll(row.keySet());
+            }
+            columns.retainAll(used);
+            columnInstances.keySet().retainAll(used);
+        }
+
+        boolean startsNewFile() {
+            return startsNewFile;
         }
 
         boolean hasPendingData() {
@@ -887,7 +945,8 @@ public class CsvLoggingService extends Service {
 
     /**
      * Serialises {@link CsvData} segments to disk on a background thread. A segment with new columns
-     * starts a new file, so that no row has more cells than the header of its file.
+     * starts a new file, so that no row has more cells than the header of its file, and so does one
+     * with the rows of another car.
      */
     static class CsvWriterThread extends HandlerThread {
 
@@ -998,7 +1057,7 @@ public class CsvLoggingService extends Service {
                 return;
             }
             try {
-                if (writer != null && segment.hasNewColumns()) {
+                if (writer != null && (segment.hasNewColumns() || segment.startsNewFile())) {
                     OutputStreamWriter finished = writer;
                     writer = null;
                     finished.close();

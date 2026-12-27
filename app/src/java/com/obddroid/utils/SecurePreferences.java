@@ -36,7 +36,9 @@ import javax.crypto.spec.SecretKeySpec;
  * the class is used, and plaintext copies the settings screen used to leave in the default
  * preferences are moved in and deleted.
  *
- * <p>Where a device's Keystore is broken, the legacy format stays in use.
+ * <p>Where a device has no working Keystore, the legacy format stays in use;
+ * {@link #isProtectedByKeystore()} says so. A Keystore that opens but then fails never costs a
+ * stored value: a secret is written only after it was encrypted and read back.
  * The prefs file is excluded from backup and device transfer (res/xml/backup_rules.xml and
  * res/xml/data_extraction_rules.xml): a Keystore ciphertext cannot be decrypted on another device.
  */
@@ -122,8 +124,8 @@ public class SecurePreferences
                 String plain = decryptLegacy(stored);
                 if (!plain.isEmpty())
                 {
-                    String reEncrypted = encrypt(plain);
-                    if (!reEncrypted.isEmpty())
+                    String reEncrypted = encryptChecked(plain);
+                    if (reEncrypted != null)
                     {
                         editor.putString(key, reEncrypted);
                         changed = true;
@@ -150,9 +152,12 @@ public class SecurePreferences
             }
             Object value = defaultPreferences.getAll().get(key);
             String plain = value instanceof String ? ((String) value).trim() : "";
-            if (!plain.isEmpty() && get(key).isEmpty())
+            if (!plain.isEmpty() && get(key).isEmpty()
+                && !(put(key, plain) && plain.equals(get(key))))
             {
-                put(key, plain);
+                // The only copy: it stays until a later start can move it.
+                log.warning("Plain copy of " + key + " kept, it could not be stored encrypted");
+                continue;
             }
             defaults.remove(key);
             defaultsChanged = true;
@@ -185,6 +190,16 @@ public class SecurePreferences
         }
     }
 
+    /**
+     * The value to store, or null when it cannot be encrypted or does not read back as it was.
+     */
+    @Nullable
+    private String encryptChecked(String value)
+    {
+        String encrypted = encrypt(value);
+        return !encrypted.isEmpty() && value.equals(decrypt(encrypted)) ? encrypted : null;
+    }
+
     private String decrypt(String stored)
     {
         if (stored == null || stored.isEmpty())
@@ -205,9 +220,10 @@ public class SecurePreferences
             byte[] encrypted = codec.decode(stored.substring(KEYSTORE_PREFIX.length()));
             return new String(keystoreCipher.decrypt(encrypted), StandardCharsets.UTF_8);
         }
-        catch (GeneralSecurityException | IllegalArgumentException e)
+        catch (GeneralSecurityException | RuntimeException e)
         {
             // Key gone (app data cleared, restored on another device): the user re-enters it.
+            // A failing Keystore may also throw ProviderException, a RuntimeException.
             log.log(Level.SEVERE, "Failed to decrypt value", e);
             return "";
         }
@@ -226,9 +242,11 @@ public class SecurePreferences
         }
     }
 
-    private void put(String key, String value)
+    /** Returns whether the value was saved. When it was not, the old value is left as it is. */
+    private boolean put(String key, String value)
     {
-        preferences.edit().putString(key, encrypt(value)).apply();
+        String stored = value == null || value.isEmpty() ? "" : encryptChecked(value);
+        return stored != null && preferences.edit().putString(key, stored).commit();
     }
 
     private String get(String key)
@@ -237,11 +255,22 @@ public class SecurePreferences
     }
 
     /**
-     * Stores the OpenAI API key securely.
+     * False on a device without a working Keystore: secrets are then stored in the legacy format,
+     * whose key any copy of the APK can recompute.
      */
-    public void setOpenAiApiKey(String apiKey)
+    public boolean isProtectedByKeystore()
     {
-        put(KEY_OPENAI_API_KEY, apiKey);
+        return keystoreCipher != null;
+    }
+
+    /**
+     * Stores the OpenAI API key securely.
+     *
+     * @return false when it could not be saved; the key stored before is then still there
+     */
+    public boolean setOpenAiApiKey(String apiKey)
+    {
+        return put(KEY_OPENAI_API_KEY, apiKey);
     }
 
     /**
@@ -271,10 +300,12 @@ public class SecurePreferences
 
     /**
      * Stores the Remote Telemetry password securely.
+     *
+     * @return false when it could not be saved; the password stored before is then still there
      */
-    public void setRemoteTelemetryPassword(String password)
+    public boolean setRemoteTelemetryPassword(String password)
     {
-        put(KEY_REMOTE_TELEMETRY_PASSWORD, password);
+        return put(KEY_REMOTE_TELEMETRY_PASSWORD, password);
     }
 
     /**

@@ -13,6 +13,7 @@ import org.junit.Test;
 
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.security.ProviderException;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -160,6 +161,94 @@ public class SecurePreferencesTest {
         assertFalse(prefs.hasOpenAiApiKey());
     }
 
+    /** A Keystore that opens but fails on use, as some devices' do (obd-99vu). */
+    private static final SecurePreferences.ByteCipher THROWING = new SecurePreferences.ByteCipher() {
+        @Override
+        public byte[] encrypt(byte[] plain) {
+            throw new ProviderException("invented key store failure");
+        }
+
+        @Override
+        public byte[] decrypt(byte[] encrypted) {
+            throw new ProviderException("invented key store failure");
+        }
+    };
+
+    @Test
+    public void aFailedSaveIsReportedAndKeepsTheOldValues() {
+        SecurePreferences.ByteCipher working = keystore;
+        assertTrue(open().setOpenAiApiKey("sk-old"));
+        assertTrue(open().setRemoteTelemetryPassword("old-pass"));
+
+        keystore = THROWING;
+        assertFalse(open().setOpenAiApiKey("sk-new"));
+        assertFalse(open().setRemoteTelemetryPassword("new-pass"));
+
+        keystore = working;
+        assertEquals("sk-old", open().getOpenAiApiKey());
+        assertEquals("old-pass", open().getRemoteTelemetryPassword());
+    }
+
+    @Test
+    public void aValueThatDoesNotReadBackIsNotSaved() {
+        assertTrue(open().setOpenAiApiKey("sk-old"));
+        String before = secure.getString(SecurePreferences.KEY_OPENAI_API_KEY, "");
+
+        SecurePreferences.ByteCipher working = keystore;
+        keystore = new SecurePreferences.ByteCipher() {
+            @Override
+            public byte[] encrypt(byte[] plain) throws GeneralSecurityException {
+                return working.encrypt(plain);
+            }
+
+            @Override
+            public byte[] decrypt(byte[] encrypted) {
+                throw new ProviderException("invented key store failure");
+            }
+        };
+        assertFalse(open().setOpenAiApiKey("sk-new"));
+        assertEquals(before, secure.getString(SecurePreferences.KEY_OPENAI_API_KEY, ""));
+    }
+
+    @Test
+    public void aSaveThatDoesNotReachTheDiskIsReported() {
+        secure.commitResult = false;
+        assertFalse(open().setOpenAiApiKey("sk"));
+    }
+
+    @Test
+    public void aPlainCopyStaysUntilItCouldBeMoved() {
+        SecurePreferences.ByteCipher working = keystore;
+        defaults.data.put("openai_api_key", "sk-plain");
+
+        keystore = THROWING;
+        assertEquals("", open().getOpenAiApiKey());
+        assertEquals("sk-plain", defaults.getString("openai_api_key", null));
+
+        keystore = working;
+        assertEquals("sk-plain", open().getOpenAiApiKey());
+        assertFalse(defaults.contains("openai_api_key"));
+    }
+
+    @Test
+    public void readingWithAThrowingKeystoreGivesNoValueAndNoCrash() {
+        open().setOpenAiApiKey("sk-old");
+        open().setRemoteTelemetryPassword("old-pass");
+
+        keystore = THROWING;
+        SecurePreferences prefs = open();
+        assertEquals("", prefs.getOpenAiApiKey());
+        assertFalse(prefs.hasOpenAiApiKey());
+        assertEquals("", prefs.getRemoteTelemetryPassword());
+    }
+
+    @Test
+    public void tellsWhetherTheKeystoreProtectsTheSecrets() {
+        assertTrue(open().isProtectedByKeystore());
+        keystore = null;
+        assertFalse(open().isProtectedByKeystore());
+    }
+
     @Test
     public void clearRemovesValues() {
         SecurePreferences prefs = open();
@@ -186,6 +275,7 @@ public class SecurePreferencesTest {
     /** In-memory SharedPreferences; edits apply on apply() and commit(). */
     private static final class FakePrefs implements SharedPreferences {
         final Map<String, Object> data = new HashMap<>();
+        boolean commitResult = true;
 
         @Override public Map<String, ?> getAll() { return new HashMap<>(data); }
         @Override public String getString(String key, String defValue) {
@@ -223,7 +313,7 @@ public class SecurePreferencesTest {
                 if (clear) data.clear();
                 for (String key : removes) data.remove(key);
                 data.putAll(puts);
-                return true;
+                return commitResult;
             }
             @Override public void apply() { commit(); }
         }

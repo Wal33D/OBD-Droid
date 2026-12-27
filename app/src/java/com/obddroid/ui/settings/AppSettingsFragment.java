@@ -242,7 +242,7 @@ public class AppSettingsFragment extends PreferenceFragmentCompat implements Pre
             edit.setText("");
         });
         secret.setOnPreferenceChangeListener((pref, value) -> {
-            toast(getString(controller.setSecret(d.key(), (String) value)));
+            controller.setSecret(d.key(), (String) value, message -> toast(getString(message)));
             refresh(d);
             return false; // never kept in the preference, so never shown back
         });

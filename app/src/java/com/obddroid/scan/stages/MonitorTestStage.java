@@ -27,7 +27,8 @@ import java.util.logging.Logger;
 
 /**
  * Stage: Analyze emissions monitor readiness (Mode 01 PID 01) and the Mode 06 on-board
- * monitor test results. Builds a structured snapshot for the AI analyzer and the reports.
+ * monitor test results. The AI analyzer and the reports write its snapshot out as JSON text, so a
+ * value this stage does not read is null there, never 0: the in-use performance counters (Mode 09).
  */
 public final class MonitorTestStage implements ScanStage {
 
@@ -268,10 +269,10 @@ public final class MonitorTestStage implements ScanStage {
             obj.put("continuous", continuous);
             obj.put("available", available);
             obj.put("ready", isReady());
-            // In-use performance counters (Mode 09 IUMPR) are not read here
-            obj.put("completions", 0);
-            obj.put("conditions", 0);
-            obj.put("completionPercentage", 0);
+            // In-use performance counters (Mode 09 IUMPR) are not read here: null, a 0 would be a count
+            obj.put("completions", JSONObject.NULL);
+            obj.put("conditions", JSONObject.NULL);
+            obj.put("completionPercentage", JSONObject.NULL);
             obj.put("iumprQuality", JSONObject.NULL);
             return obj;
         }

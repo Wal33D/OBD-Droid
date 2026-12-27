@@ -19,6 +19,8 @@ import com.obddroid.scan.StageResult;
 import com.obddroid.services.FakeDtcLink;
 import com.obddroid.services.ScriptedVehicle;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -142,6 +144,27 @@ public class ListNotReadTest {
         StageResult declined = new MonitorTestStage().execute(context());
         assertTrue(declined.isSuccess());
         assertEquals("No emissions monitor data available yet", declined.getMessage());
+    }
+
+    /** obd-l0i3: the stage does not read the in-use counters, so its JSON text gives no count for them. */
+    @Test
+    public void theInUseCountsOfAMonitorAreNullAndNotZero() throws Exception {
+        link.on("readCurrent", new ScriptedVehicle().on("0101", "41 01 00 07 65 00").client().readCurrent(0x01))
+            .on("allMonitorTests", error(ObdError.NO_DATA));
+
+        StageResult result = new MonitorTestStage().execute(context());
+
+        JSONArray monitors = new JSONObject(result.getData().toString()).getJSONArray("monitors");
+        assertTrue(result.getData().getInt("readyCount") > 0);
+        assertTrue(monitors.length() > 0);
+        for (int i = 0; i < monitors.length(); i++) {
+            JSONObject monitor = monitors.getJSONObject(i);
+            for (String key : new String[] {"completions", "conditions", "completionPercentage", "iumprQuality"}) {
+                String at = monitor.getString("name") + " " + key;
+                assertTrue(at, monitor.has(key));
+                assertTrue(at, monitor.isNull(key));
+            }
+        }
     }
 
     @Test

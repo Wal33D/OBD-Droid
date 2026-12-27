@@ -65,23 +65,33 @@ public class SecurityConfigTest {
         assertEquals("@xml/backup_rules", app.getAttributeNS(ANDROID_NS, "fullBackupContent"));
         assertEquals("@xml/data_extraction_rules", app.getAttributeNS(ANDROID_NS, "dataExtractionRules"));
 
-        assertExcludes(parse("src/main/res/xml/backup_rules.xml").getDocumentElement());
-        Document rules = parse("src/main/res/xml/data_extraction_rules.xml");
-        assertExcludes(elements(rules, "cloud-backup").get(0));
-        assertExcludes(elements(rules, "device-transfer").get(0));
+        assertExcludedEverywhere(SECURE_PREFS_FILE);
         assertEquals(com.obddroid.utils.SecurePreferences.PREFS_NAME + ".xml", SECURE_PREFS_FILE);
     }
 
-    private static void assertExcludes(Element section) {
+    /** Another phone would say that a recording was cut off which it never had (obd-a1rm). */
+    @Test
+    public void theFilesOfARunningRecordingAreNotCarriedToAnotherPhone() throws Exception {
+        assertExcludedEverywhere(com.obddroid.services.CutOffRecording.PREFS_NAME + ".xml");
+    }
+
+    private static void assertExcludedEverywhere(String prefsFile) throws Exception {
+        assertExcludes(parse("src/main/res/xml/backup_rules.xml").getDocumentElement(), prefsFile);
+        Document rules = parse("src/main/res/xml/data_extraction_rules.xml");
+        assertExcludes(elements(rules, "cloud-backup").get(0), prefsFile);
+        assertExcludes(elements(rules, "device-transfer").get(0), prefsFile);
+    }
+
+    private static void assertExcludes(Element section, String prefsFile) {
         NodeList excludes = section.getElementsByTagName("exclude");
         for (int i = 0; i < excludes.getLength(); i++) {
             Element exclude = (Element) excludes.item(i);
             if ("sharedpref".equals(exclude.getAttribute("domain"))
-                && SECURE_PREFS_FILE.equals(exclude.getAttribute("path"))) {
+                && prefsFile.equals(exclude.getAttribute("path"))) {
                 return;
             }
         }
-        throw new AssertionError(section.getTagName() + " does not exclude " + SECURE_PREFS_FILE);
+        throw new AssertionError(section.getTagName() + " does not exclude " + prefsFile);
     }
 
     @Test

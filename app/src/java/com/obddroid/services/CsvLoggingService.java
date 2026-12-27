@@ -94,9 +94,15 @@ public class CsvLoggingService extends Service {
     public static final int STATUS_ERROR = 4;
     /** The storage was full or went away, so the recording ended. Its files hold what was saved before. */
     public static final int STATUS_STORAGE_FAILED = 5;
+    /** The app was ended during the recording. Only a notification says so, see {@link CutOffRecording}. */
+    static final int STATUS_CUT_OFF = 6;
 
     private static final String CHANNEL_ID = "csv_logging";
     private static final int NOTIFICATION_ID = 3433;
+    /** Its own, so that a recording started right after does not take its place. */
+    private static final int CUT_OFF_NOTIFICATION_ID = 3434;
+    private static final int SHARE_FINISHED_REQUEST = 201;
+    private static final int SHARE_CUT_OFF_REQUEST = 202;
     private static final int MIN_ROW_TIMEOUT_MS = 100;
     private static final int MAX_SEGMENT_TIMEOUT_MS = 10_000;
     private static final int AUTOMATIC_PAUSE_MS = 60_000;
@@ -150,6 +156,8 @@ public class CsvLoggingService extends Service {
     CsvWriterThread writer;
     /** Package-private for tests. */
     CsvData segment;
+    /** Package-private for tests. */
+    CutOffRecording cutOff;
     /** Whose rows the file gets. */
     private RecordedCar car = new RecordedCar();
     /** The rows of {@link #segment} wait for the VIN, which tells whether they go in the same file. */
@@ -198,6 +206,7 @@ public class CsvLoggingService extends Service {
     public void onCreate() {
         super.onCreate();
         handler = new Handler(Looper.getMainLooper());
+        cutOff = CutOffRecording.get(this);
     }
 
     @Override
@@ -209,18 +218,18 @@ public class CsvLoggingService extends Service {
     @Override
     public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
         String action = intent != null ? intent.getAction() : null;
-        if (ACTION_STOP.equals(action)) {
-            if (CsvLoggingState.isRecording()) {
-                stopRecordingInternal(false);
-            } else {
-                // The recording ended by itself before this Stop came, which started the service again.
-                endUnlessStartedAgain(startId);
-            }
-            return START_NOT_STICKY;
-        }
+        cutOff.tellOnce(this);
         if (ACTION_START.equals(action)) {
             startRecording();
-            return START_STICKY;
+            return START_STICKY; // so that Android starts the service again to say what was cut off
+        }
+        if (!CsvLoggingState.isRecording()) {
+            // The recording ended by itself before this Stop came, which started the service again.
+            // Or Android ended the app and now starts the service again, without an intent: the
+            // connection to the adapter went with the app, so the recording cannot go on.
+            endUnlessStartedAgain(startId);
+        } else if (ACTION_STOP.equals(action)) {
+            stopRecordingInternal(false);
         }
         return START_NOT_STICKY;
     }
@@ -253,8 +262,11 @@ public class CsvLoggingService extends Service {
             segment = new CsvData();
             car = new RecordedCar();
             waitsForVin = false;
-            writer = newWriter(directory, failed -> onMainThread(() -> storageFailed(failed)));
-            writer.start();
+            CsvWriterThread started = newWriter(directory, failed -> onMainThread(() -> storageFailed(failed)));
+            writer = started;
+            cutOff.begin(started);
+            started.whenFileSaved = files -> cutOff.saved(started, files);
+            started.start();
             CsvLoggingState.setLastFileName(null);
             CsvLoggingState.setRecording(true);
             LinkService.get().liveDataUsers().begin(this);
@@ -359,8 +371,10 @@ public class CsvLoggingService extends Service {
 
         if (writerToClose != null) {
             // The last rows may open one more file, so the files are known once they are written.
-            writerToClose.finish((files, complete) -> onMainThread(() -> announceFinished(files,
-                    !complete ? STATUS_STORAGE_FAILED : status)));
+            writerToClose.finish((files, complete) -> onMainThread(() -> {
+                announceFinished(files, !complete ? STATUS_STORAGE_FAILED : status);
+                cutOff.ended(writerToClose);
+            }));
         } else {
             announceFinished(new ArrayList<>(), status);
         }
@@ -389,6 +403,8 @@ public class CsvLoggingService extends Service {
                 return R.string.csv_logging_auto_paused;
             case STATUS_STORAGE_FAILED:
                 return R.string.csv_logging_storage_failed;
+            case STATUS_CUT_OFF:
+                return R.string.csv_logging_cut_off;
             default:
                 return R.string.csv_logging_finished_text;
         }
@@ -402,6 +418,8 @@ public class CsvLoggingService extends Service {
                 return R.plurals.csv_logging_auto_paused_files;
             case STATUS_STORAGE_FAILED:
                 return R.plurals.csv_logging_storage_failed_files;
+            case STATUS_CUT_OFF:
+                return R.plurals.csv_logging_cut_off_files;
             default:
                 return R.plurals.csv_logging_finished_files;
         }
@@ -597,17 +615,19 @@ public class CsvLoggingService extends Service {
             .build();
     }
 
-    /**
-     * Without the notification permission (Android 13+) the system would drop it, so it is not sent.
-     * Package-private for tests.
-     */
+    /** Package-private for tests. */
     void showNotification(Notification notification) {
+        showNotification(this, NOTIFICATION_ID, notification);
+    }
+
+    /** Without the notification permission (Android 13+) the system would drop it, so it is not sent. */
+    private static void showNotification(Context context, int id, Notification notification) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
                         != PackageManager.PERMISSION_GRANTED) {
             return;
         }
-        NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification);
+        NotificationManagerCompat.from(context).notify(id, notification);
     }
 
     private void updateActiveNotificationLocked() {
@@ -641,10 +661,22 @@ public class CsvLoggingService extends Service {
 
     /** Package-private for tests. */
     void showFinishedNotification(List<File> files, int status) {
-        Intent openIntent = new Intent(this, MainActivity.class);
+        showNotification(finishedNotification(this, files, status, SHARE_FINISHED_REQUEST));
+    }
+
+    /** For {@link CutOffRecording}. The channel is there: the recording that was cut off made it. */
+    static void showCutOffNotification(Context context, List<File> files) {
+        showNotification(context, CUT_OFF_NOTIFICATION_ID,
+                finishedNotification(context, files, STATUS_CUT_OFF, SHARE_CUT_OFF_REQUEST));
+    }
+
+    /** @param shareRequest one for each notification that can be there at the same time as others */
+    private static Notification finishedNotification(Context context, List<File> files, int status,
+                                                     int shareRequest) {
+        Intent openIntent = new Intent(context, MainActivity.class);
         openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent contentIntent = PendingIntent.getActivity(
-            this,
+            context,
             200,
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
@@ -653,19 +685,19 @@ public class CsvLoggingService extends Service {
         String contentText;
         String expandedText;
         if (files.isEmpty()) {
-            contentText = getString(R.string.csv_logging_storage_failed_empty);
+            contentText = context.getString(R.string.csv_logging_storage_failed_empty);
             expandedText = contentText;
         } else if (files.size() == 1) {
-            contentText = getString(finishedText(status), files.get(0).getName());
+            contentText = context.getString(finishedText(status), files.get(0).getName());
             expandedText = contentText;
         } else {
-            contentText = getResources().getQuantityString(finishedFilesText(status),
+            contentText = context.getResources().getQuantityString(finishedFilesText(status),
                     files.size(), files.size(), files.get(0).getParent());
             expandedText = contentText + "\n" + joinNames(files, "\n");
         }
 
-        NotificationCompat.Builder notification = new NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle(getString(status == STATUS_STORAGE_FAILED
+        NotificationCompat.Builder notification = new NotificationCompat.Builder(context, CHANNEL_ID)
+            .setContentTitle(context.getString(status == STATUS_STORAGE_FAILED || status == STATUS_CUT_OFF
                     ? R.string.csv_logging_stopped : R.string.csv_logging_notification_title))
             .setContentText(contentText)
             .setStyle(new NotificationCompat.BigTextStyle().bigText(expandedText))
@@ -676,17 +708,17 @@ public class CsvLoggingService extends Service {
         if (!shareable.isEmpty()) {
             notification.addAction(
                 R.drawable.ic_share_24,
-                getString(R.string.csv_logging_share),
+                context.getString(R.string.csv_logging_share),
                 PendingIntent.getActivity(
-                    this,
-                    201,
-                    shareIntent(this, shareable),
+                    context,
+                    shareRequest,
+                    shareIntent(context, shareable),
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
                 )
             );
         }
 
-        showNotification(notification.build());
+        return notification.build();
     }
 
     /** Package-private for tests. */
@@ -963,6 +995,8 @@ public class CsvLoggingService extends Service {
         /** An error lost rows, so nothing more is written. Only the writer thread uses it. */
         private boolean failed;
         private final Consumer<CsvWriterThread> whenFailed;
+        /** Gets the files so far, on this thread, when one more has rows. Set before the first segment. */
+        Consumer<List<File>> whenFileSaved = files -> { };
 
         /** @param whenFailed called on this thread, once, when a segment cannot be written */
         CsvWriterThread(File path, Consumer<CsvWriterThread> whenFailed) {
@@ -1070,7 +1104,10 @@ public class CsvLoggingService extends Service {
                     segment.writeOutput(writer, false);
                 }
                 writer.flush();
-                newestHasSegment = true;
+                if (!newestHasSegment) {
+                    newestHasSegment = true;
+                    whenFileSaved.accept(files());
+                }
             } catch (IOException e) {
                 Log.w(TAG, "Error while outputting csv data", e);
                 failed = true;

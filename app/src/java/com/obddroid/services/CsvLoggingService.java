@@ -62,7 +62,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -194,7 +193,8 @@ public class CsvLoggingService extends Service {
                     writeSegmentLocked();
                 }
                 updateActiveNotificationLocked();
-                if (now - lastWritten >= AUTOMATIC_PAUSE_MS) {
+                // Rows that wait for the VIN are not written yet, though the car is sending again
+                if (!waitsForVin && now - lastWritten >= AUTOMATIC_PAUSE_MS) {
                     shouldAutoPause = true;
                 }
             }
@@ -275,7 +275,6 @@ public class CsvLoggingService extends Service {
             cutOff.begin(started);
             started.whenFileSaved = files -> cutOff.saved(started, files);
             started.start();
-            CsvLoggingState.setLastFileName(null);
             CsvLoggingState.setRecording(true);
             LinkService.get().liveDataUsers().begin(this);
             startIntervals();
@@ -398,9 +397,6 @@ public class CsvLoggingService extends Service {
     private void announceFinished(List<File> files, int status) {
         if (CsvLoggingState.isRecording()) {
             return; // Started again meanwhile: the notification and the status are the new recording's.
-        }
-        if (!files.isEmpty()) {
-            CsvLoggingState.setLastFileName(files.get(files.size() - 1).getName());
         }
         // A recording that ended by itself says so also when it saved nothing: no screen may be open.
         if (!files.isEmpty() || status == STATUS_STORAGE_FAILED || status == STATUS_AUTO_PAUSED) {
@@ -980,7 +976,6 @@ public class CsvLoggingService extends Service {
         private static final AtomicBoolean recording = new AtomicBoolean(false);
         private static final AtomicInteger dataPoints = new AtomicInteger();
         private static final AtomicInteger dataRows = new AtomicInteger();
-        private static final AtomicReference<String> lastFileName = new AtomicReference<>();
 
         private CsvLoggingState() {
             // utility holder
@@ -1013,14 +1008,6 @@ public class CsvLoggingService extends Service {
 
         static void incrementDataRow() {
             dataRows.incrementAndGet();
-        }
-
-        public static String getLastFileName() {
-            return lastFileName.get();
-        }
-
-        static void setLastFileName(String fileName) {
-            lastFileName.set(fileName);
         }
     }
 

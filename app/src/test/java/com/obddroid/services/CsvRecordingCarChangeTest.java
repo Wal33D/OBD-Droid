@@ -205,6 +205,43 @@ public class CsvRecordingCarChangeTest {
         }
     }
 
+    /** The timer writes every ten seconds, but not what may be another car's (obd-v60a). */
+    @Test
+    public void aSegmentThatFallsDueDuringTheWaitDoesNotPutTheSecondCarInTheFirstOnesFile() throws IOException {
+        connect("one", CAR_A);
+        read(SPEED, 61);
+        recorder.pass(10_000);
+        assertEquals("the ten seconds count from here", 1, recorder.writer.files().size());
+        loseConnection();
+        recorder.pass(9_000);
+        connect("two", null);
+        read(SPEED, 17);
+        recorder.pass(2_000);
+        vehicles.setVIN(CAR_B);
+        read(SPEED, 18);
+
+        assertFiles("0D_VALUE 61", "0D_VALUE 17 18");
+    }
+
+    /** The wait counts from the first reading that waits, not from the newest (obd-v60a). */
+    @Test
+    public void aCarThatKeepsSendingAndGivesNoVinIsRecorded() throws IOException {
+        connect("one", CAR_A);
+        read(SPEED, 61);
+        loseConnection();
+        connect("two", null);
+        StringBuilder second = new StringBuilder("0D_VALUE");
+        for (int speed = 1; speed <= 90; speed++) {
+            read(SPEED, speed);
+            passSeconds(1);
+            second.append(' ').append(speed);
+            assertTrue("ended after reading " + speed, CsvLoggingState.isRecording());
+        }
+        assertEquals("written while it runs, not only at the end", 2, recorder.writer.files().size());
+
+        assertFiles("0D_VALUE 61", second.toString());
+    }
+
     @Test
     public void withoutTheVinTheWaitEndsAndTheReadingsGetTheirFile() throws IOException {
         connect("one", CAR_A);
@@ -300,6 +337,29 @@ public class CsvRecordingCarChangeTest {
         assertTrue("the sensor keeps the recording going", CsvLoggingState.isRecording());
     }
 
+    /** The pause falls due while nothing may be written yet, but the car is sending (obd-7oh6). */
+    @Test
+    public void theRecordingDoesNotPauseWhileReadingsWaitForTheVinAfterABreak() throws IOException {
+        connect("one", CAR_A);
+        recorder.pass(7_000);
+        read(SPEED, 61); // written 3 s later, from when the minute without rows counts
+        loseConnection();
+        passSeconds(62);
+        assertTrue("the pause is not due yet", CsvLoggingState.isRecording());
+        connect("one", null);
+        for (int speed = 1; speed <= 5; speed++) {
+            read(SPEED, speed);
+            passSeconds(1);
+            assertTrue("paused after reading " + speed, CsvLoggingState.isRecording());
+        }
+        vehicles.setVIN(CAR_A);
+        read(SPEED, 6);
+        passSeconds(1);
+
+        assertTrue("the rows that waited are written before the pause is due", CsvLoggingState.isRecording());
+        assertFiles("0D_VALUE 61 1 2 3 4 5 6");
+    }
+
     /** The minute ends with the car's next reading, not with a sensor's on the new connection. */
     @Test
     public void aSensorsReadingDoesNotMakeTheBreakShorter() {
@@ -339,6 +399,13 @@ public class CsvRecordingCarChangeTest {
         recorder.time.advance(100);
         store.put(DecodedValue.replayed(0x01, pid, "value", "PID " + pid, "", 0, value, null, 0x7E8));
         sleepAMillisecond();
+    }
+
+    /** As in the app, where the timer runs every second. */
+    private void passSeconds(int seconds) {
+        for (int i = 0; i < seconds; i++) {
+            recorder.pass(1_000);
+        }
     }
 
     private void keepSensorOn() {

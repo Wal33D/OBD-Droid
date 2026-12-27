@@ -3,6 +3,7 @@ package com.obddroid.services;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Service;
@@ -188,6 +189,36 @@ public class CsvRecordingCutOffTest {
         assertEquals(Collections.singletonList(next), notices);
     }
 
+    /** Its writer may be slow, and the next recording has nothing on the disk yet (obd-v60a). */
+    @Test
+    public void theLastFileOfAStoppedRecordingIsNotRememberedForTheNextOne() {
+        CsvLoggingService.CsvWriterThread earlier = recorder.writer;
+        recorder.stop();
+        recorder.start();
+        earlier.whenFileSaved.accept(Collections.singletonList(new File(folder.getRoot(), "earlier.csv")));
+        appIsEnded();
+
+        recorder.onStartCommand(null, 0, 1);
+
+        assertTrue(notices.isEmpty());
+    }
+
+    /** Every start of the app comes through here, so it would fail each time (obd-v60a). */
+    @Test
+    public void anErrorInTheNoticeDoesNotComeBackAtTheNextStart() {
+        readAndWrite(0x0D, 61);
+        appIsEnded();
+        recorder.cutOff.notice = (context, files) -> {
+            throw new IllegalStateException("no notice");
+        };
+        assertThrows(IllegalStateException.class, () -> recorder.cutOff.tellOnce(recorder));
+        appIsEnded();
+
+        recorder.cutOff.tellOnce(recorder);
+
+        assertTrue(notices.isEmpty());
+    }
+
     @Test
     public void aRecordingStartedBeforeAnythingWasSaidDoesNotHideIt() {
         readAndWrite(0x0D, 61);
@@ -251,9 +282,19 @@ public class CsvRecordingCutOffTest {
 
     @Test
     public void whenALaterFileCannotBeRememberedTheEarlierOnesStillAre() {
+        assertEarlierFilesAreRememberedWithRoomFor(0);
+    }
+
+    /** The error can also come in the middle of the mark (obd-v60a). */
+    @Test
+    public void aHalfWrittenMarkDoesNotTakeThePlaceOfTheEarlierOne() {
+        assertEarlierFilesAreRememberedWithRoomFor(5);
+    }
+
+    private void assertEarlierFilesAreRememberedWithRoomFor(int bytes) {
         readAndWrite(0x0D, 61);
         List<File> saved = files();
-        recorder.space = 0;
+        recorder.space = bytes;
         List<File> more = new ArrayList<>(saved);
         more.add(new File(folder.getRoot(), "more.csv"));
         recorder.cutOff.saved(recorder.writer, more);
@@ -301,7 +342,16 @@ public class CsvRecordingCutOffTest {
                 if (started.space <= 0) {
                     throw new IOException("No space left on device");
                 }
-                return super.open(file);
+                return new FileOutputStream(file) {
+                    @Override
+                    public void write(byte[] all) throws IOException {
+                        int fit = (int) Math.min(all.length, started.space);
+                        write(all, 0, fit);
+                        if (fit < all.length) {
+                            throw new IOException("No space left on device");
+                        }
+                    }
+                };
             }
         };
         started.cutOff.notice = (context, files) -> notices.add(files);

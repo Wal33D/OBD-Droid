@@ -84,6 +84,17 @@ public class VehicleDetailsPanelTest {
         }
     }
 
+    /** obd-u6jy: it read "1.5L (Requires internetcc)". */
+    @Test
+    public void displacementLeavesOutWhatRequiresInternet() {
+        VehicleData vehicle = new VehicleData();
+        vehicle.displacementL = "1.5";
+        vehicle.displacementCC = "Requires internet";
+        assertRows(vehicle, Units.UnitSystem.METRIC, "Displacement=1.5L");
+        vehicle.displacementCC = "1498";
+        assertRows(vehicle, Units.UnitSystem.METRIC, "Displacement=1.5L (1498cc)");
+    }
+
     /** The rows with a value that the panel draws for the vehicle. */
     private static void assertRows(VehicleData vehicle, Units.UnitSystem system, String... expected) {
         List<String> rows = new ArrayList<>();

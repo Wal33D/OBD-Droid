@@ -92,7 +92,7 @@ class VehicleDetailsPanel {
         }
         if (vehicle.displacementL != null) {
             String displacement = vehicle.displacementL + "L";
-            if (vehicle.displacementCC != null) {
+            if (VehicleData.known(vehicle.displacementCC) != null) {
                 displacement += " (" + vehicle.displacementCC + "cc)";
             }
             addRow("Displacement", displacement);

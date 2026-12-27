@@ -8,6 +8,9 @@ import java.util.Locale;
  */
 public class VehicleData {
 
+    /** What {@link VINDecoder} puts in a field that the offline database cannot fill. Shown alone, never in a text. */
+    static final String REQUIRES_INTERNET = "Requires internet";
+
     // Core fields
     public String make;
     public String model;
@@ -188,18 +191,26 @@ public class VehicleData {
     }
 
     /**
-     * Get engine description combining available engine data
+     * The value of a decoded field for a text built from several, or null when the decoder has none:
+     * the field is empty or says "Requires internet".
+     */
+    public static String known(String value) {
+        return value == null || value.isEmpty() || value.equals(REQUIRES_INTERNET) ? null : value;
+    }
+
+    /**
+     * Get engine description combining available engine data; null when there is none
      */
     public String getEngineDescription() {
         StringBuilder sb = new StringBuilder();
-        if (displacementL != null) {
+        if (known(displacementL) != null) {
             sb.append(displacementL).append("L");
         }
-        if (engineCylinders != null) {
+        if (known(engineCylinders) != null) {
             if (sb.length() > 0) sb.append(" ");
             sb.append(engineCylinders).append("-cyl");
         }
-        if (engineConfiguration != null) {
+        if (known(engineConfiguration) != null) {
             if (sb.length() > 0) sb.append(" ");
             sb.append(engineConfiguration);
         }

@@ -256,25 +256,25 @@ public class VINDecoder {
     private void addOfflineIndicators(VehicleData data) {
         // Fields that are typically missing in offline mode
         if (data.engineCylinders == null || data.engineCylinders.isEmpty()) {
-            data.engineCylinders = "Requires internet";
+            data.engineCylinders = VehicleData.REQUIRES_INTERNET;
         }
         if (data.displacementCC == null || data.displacementCC.isEmpty()) {
-            data.displacementCC = "Requires internet";
+            data.displacementCC = VehicleData.REQUIRES_INTERNET;
         }
         if (data.driveType == null || data.driveType.isEmpty()) {
-            data.driveType = "Requires internet";
+            data.driveType = VehicleData.REQUIRES_INTERNET;
         }
         if (data.transmissionStyle == null || data.transmissionStyle.isEmpty()) {
-            data.transmissionStyle = "Requires internet";
+            data.transmissionStyle = VehicleData.REQUIRES_INTERNET;
         }
         if (data.transmissionSpeeds == null || data.transmissionSpeeds.isEmpty()) {
-            data.transmissionSpeeds = "Requires internet";
+            data.transmissionSpeeds = VehicleData.REQUIRES_INTERNET;
         }
         if (data.wheelBase == null || data.wheelBase.isEmpty()) {
-            data.wheelBase = "Requires internet";
+            data.wheelBase = VehicleData.REQUIRES_INTERNET;
         }
         if (data.plantCity == null || data.plantCity.isEmpty()) {
-            data.plantCity = "Requires internet";
+            data.plantCity = VehicleData.REQUIRES_INTERNET;
         }
     }
 

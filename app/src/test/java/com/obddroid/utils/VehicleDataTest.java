@@ -57,6 +57,25 @@ public class VehicleDataTest {
         assertEquals("", none.getDecodedModel());
     }
 
+    /** obd-u6jy: the engine read "1.5L Requires internet-cyl In-Line". */
+    @Test
+    public void theEngineLeavesOutWhatRequiresInternet() {
+        assertEquals("1.5L In-Line", engine("1.5", "Requires internet", "In-Line"));
+        assertEquals("1.5L", engine("1.5", "Requires internet", null));
+        assertNull(engine(null, "Requires internet", null));
+        assertNull(engine("Requires internet", "Requires internet", "Requires internet"));
+        assertNull(engine("", "", ""));
+        assertEquals("1.5L 4-cyl In-Line", engine("1.5", "4", "In-Line"));
+    }
+
+    private static String engine(String litres, String cylinders, String configuration) {
+        VehicleData data = new VehicleData();
+        data.displacementL = litres;
+        data.engineCylinders = cylinders;
+        data.engineConfiguration = configuration;
+        return data.getEngineDescription();
+    }
+
     /** The online decoder writes the fields itself. */
     @Test
     public void aNameNotTidiedIsTheLookupName() {

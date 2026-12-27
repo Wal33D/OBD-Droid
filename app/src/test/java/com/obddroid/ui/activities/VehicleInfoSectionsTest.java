@@ -107,6 +107,22 @@ public class VehicleInfoSectionsTest {
         }
     }
 
+    /** obd-u6jy: "Requires internet" stands alone in a row, never inside a text made of several fields. */
+    @Test
+    public void combinedRowsLeaveOutWhatRequiresInternet() {
+        VehicleData data = new VehicleData();
+        data.displacementL = "1.5";
+        data.displacementCC = "Requires internet";
+        data.plantCity = "Requires internet";
+        data.plantCountry = "Japan";
+        assertEquals(Arrays.asList("Engine & Performance", "Displacement=1.5",
+                "Manufacturing", "Plant Location=JAPAN"), shown(null, data));
+
+        VehicleData cityOnly = new VehicleData();
+        cityOnly.plantCity = "Requires internet";
+        assertEquals(Arrays.asList("Manufacturing", "Plant Location=Requires internet"), shown(null, cityOnly));
+    }
+
     private static void assertRow(String title, String row, VehicleData data, Units.UnitSystem system) {
         assertEquals(Arrays.asList(title, row), shown(null, data, system));
     }

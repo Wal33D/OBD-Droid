@@ -265,7 +265,7 @@ public class AgentCoPilotController {
                 if (vehicleData.model != null) metadata.put("model", vehicleData.model);
                 if (vehicleData.modelYear != null) metadata.put("year", vehicleData.modelYear);
                 if (vehicleData.bodyClass != null) metadata.put("bodyClass", vehicleData.bodyClass);
-                if (vehicleData.engineCylinders != null) metadata.put("cylinders", vehicleData.engineCylinders);
+                if (VehicleData.known(vehicleData.engineCylinders) != null) metadata.put("cylinders", vehicleData.engineCylinders);
                 if (vehicleData.displacementL != null) metadata.put("displacement", vehicleData.displacementL);
                 if (vehicleData.fuelTypePrimary != null) metadata.put("fuelType", vehicleData.fuelTypePrimary);
             }

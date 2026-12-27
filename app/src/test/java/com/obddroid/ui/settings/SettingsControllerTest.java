@@ -169,6 +169,81 @@ public class SettingsControllerTest {
         assertTrue(prefs.values.isEmpty());
     }
 
+    // ---- UI-SET-03a ----------------------------------------------------------------------
+
+    @Test
+    public void aSecretThatCouldNotBeSavedIsReportedAndTheOldOneStays() {
+        for (String key : new String[] {"openai_api_key", "remote_telemetry_password"}) {
+            secrets.saves = true;
+            assertEquals(key, R.string.appset_secret_saved, controller.setSecret(key, "invented-old"));
+            secrets.saves = false;
+            assertEquals(key, R.string.appset_secret_not_saved, controller.setSecret(key, "invented-new"));
+            assertEquals(key, "invented-old", secrets.secrets.get(key));
+        }
+    }
+
+    @Test
+    public void thePlainCopyStaysUntilTheSecretIsReallySaved() {
+        for (String key : new String[] {"openai_api_key", "remote_telemetry_password"}) {
+            prefs.putString(key, "invented-plain");
+            secrets.saves = false;
+            controller.setSecret(key, "invented-new");
+            assertEquals(key, "invented-plain", prefs.getString(key, null));
+            secrets.saves = true;
+            controller.setSecret(key, "invented-new");
+            assertFalse(key, prefs.contains(key));
+        }
+    }
+
+    @Test
+    public void removingASecretSaysSoAndRemovesThePlainCopy() {
+        prefs.putString("openai_api_key", "invented-plain");
+        assertEquals(R.string.appset_secret_removed, controller.setSecret("openai_api_key", " "));
+        assertFalse(prefs.contains("openai_api_key"));
+        assertEquals(R.string.appset_secret_removed, controller.setSecret("openai_api_key", null));
+    }
+
+    // ---- UI-SET-03b ----------------------------------------------------------------------
+
+    private static int weakSecretsNotes(SettingsController c) {
+        int n = 0;
+        for (SettingDefinition d : c.definitions()) {
+            if (d.titleRes() == R.string.appset_weak_secrets) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    @Test
+    public void aPhoneWithoutAKeyStoreSaysOnceThatSecretsAreWeaklyProtected() {
+        for (boolean copilotBuilt : new boolean[] {true, false}) {
+            List<SettingDefinition> entries = SettingsCatalog.forBuild(copilotBuilt);
+            FakeSecretStore weak = new FakeSecretStore();
+            weak.keystore = false;
+            SettingsController c = new SettingsController(entries, prefs, weak, new FakeTexts(), null);
+            assertEquals(1, weakSecretsNotes(c));
+            SettingDefinition note = c.definitions().get(0);
+            assertEquals(SettingDefinition.Kind.NOTE, note.kind());
+            assertEquals(text(R.string.appset_weak_secrets_descr), c.summary(note));
+            assertEquals("the other entries keep their order", entries,
+                    c.definitions().subList(1, c.definitions().size()));
+
+            SettingsController strong = new SettingsController(entries, prefs, new FakeSecretStore(),
+                    new FakeTexts(), null);
+            assertEquals(0, weakSecretsNotes(strong));
+            assertEquals(entries, strong.definitions());
+        }
+    }
+
+    @Test
+    public void aPhoneWithoutAKeyStoreNeverSaysSavedSecurely() {
+        secrets.keystore = false;
+        assertEquals(text(R.string.appset_secret_not_set), summary("openai_api_key"));
+        assertEquals(R.string.appset_secret_saved_weak, controller.setSecret("openai_api_key", "invented-key"));
+        assertEquals(text(R.string.appset_secret_set_weak), summary("openai_api_key"));
+    }
+
     // ---- UI-SET-04 -----------------------------------------------------------------------
 
     @Test

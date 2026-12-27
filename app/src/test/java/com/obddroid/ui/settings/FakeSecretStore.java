@@ -7,6 +7,10 @@ import java.util.Map;
 final class FakeSecretStore implements SecretStore {
 
     final Map<String, String> secrets = new HashMap<>();
+    /** False: every save fails and leaves what was stored. */
+    boolean saves = true;
+    /** False: a phone without a working key store. */
+    boolean keystore = true;
 
     @Override
     public boolean isSet(String key) {
@@ -15,12 +19,20 @@ final class FakeSecretStore implements SecretStore {
     }
 
     @Override
-    public void set(String key, String value) {
-        secrets.put(key, value);
+    public boolean set(String key, String value) {
+        if (saves) {
+            secrets.put(key, value);
+        }
+        return saves;
     }
 
     @Override
     public void clear(String key) {
         secrets.remove(key);
+    }
+
+    @Override
+    public boolean isProtectedByKeystore() {
+        return keystore;
     }
 }

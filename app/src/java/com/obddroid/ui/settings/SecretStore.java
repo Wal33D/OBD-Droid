@@ -10,7 +10,11 @@ public interface SecretStore {
     /** True when a non-empty secret is stored under the key. */
     boolean isSet(String key);
 
-    void set(String key, String value);
+    /** Returns whether the secret was saved. When it was not, the one stored before is kept. */
+    boolean set(String key, String value);
 
     void clear(String key);
+
+    /** False when the phone has no working key store, so secrets are only weakly protected. */
+    boolean isProtectedByKeystore();
 }

@@ -39,6 +39,14 @@ public final class SettingsCatalog {
 
     private static final List<SettingDefinition> WITHOUT_COPILOT = Collections.unmodifiableList(withoutCoPilot(ALL));
 
+    /**
+     * Shown once, above all other entries, on a phone without a working key store. It is not in
+     * {@link #all()}, because no other phone shows it.
+     */
+    static final SettingDefinition WEAK_SECRETS_NOTE = SettingDefinition.builder(Section.GENERAL,
+                    SettingKeys.WEAK_SECRETS, Kind.NOTE, R.string.appset_weak_secrets)
+            .description(R.string.appset_weak_secrets_descr).build();
+
     private SettingsCatalog() {
     }
 

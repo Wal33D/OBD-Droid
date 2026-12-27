@@ -25,11 +25,11 @@ public final class SecurePreferencesSecretStore implements SecretStore {
     }
 
     @Override
-    public void set(String key, String value) {
+    public boolean set(String key, String value) {
         if (SettingKeys.OPENAI_API_KEY.equals(key)) {
-            secure.setOpenAiApiKey(value);
+            return secure.setOpenAiApiKey(value);
         } else if (SettingKeys.REMOTE_PASSWORD.equals(key)) {
-            secure.setRemoteTelemetryPassword(value);
+            return secure.setRemoteTelemetryPassword(value);
         } else {
             throw unknown(key);
         }
@@ -44,6 +44,11 @@ public final class SecurePreferencesSecretStore implements SecretStore {
         } else {
             throw unknown(key);
         }
+    }
+
+    @Override
+    public boolean isProtectedByKeystore() {
+        return secure.isProtectedByKeystore();
     }
 
     private static IllegalArgumentException unknown(String key) {

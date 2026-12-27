@@ -8,6 +8,7 @@ import static org.junit.Assert.assertTrue;
 import com.obddroid.connection.ConnectionState;
 import com.obddroid.connection.VehicleStatus;
 import com.obddroid.services.VehicleManager;
+import com.obddroid.services.VehicleManagerOnlineDecodingTest;
 import com.obddroid.utils.VehicleData;
 
 import org.junit.After;
@@ -83,6 +84,15 @@ public class VehicleInfoFormatTest {
 
         vm.clearVehicle();
         assertEquals("Retrieving vehicle information...", VehicleInfoFormat.connectionLook(vm).status);
+    }
+
+    /** obd-78m3: the switch is the reason, not the VIN. */
+    @Test
+    public void withOnlineDecodingOffAnUnknownCarSaysSo() {
+        vm.setECUConnectionState(VehicleStatus.CONNECTED);
+        VehicleManagerOnlineDecodingTest.failWithTheSwitchOff(vm, TEST_VIN);
+        assertEquals("No details with online VIN decoding off • VIN: 109186",
+                VehicleInfoFormat.connectionLook(vm).status);
     }
 
     @Test

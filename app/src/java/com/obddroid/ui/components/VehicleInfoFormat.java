@@ -56,7 +56,12 @@ final class VehicleInfoFormat {
 
     /** The header for the connection as the manager knows it now, without a decoded vehicle. */
     static ConnectionLook connectionLook(VehicleManager vm) {
-        return connectionLook(isEcuConnected(vm), vm.hasVINRetrievalFailed(),
+        boolean ecuConnected = isEcuConnected(vm);
+        if (ecuConnected && !vm.hasVINRetrievalFailed() && vm.isMissingOnlineDecoding()) {
+            return new ConnectionLook("OBD", ORANGE, "ECU Connected",
+                    "No details with online VIN decoding off" + vinTail(vm.getCurrentVIN()), ORANGE);
+        }
+        return connectionLook(ecuConnected, vm.hasVINRetrievalFailed(),
                 vm.isVehicleInfoUnavailable(), vm.getCurrentVIN());
     }
 

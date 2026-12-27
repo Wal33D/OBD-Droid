@@ -12,9 +12,14 @@ import com.obddroid.R;
 import com.obddroid.ui.model.UiPreferences;
 import com.obddroid.ui.picker.PickerSettings;
 import com.obddroid.ui.valueviews.ScreenWindow;
+import com.obddroid.utils.FakeVinWeb;
+import com.obddroid.utils.OnlineVinDecoding;
 
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
@@ -26,6 +31,9 @@ import java.util.logging.Level;
  * of the entry in {@link SettingsCatalog}, and reads with the reader a screen uses.
  */
 public class SharedSettingKeysTest {
+
+    @Rule
+    public final TemporaryFolder folder = new TemporaryFolder();
 
     private final FakePrefs store = new FakePrefs();
     private final PreferenceValues settingsScreen = new SharedPreferenceValues(store);
@@ -83,6 +91,24 @@ public class SharedSettingKeysTest {
         assertFalse(UiPreferences.autoReconnect(store));
     }
 
+    /** obd-0xuo: the switch and the gate in front of the request to NHTSA agree. Invented VIN and answers. */
+    @Test
+    public void noVinGoesToNhtsaWhileTheSwitchIsOff() throws Exception {
+        String vin = "TESTVN00300000001"; // invented
+        SettingDefinition decodeOnline = entry(R.string.appset_decode_vin_online);
+        FakeVinWeb web = new FakeVinWeb(folder.newFile());
+        PreferenceValues screen = new SharedPreferenceValues(web.settings);
+        assertEquals("nothing stored", OnlineVinDecoding.DEFAULT, decodeOnline.defaultValue());
+
+        screen.putBoolean(decodeOnline.key(), false);
+        web.newDecoder().decode(vin);
+        assertEquals("off", Collections.emptyList(), web.requests);
+
+        screen.putBoolean(decodeOnline.key(), true);
+        web.newDecoder().decode(vin);
+        assertEquals("on again", Collections.singletonList(vin), web.requests);
+    }
+
     @Test
     public void eachSharedKeyHasOneName() {
         assertEquals("ui_immersive_mode", UiPreferences.KEY_IMMERSIVE);
@@ -92,6 +118,8 @@ public class SharedSettingKeysTest {
         assertEquals(UiPreferences.KEY_LOG_LEVEL, SettingKeys.LOGGING_LEVEL);
         assertEquals("auto_reconnect_on_startup", UiPreferences.KEY_AUTO_RECONNECT);
         assertEquals(UiPreferences.KEY_AUTO_RECONNECT, SettingKeys.AUTO_RECONNECT_ON_STARTUP);
+        assertEquals("decode_vin_online", OnlineVinDecoding.KEY);
+        assertEquals(OnlineVinDecoding.KEY, SettingKeys.DECODE_VIN_ONLINE);
     }
 
     /** In-memory SharedPreferences; an edit takes effect on apply() and commit(). */

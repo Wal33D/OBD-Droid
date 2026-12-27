@@ -47,6 +47,8 @@
     <string name="appset_measure_imperial">Imperial (mph, °F, psi, miles)</string>
     <string name="appset_immersive">Full-screen mode</string>
     <string name="appset_immersive_descr">Hide the status and navigation bars. Swipe from an edge to see them for a moment.</string>
+    <string name="appset_decode_vin_online">Decode VIN online</string>
+    <string name="appset_decode_vin_online_descr">On: the VIN goes to NHTSA, a US government service, for more details about the car. Off: the phone looks the car up by itself.</string>
 
     <!-- Connection -->
     <string name="appset_auto_reconnect">Reconnect at start</string>

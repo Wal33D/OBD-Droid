@@ -262,7 +262,7 @@ public class CsvLoggingService extends Service {
             if (directory == null) {
                 leaveForeground();
                 sendStatusBroadcast(STATUS_ERROR);
-                stopSelf();
+                endService();
                 return;
             }
 
@@ -331,6 +331,11 @@ public class CsvLoggingService extends Service {
         stopSelf(startId);
     }
 
+    /** Ends the service with its recording. Package-private for tests. */
+    void endService() {
+        stopSelf();
+    }
+
     /** The row and segment intervals count from now. Package-private for tests. */
     void startIntervals() {
         synchronized (lock) {
@@ -386,7 +391,7 @@ public class CsvLoggingService extends Service {
             announceFinished(new ArrayList<>(), status);
         }
 
-        stopSelf();
+        endService();
     }
 
     private void announceFinished(List<File> files, int status) {

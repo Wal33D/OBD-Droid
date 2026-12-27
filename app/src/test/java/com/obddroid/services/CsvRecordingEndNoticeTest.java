@@ -79,6 +79,33 @@ public class CsvRecordingEndNoticeTest {
                 recorder.told);
     }
 
+    /** Its notification would take the place of the running one, with the Stop button. */
+    @Test
+    public void theLateEndOfARecordingIsNotToldOverTheNextOne() {
+        store.put(DecodedValue.replayed(0x01, 0x0D, "value", "Speed", "", 0, 61, null, 0x7E8));
+        recorder.stopWithoutMainThread();
+        recorder.start();
+
+        recorder.pass(1_000); // the first one's end comes here
+
+        assertTrue(CsvLoggingState.isRecording());
+        assertEquals(1, folder.getRoot().list().length);
+        assertEquals(Collections.emptyList(), recorder.told);
+    }
+
+    @Test
+    public void theServiceEndsWithItsRecording() {
+        recorder.pass(1_000);
+        assertEquals(0, recorder.serviceEnds);
+        recorder.stop();
+        assertEquals("stopped", 1, recorder.serviceEnds);
+
+        recorder.start();
+        recorder.pass(60_000);
+        assertFalse(CsvLoggingState.isRecording());
+        assertEquals("paused by itself", 2, recorder.serviceEnds);
+    }
+
     @Test
     public void withNothingSavedTheTextSaysWhyItEnded() {
         assertEquals(R.string.csv_logging_auto_pause_message, CsvLoggingService.finishedEmptyText(PAUSED));

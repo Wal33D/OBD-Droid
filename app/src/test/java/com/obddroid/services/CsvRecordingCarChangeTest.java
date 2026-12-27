@@ -221,6 +221,39 @@ public class CsvRecordingCarChangeTest {
         assertFiles("0D_VALUE 61", "0D_VALUE 17 18", "0D_VALUE 5");
     }
 
+    /** The file is then the unknown car's, so the first car does not go on in it. */
+    @Test
+    public void theFirstCarBackAfterAnUnknownOneDoesNotGetIntoItsFile() throws IOException {
+        connect("one", CAR_A);
+        read(SPEED, 61);
+        loseConnection();
+        connect("two", null);
+        read(SPEED, 17);
+        recorder.pass(RecordedCar.VIN_WAIT_MS);
+        loseConnection();
+        connect("one", CAR_A);
+        read(SPEED, 62);
+
+        assertFiles("0D_VALUE 61", "0D_VALUE 17", "0D_VALUE 62");
+    }
+
+    /** The minute counts from the unknown car's last reading, not from that of the car before it. */
+    @Test
+    public void aShortDropoutOfAnUnknownCarStaysInItsFile() throws IOException {
+        connect("one", CAR_A);
+        read(SPEED, 61);
+        loseConnection();
+        recorder.pass(RecordedCar.SAME_ADAPTER_MS - RecordedCar.VIN_WAIT_MS);
+        connect("two", null);
+        read(SPEED, 17);
+        recorder.pass(RecordedCar.VIN_WAIT_MS);
+        loseConnection();
+        connect("two", null);
+        read(SPEED, 18);
+
+        assertFiles("0D_VALUE 61", "0D_VALUE 17 18");
+    }
+
     @Test
     public void readingsThatStillWaitWhenTheConnectionEndsGetTheirFile() throws IOException {
         connect("one", CAR_A);

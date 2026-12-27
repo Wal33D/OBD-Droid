@@ -66,7 +66,7 @@ public class CsvRecordingNoStorageTest {
     public void storageThatWentAwayEndsTheServiceOnlyAfterItWasInTheForeground() {
         new Recorder().onStartCommand(new StartCommand(), 0, 1);
         assertEquals(Arrays.asList("enter foreground", "leave foreground",
-                "status " + CsvLoggingService.STATUS_ERROR), events);
+                "status " + CsvLoggingService.STATUS_ERROR, "end service"), events);
         assertFalse(CsvLoggingState.isRecording());
         assertFalse(LinkService.get().liveDataUsers().isNeeded());
     }
@@ -147,6 +147,11 @@ public class CsvRecordingNoStorageTest {
         @Override
         void leaveForeground() {
             events.add("leave foreground");
+        }
+
+        @Override
+        void endService() {
+            events.add("end service");
         }
 
         @Override

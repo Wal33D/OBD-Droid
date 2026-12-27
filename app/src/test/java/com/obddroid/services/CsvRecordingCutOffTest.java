@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Service;
+import android.content.Intent;
 
 import com.obddroid.R;
 import com.obddroid.connection.LinkService;
@@ -80,6 +81,19 @@ public class CsvRecordingCutOffTest {
         appIsEnded();
         recorder.onStartCommand(null, 0, 1);
         assertEquals("told once", 1, notices.size());
+    }
+
+    /** Else the driver would hear of the cut-off only when the app is opened the next time. */
+    @Test
+    public void androidIsAskedToStartTheServiceOfARecordingAgain() {
+        recorder.stop();
+        Intent start = new Intent() {
+            @Override
+            public String getAction() {
+                return CsvLoggingService.ACTION_START;
+            }
+        };
+        assertEquals(Service.START_STICKY, recorder.onStartCommand(start, 0, 3));
     }
 
     @Test

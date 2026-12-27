@@ -224,7 +224,11 @@ public class FuelEconomyActivity extends AppCompatActivity {
         tankCapacity.promptIfNeeded();
     }
 
-    /** The units of the Units setting, which can change while this screen is in the background. */
+    /** Takes the Units setting, which can change while this screen is in the background. Package-private for tests. */
+    void applyUnits() {
+        views.setUnits(units());
+    }
+
     private FuelUnits units() {
         return FuelUnits.of(LiveValues.unitSystem(this));
     }
@@ -258,7 +262,7 @@ public class FuelEconomyActivity extends AppCompatActivity {
         super.onResume();
         log.info("=== FuelEconomyActivity onResume() ===");
 
-        views.setUnits(units());
+        applyUnits();
 
         // Always request live data polling to ensure OBD data is being collected,
         // even when values are stored already (e.g. when navigating from LiveDataActivity).

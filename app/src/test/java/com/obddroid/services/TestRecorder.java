@@ -30,6 +30,8 @@ class TestRecorder extends CsvLoggingService {
     final List<String> told = new ArrayList<>();
     /** The commands after which the service ended itself, if no newer one came. */
     final List<Integer> endedAfter = new ArrayList<>();
+    /** How often the service ended itself with a recording, or because none could start. */
+    int serviceEnds;
     final VirtualClock time = new VirtualClock(5_000);
     /** How many more bytes the storage takes. */
     long space = Long.MAX_VALUE;
@@ -161,6 +163,11 @@ class TestRecorder extends CsvLoggingService {
     @Override
     void endUnlessStartedAgain(int startId) {
         endedAfter.add(startId);
+    }
+
+    @Override
+    void endService() {
+        serviceEnds++;
     }
 
     @Override

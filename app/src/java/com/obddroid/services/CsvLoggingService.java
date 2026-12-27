@@ -98,7 +98,8 @@ public class CsvLoggingService extends Service {
     static final int STATUS_CUT_OFF = 6;
 
     private static final String CHANNEL_ID = "csv_logging";
-    private static final int NOTIFICATION_ID = 3433;
+    /** Package-private for tests. */
+    static final int NOTIFICATION_ID = 3433;
     /** Its own, so that a recording started right after does not take its place. */
     private static final int CUT_OFF_NOTIFICATION_ID = 3434;
     private static final int SHARE_FINISHED_REQUEST = 201;
@@ -262,7 +263,7 @@ public class CsvLoggingService extends Service {
             if (directory == null) {
                 leaveForeground();
                 sendStatusBroadcast(STATUS_ERROR);
-                stopSelf();
+                endService();
                 return;
             }
 
@@ -331,6 +332,11 @@ public class CsvLoggingService extends Service {
         stopSelf(startId);
     }
 
+    /** Ends the service with its recording. Package-private for tests. */
+    void endService() {
+        stopSelf();
+    }
+
     /** The row and segment intervals count from now. Package-private for tests. */
     void startIntervals() {
         synchronized (lock) {
@@ -386,7 +392,7 @@ public class CsvLoggingService extends Service {
             announceFinished(new ArrayList<>(), status);
         }
 
-        stopSelf();
+        endService();
     }
 
     private void announceFinished(List<File> files, int status) {
@@ -682,18 +688,36 @@ public class CsvLoggingService extends Service {
 
     /** Package-private for tests. */
     void showFinishedNotification(List<File> files, int status) {
-        showNotification(finishedNotification(this, files, status, SHARE_FINISHED_REQUEST));
+        showFinishedNotification(this, files, status);
     }
 
     /** For {@link CutOffRecording}. The channel is there: the recording that was cut off made it. */
     static void showCutOffNotification(Context context, List<File> files) {
-        showNotification(context, CUT_OFF_NOTIFICATION_ID,
-                finishedNotification(context, files, STATUS_CUT_OFF, SHARE_CUT_OFF_REQUEST));
+        showFinishedNotification(context, files, STATUS_CUT_OFF);
     }
 
-    /** @param shareRequest one for each notification that can be there at the same time as others */
-    private static Notification finishedNotification(Context context, List<File> files, int status,
-                                                     int shareRequest) {
+    private static void showFinishedNotification(Context context, List<File> files, int status) {
+        showNotification(context, finishedNotificationId(status), finishedNotification(context, files, status));
+    }
+
+    /** Where the notification of a recording that ended with this status goes. */
+    static int finishedNotificationId(int status) {
+        return status == STATUS_CUT_OFF ? CUT_OFF_NOTIFICATION_ID : NOTIFICATION_ID;
+    }
+
+    /** Each notification that can be there at the same time as others needs its own, to share its own files. */
+    static int shareRequest(int status) {
+        return status == STATUS_CUT_OFF ? SHARE_CUT_OFF_REQUEST : SHARE_FINISHED_REQUEST;
+    }
+
+    /** As {@link #shareIntent}, for those of the files that are there; null without one. */
+    @Nullable
+    static Intent shareWhatIsThere(Context context, List<File> files) {
+        List<File> there = shareable(files);
+        return there.isEmpty() ? null : shareIntent(context, there);
+    }
+
+    private static Notification finishedNotification(Context context, List<File> files, int status) {
         Intent openIntent = new Intent(context, MainActivity.class);
         openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent contentIntent = PendingIntent.getActivity(
@@ -724,15 +748,15 @@ public class CsvLoggingService extends Service {
             .setSmallIcon(R.drawable.ic_csv_24)
             .setContentIntent(contentIntent)
             .setAutoCancel(true);
-        List<File> shareable = shareable(files);
-        if (!shareable.isEmpty()) {
+        Intent share = shareWhatIsThere(context, files);
+        if (share != null) {
             notification.addAction(
                 R.drawable.ic_share_24,
                 context.getString(R.string.csv_logging_share),
                 PendingIntent.getActivity(
                     context,
-                    shareRequest,
-                    shareIntent(context, shareable),
+                    shareRequest(status),
+                    share,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
                 )
             );
@@ -758,13 +782,18 @@ public class CsvLoggingService extends Service {
         broadcast.putExtra(EXTRA_STATUS, status);
         if (fileName != null) {
             broadcast.putExtra(EXTRA_FILE_NAME, fileName);
-            ArrayList<String> paths = new ArrayList<>();
-            for (File file : shareable(files)) {
-                paths.add(file.getPath());
-            }
-            broadcast.putStringArrayListExtra(EXTRA_FILE_PATHS, paths);
+            broadcast.putStringArrayListExtra(EXTRA_FILE_PATHS, sharePaths(files));
         }
         context.sendBroadcast(broadcast);
+    }
+
+    /** What an open screen is given to offer for Share. Package-private for tests. */
+    static ArrayList<String> sharePaths(List<File> files) {
+        ArrayList<String> paths = new ArrayList<>();
+        for (File file : shareable(files)) {
+            paths.add(file.getPath());
+        }
+        return paths;
     }
 
     // ========== NESTED CLASSES ==========

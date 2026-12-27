@@ -290,8 +290,8 @@ public class TrackModeActivity extends AppCompatActivity implements
         btnEndSession.setOnClickListener(v -> endSession());
     }
 
-    /** Takes the Units setting, which can change while this screen is in the background. */
-    private void applyUnits() {
+    /** Takes the Units setting, which can change while this screen is in the background. Package-private for tests. */
+    void applyUnits() {
         unitSystem = LiveValues.unitSystem(this);
         String unit = TrackText.speedUnit(unitSystem);
         TextView speedUnit = findViewById(R.id.tv_speed_unit);

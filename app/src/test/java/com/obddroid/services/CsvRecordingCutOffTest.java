@@ -2,9 +2,11 @@ package com.obddroid.services;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Service;
+import android.content.Intent;
 
 import com.obddroid.R;
 import com.obddroid.connection.LinkService;
@@ -80,6 +82,19 @@ public class CsvRecordingCutOffTest {
         appIsEnded();
         recorder.onStartCommand(null, 0, 1);
         assertEquals("told once", 1, notices.size());
+    }
+
+    /** Else the driver would hear of the cut-off only when the app is opened the next time. */
+    @Test
+    public void androidIsAskedToStartTheServiceOfARecordingAgain() {
+        recorder.stop();
+        Intent start = new Intent() {
+            @Override
+            public String getAction() {
+                return CsvLoggingService.ACTION_START;
+            }
+        };
+        assertEquals(Service.START_STICKY, recorder.onStartCommand(start, 0, 3));
     }
 
     @Test
@@ -190,6 +205,19 @@ public class CsvRecordingCutOffTest {
         int cutOff = CsvLoggingService.STATUS_CUT_OFF;
         assertEquals(R.string.csv_logging_cut_off, CsvLoggingService.finishedText(cutOff));
         assertEquals(R.plurals.csv_logging_cut_off_files, CsvLoggingService.finishedFilesText(cutOff));
+    }
+
+    /** The next recording may already run, or have ended, when the driver sees the notice. */
+    @Test
+    public void theNoticeAndItsShareButtonAreNotThoseOfAnotherRecording() {
+        int cutOff = CsvLoggingService.STATUS_CUT_OFF;
+        assertNotEquals(CsvLoggingService.NOTIFICATION_ID, CsvLoggingService.finishedNotificationId(cutOff));
+        for (int status : new int[]{CsvLoggingService.STATUS_STOPPED, CsvLoggingService.STATUS_AUTO_PAUSED,
+                CsvLoggingService.STATUS_STORAGE_FAILED}) {
+            assertEquals("takes the place of the running one's", CsvLoggingService.NOTIFICATION_ID,
+                    CsvLoggingService.finishedNotificationId(status));
+            assertNotEquals(CsvLoggingService.shareRequest(cutOff), CsvLoggingService.shareRequest(status));
+        }
     }
 
     /** The storage is full for the mark too, so it cannot be forgotten by writing (obd-yh39). */

@@ -18,7 +18,10 @@ import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 
-/** Track Mode gives the polling up when it closes, but not a recording's (obd-85fd, obd-zfce). */
+/**
+ * Track Mode starts the polling when it opens and gives it up when it closes, but not a recording's
+ * (obd-85fd, obd-zfce).
+ */
 public class TrackModePollingTest {
 
     @Rule
@@ -33,8 +36,8 @@ public class TrackModePollingTest {
     public void open() {
         link = FakeLink.install(FakePhone.PHONE);
         page = new Page();
-        users.begin(page);
-        link.startLiveData();
+        page.onResume();
+        assertTrue("asked for by the screen", link.polling);
     }
 
     @After
@@ -83,6 +86,10 @@ public class TrackModePollingTest {
             lapTimingManager = new LapTimingManager();
             screenRecording = new ScreenRecording(null) {
                 @Override
+                public void onShown() {
+                }
+
+                @Override
                 public void onHidden() {
                 }
 
@@ -95,6 +102,10 @@ public class TrackModePollingTest {
         @Override
         public ViewModelStore getViewModelStore() {
             return viewModels;
+        }
+
+        @Override
+        void applyUnits() {
         }
 
         @Override

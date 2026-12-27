@@ -89,6 +89,24 @@ public class LiveDataRecordingEntryTest {
     }
 
     @Test
+    public void theMenuNamesTheEntryWheneverItIsDrawn() {
+        RecordingSwitch.set(true);
+        page.onPrepareOptionsMenu(menu);
+        assertEquals(R.string.live_data_stop_recording, title);
+    }
+
+    @Test
+    public void theMenuIsDrawnAgainWhenTheScreenIsBackAndWhenARecordingStartsOrEnds() {
+        page.onResume();
+        assertEquals("one may have started or ended meanwhile", 1, page.menuRedraws);
+
+        page.receiver.onReceive(null, new RecordingStatus(CsvLoggingService.STATUS_STARTED));
+        assertEquals(2, page.menuRedraws);
+        page.receiver.onReceive(null, new RecordingStatus(CsvLoggingService.STATUS_STOPPED));
+        assertEquals(3, page.menuRedraws);
+    }
+
+    @Test
     public void theEntryIsInTheLiveDataMenu() throws Exception {
         File file = new File("src/main/res/menu/menu_live_data.xml");
         if (!file.exists()) {

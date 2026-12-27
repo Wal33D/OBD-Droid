@@ -19,7 +19,10 @@ import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 
-/** Fuel Economy gives the polling up when it closes, but not a recording's (obd-85fd, obd-zfce). */
+/**
+ * Fuel Economy starts the polling when it opens and gives it up when it closes, but not a recording's
+ * (obd-85fd, obd-zfce).
+ */
 public class FuelEconomyPollingTest {
 
     @Rule
@@ -34,8 +37,8 @@ public class FuelEconomyPollingTest {
     public void open() {
         link = FakeLink.install(FakePhone.PHONE);
         page = new Page();
-        users.begin(page);
-        link.startLiveData();
+        page.onResume();
+        assertTrue("asked for by the screen", link.polling);
     }
 
     @After
@@ -87,6 +90,10 @@ public class FuelEconomyPollingTest {
         @Override
         public ViewModelStore getViewModelStore() {
             return viewModels;
+        }
+
+        @Override
+        void applyUnits() {
         }
 
         @Override

@@ -69,10 +69,13 @@ public class SecurityConfigTest {
         assertEquals(com.obddroid.utils.SecurePreferences.PREFS_NAME + ".xml", SECURE_PREFS_FILE);
     }
 
-    /** Another phone would say that a recording was cut off which it never had (obd-a1rm). */
+    /**
+     * Another phone would say that a recording was cut off which it never had (obd-a1rm). The app
+     * still reads these settings of its older versions (obd-yh39).
+     */
     @Test
     public void theFilesOfARunningRecordingAreNotCarriedToAnotherPhone() throws Exception {
-        assertExcludedEverywhere(com.obddroid.services.CutOffRecording.PREFS_NAME + ".xml");
+        assertExcludedEverywhere(com.obddroid.services.CutOffRecording.OLD_PREFS_NAME + ".xml");
     }
 
     private static void assertExcludedEverywhere(String prefsFile) throws Exception {

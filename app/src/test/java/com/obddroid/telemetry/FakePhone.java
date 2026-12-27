@@ -10,7 +10,10 @@ import android.location.FakeLocationManager;
 
 import com.obddroid.connection.MemoryPreferences;
 
+import java.io.File;
 import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.nio.file.Files;
 
 /**
  * What the GPS and motion managers need of a phone, in memory, for JVM tests. There is only
@@ -22,6 +25,7 @@ public final class FakePhone extends ContextWrapper {
     public final FakeLocationManager location = new FakeLocationManager();
     public final FakeSensorManager sensors = new FakeSensorManager();
     private final SharedPreferences preferences = new MemoryPreferences();
+    private File noBackup;
     public int locationPermission = PackageManager.PERMISSION_GRANTED;
 
     private FakePhone() {
@@ -44,6 +48,20 @@ public final class FakePhone extends ContextWrapper {
     @Override
     public SharedPreferences getSharedPreferences(String name, int mode) {
         return preferences;
+    }
+
+    /** A folder on the disk, made for this run of the tests. */
+    @Override
+    public synchronized File getNoBackupFilesDir() {
+        if (noBackup == null) {
+            try {
+                noBackup = Files.createTempDirectory("fake-phone").toFile();
+            } catch (IOException e) {
+                throw new AssertionError(e);
+            }
+            noBackup.deleteOnExit();
+        }
+        return noBackup;
     }
 
     @Override

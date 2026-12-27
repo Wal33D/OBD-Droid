@@ -186,6 +186,9 @@ public class CsvLoggingService extends Service {
                     CsvLoggingState.incrementDataRow();
                     lastSaved = now;
                 }
+                if (car.waitIsOver(now)) {
+                    stopWaitingForVinLocked(); // the car may have gone silent, but the phone's sensors go on
+                }
                 if (segment != null && segment.size() > 0 && now - lastWritten >= MAX_SEGMENT_TIMEOUT_MS) {
                     writeSegmentLocked();
                 }

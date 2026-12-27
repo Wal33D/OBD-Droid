@@ -6,10 +6,7 @@ import android.database.sqlite.SQLiteDatabase;
 import android.util.Log;
 
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.HashMap;
@@ -140,7 +137,6 @@ public class NhtsaOfflineVINDecoder {
         this.context = context.getApplicationContext();
         this.rows = this::readRows;
         this.currentYear = Math.max(LEAST_CURRENT_YEAR, Calendar.getInstance().get(Calendar.YEAR));
-        initDatabase();
     }
 
     /** For tests: decodes with the given tables, in the given year. */
@@ -164,50 +160,62 @@ public class NhtsaOfflineVINDecoder {
         return result;
     }
 
+    /** Opens the database if it is not open; the first time this copies 68 MB, so not on the main thread. */
+    void open() {
+        synchronized (databaseLock) {
+            if (context != null && (database == null || !database.isOpen())) {
+                initDatabase();
+            }
+        }
+    }
+
     /**
-     * Initialize database - copy from assets if needed
+     * Open the database - copied from assets first if it is missing or cannot be read
      */
     private void initDatabase() {
+        File dbFile = context.getDatabasePath(DB_NAME);
+        DatabaseFile.Source bundled = () -> context.getAssets().open("databases/" + DB_NAME);
         try {
-            File dbFile = context.getDatabasePath(DB_NAME);
-
-            // Copy database from assets if it doesn't exist
-            if (!dbFile.exists()) {
-                DebugLog.d(TAG, "Copying vPIC database from assets...");
-                copyDatabaseFromAssets(dbFile);
+            if (DatabaseFile.ensure(dbFile, bundled)) {
+                DatabaseUpdateManager.forgetInstalledUpdate(context);
                 DebugLog.d(TAG, "✓ Database copied successfully");
             }
-
-            // Open database in read-only mode
-            database = SQLiteDatabase.openDatabase(
-                    dbFile.getAbsolutePath(),
-                    null,
-                    SQLiteDatabase.OPEN_READONLY
-            );
-
+            database = openChecked(dbFile);
+            if (database == null) {
+                DatabaseFile.write(dbFile, bundled);
+                DatabaseUpdateManager.forgetInstalledUpdate(context);
+                database = openChecked(dbFile);
+            }
+            if (database == null) {
+                Log.e(TAG, "The vPIC database cannot be read, also after a new copy");
+                return;
+            }
+            // Left by an update that an earlier version of the app did not finish
+            new File(dbFile.getPath() + ".backup").delete();
             DebugLog.d(TAG, "✓ vPIC database opened: " + dbFile.length() + " bytes");
-
         } catch (IOException e) {
             Log.e(TAG, "Failed to initialize database", e);
         }
     }
 
-    /**
-     * Copy database from assets to app database directory
-     */
-    private void copyDatabaseFromAssets(File dbFile) throws IOException {
-        dbFile.getParentFile().mkdirs();
-
-        try (InputStream input = context.getAssets().open("databases/" + DB_NAME);
-             OutputStream output = new FileOutputStream(dbFile)) {
-
-            byte[] buffer = new byte[8192];
-            int length;
-            while ((length = input.read(buffer)) > 0) {
-                output.write(buffer, 0, length);
+    /** Opens the database read-only, or returns null if a small query fails on it. */
+    private static SQLiteDatabase openChecked(File dbFile) {
+        SQLiteDatabase opened = null;
+        try {
+            opened = SQLiteDatabase.openDatabase(dbFile.getAbsolutePath(), null, SQLiteDatabase.OPEN_READONLY);
+            try (Cursor cursor = opened.rawQuery(
+                    "SELECT 1 FROM Wmi JOIN Wmi_VinSchema ON WmiId = Wmi.Id LIMIT 1", null)) {
+                if (cursor.moveToFirst()) {
+                    return opened;
+                }
             }
-            output.flush();
+        } catch (SQLException e) {
+            Log.w(TAG, "The vPIC database cannot be read: " + e.getMessage());
         }
+        if (opened != null) {
+            opened.close();
+        }
+        return null;
     }
 
     /**
@@ -228,10 +236,7 @@ public class NhtsaOfflineVINDecoder {
         }
 
         synchronized (databaseLock) {
-            if (context != null && (database == null || !database.isOpen())) {
-                DebugLog.d(TAG, "Database not open, initializing...");
-                initDatabase();
-            }
+            open();
 
             try {
             // Extract components

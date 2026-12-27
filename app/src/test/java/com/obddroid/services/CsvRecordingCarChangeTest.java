@@ -205,6 +205,43 @@ public class CsvRecordingCarChangeTest {
         }
     }
 
+    /** The timer writes every ten seconds, but not what may be another car's (obd-v60a). */
+    @Test
+    public void aSegmentThatFallsDueDuringTheWaitDoesNotPutTheSecondCarInTheFirstOnesFile() throws IOException {
+        connect("one", CAR_A);
+        read(SPEED, 61);
+        recorder.pass(10_000);
+        assertEquals("the ten seconds count from here", 1, recorder.writer.files().size());
+        loseConnection();
+        recorder.pass(9_000);
+        connect("two", null);
+        read(SPEED, 17);
+        recorder.pass(2_000);
+        vehicles.setVIN(CAR_B);
+        read(SPEED, 18);
+
+        assertFiles("0D_VALUE 61", "0D_VALUE 17 18");
+    }
+
+    /** The wait counts from the first reading that waits, not from the newest (obd-v60a). */
+    @Test
+    public void aCarThatKeepsSendingAndGivesNoVinIsRecorded() throws IOException {
+        connect("one", CAR_A);
+        read(SPEED, 61);
+        loseConnection();
+        connect("two", null);
+        StringBuilder second = new StringBuilder("0D_VALUE");
+        for (int speed = 1; speed <= 90; speed++) {
+            read(SPEED, speed);
+            passSeconds(1);
+            second.append(' ').append(speed);
+            assertTrue("ended after reading " + speed, CsvLoggingState.isRecording());
+        }
+        assertEquals("written while it runs, not only at the end", 2, recorder.writer.files().size());
+
+        assertFiles("0D_VALUE 61", second.toString());
+    }
+
     @Test
     public void withoutTheVinTheWaitEndsAndTheReadingsGetTheirFile() throws IOException {
         connect("one", CAR_A);

@@ -31,7 +31,6 @@ import com.obddroid.utils.SystemBarColors;
 import com.obddroid.utils.VehicleData;
 
 import java.io.IOException;
-import java.io.StringWriter;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -400,49 +399,9 @@ public class VehicleInfoActivity extends AppCompatActivity {
         try {
             String timestamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
             String filename = "vehicle_info_" + vin + "_" + timestamp + ".csv";
-            // Built in memory, then saved through MediaStore (Documents/OBD-Droid) on Android 10+.
-            StringWriter writer = new StringWriter();
-
-            // CSV Header
-            writer.append("Field,Value\n");
-
-            // Vehicle Identification
-            writer.append("VIN,\"").append(escape(vin)).append("\"\n");
-            if (!TextUtils.isEmpty(data.manufacturer)) writer.append("Manufacturer,\"").append(escape(data.manufacturer)).append("\"\n");
-            if (!TextUtils.isEmpty(data.model)) writer.append("Model,\"").append(escape(data.model)).append("\"\n");
-            if (!TextUtils.isEmpty(data.modelYear)) writer.append("Year,\"").append(escape(data.modelYear)).append("\"\n");
-            if (!TextUtils.isEmpty(data.series)) writer.append("Series,\"").append(escape(data.series)).append("\"\n");
-            if (!TextUtils.isEmpty(data.trim)) writer.append("Trim,\"").append(escape(data.trim)).append("\"\n");
-
-            // Body & Structure
-            if (!TextUtils.isEmpty(data.bodyClass)) writer.append("Body Class,\"").append(escape(data.bodyClass)).append("\"\n");
-            if (!TextUtils.isEmpty(data.vehicleType)) writer.append("Vehicle Type,\"").append(escape(data.vehicleType)).append("\"\n");
-            if (!TextUtils.isEmpty(data.doors)) writer.append("Doors,\"").append(escape(data.doors)).append("\"\n");
-            if (!TextUtils.isEmpty(data.wheelBase)) writer.append("Wheelbase,\"").append(escape(data.wheelBase)).append(" inches\"\n");
-
-            // Engine
-            if (!TextUtils.isEmpty(data.engineModel)) writer.append("Engine Model,\"").append(escape(data.engineModel)).append("\"\n");
-            if (!TextUtils.isEmpty(data.engineConfiguration)) writer.append("Configuration,\"").append(escape(data.engineConfiguration)).append("\"\n");
-            if (!TextUtils.isEmpty(data.displacementL)) writer.append("Displacement,\"").append(escape(data.displacementL)).append("L\"\n");
-            if (!TextUtils.isEmpty(data.engineCylinders)) writer.append("Cylinders,\"").append(escape(data.engineCylinders)).append("\"\n");
-            if (!TextUtils.isEmpty(data.engineBrakeHp)) writer.append("Horsepower,\"").append(escape(data.engineBrakeHp)).append(" hp\"\n");
-            if (!TextUtils.isEmpty(data.fuelTypePrimary)) writer.append("Fuel Type,\"").append(escape(data.fuelTypePrimary)).append("\"\n");
-
-            // Drivetrain
-            if (!TextUtils.isEmpty(data.transmissionStyle)) writer.append("Transmission,\"").append(escape(data.transmissionStyle)).append("\"\n");
-            if (!TextUtils.isEmpty(data.driveType)) writer.append("Drive Type,\"").append(escape(data.driveType)).append("\"\n");
-
-            // Manufacturing
-            if (!TextUtils.isEmpty(data.plantCountry)) writer.append("Plant Country,\"").append(escape(data.plantCountry)).append("\"\n");
-            if (!TextUtils.isEmpty(data.plantCity)) writer.append("Plant City,\"").append(escape(data.plantCity)).append("\"\n");
-            if (!TextUtils.isEmpty(data.plantState)) writer.append("Plant State,\"").append(escape(data.plantState)).append("\"\n");
-
-            // Metadata
-            if (!TextUtils.isEmpty(data.dataSource)) writer.append("Data Source,\"").append(escape(data.dataSource)).append("\"\n");
-
-            writer.flush();
-            writer.close();
-            ReportFileWriter.writeText(this, filename, ReportFileWriter.MIME_CSV, writer.toString());
+            // Saved through MediaStore (Documents/OBD-Droid) on Android 10+.
+            ReportFileWriter.writeText(this, filename, ReportFileWriter.MIME_CSV,
+                    VehicleInfoCsv.of(vin, data, LiveValues.unitSystem(this)));
 
             showSnackbar("Saved to Documents/OBD-Droid/" + filename, SnackbarHelper.MessageType.SUCCESS);
         } catch (IOException e) {
@@ -469,14 +428,6 @@ public class VehicleInfoActivity extends AppCompatActivity {
             Log.e(TAG, "Error exporting JSON", e);
             showSnackbar("Failed to export JSON: " + e.getMessage(), SnackbarHelper.MessageType.ERROR);
         }
-    }
-
-    /**
-     * Escape CSV special characters
-     */
-    private String escape(String value) {
-        if (value == null) return "";
-        return value.replace("\"", "\"\"");
     }
 
     /**

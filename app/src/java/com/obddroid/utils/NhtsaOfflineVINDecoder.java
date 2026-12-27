@@ -70,7 +70,6 @@ public class NhtsaOfflineVINDecoder {
     private static final int ELEMENT_SERIES = 34;
     private static final int ELEMENT_TRANSMISSION_STYLE = 37;
     private static final int ELEMENT_TRIM = 38;
-    private static final int ELEMENT_VEHICLE_TYPE = 39;
     private static final int ELEMENT_VALVETRAIN = 62;
     private static final int ELEMENT_TRANSMISSION_SPEEDS = 63;
     private static final int ELEMENT_ENGINE_CONFIGURATION = 64;
@@ -240,14 +239,7 @@ public class NhtsaOfflineVINDecoder {
             Integer year = modelYear(vin);
             DebugLog.d(TAG, "Extracted - WMI: " + wmi + ", Year: " + year);
 
-            // Query database for make/manufacturer
-            queryMakeAndManufacturer(wmi, info);
-
-            // If Make is null but we have a manufacturer, try to extract make from manufacturer name
-            if (info.make == null && info.manufacturer != null) {
-                info.make = extractMakeFromManufacturer(info.manufacturer);
-                DebugLog.d(TAG, "Extracted make from manufacturer: " + info.make);
-            }
+            queryManufacturer(wmi, info);
 
             // Set model year
             if (year != null) {
@@ -255,9 +247,9 @@ public class NhtsaOfflineVINDecoder {
             }
 
             // Try to get detailed info using VIN schema patterns
-            if (year != null) {
-                queryVinSchemaDetails(vin, wmi, year, info);
-            }
+            String modelId = year != null ? queryVinSchemaDetails(vin, wmi, year, info) : null;
+
+            info.make = findMake(wmi, modelId, info.manufacturer);
 
             // Valid if we have either make or manufacturer
             info.valid = (info.make != null || info.manufacturer != null);
@@ -276,37 +268,52 @@ public class NhtsaOfflineVINDecoder {
     }
 
     /**
-     * Query make and manufacturer from WMI
+     * Query manufacturer, country and vehicle type from WMI
      */
-    private void queryMakeAndManufacturer(String wmi, VehicleInfo info) {
-        String query = "SELECT m.Name, mfr.Name, c.Name " +
-                      "FROM Wmi w " +
-                      "LEFT JOIN Make m ON w.MakeId = m.Id " +
-                      "LEFT JOIN Manufacturer mfr ON w.ManufacturerId = mfr.Id " +
-                      "LEFT JOIN Country c ON w.CountryId = c.Id " +
-                      "WHERE w.Wmi = ? LIMIT 1";
-
-        DebugLog.d(TAG, "Querying database for WMI: " + wmi);
-        try {
-            List<String[]> found = rows.query(query, wmi);
-            if (!found.isEmpty()) {
-                info.make = found.get(0)[0];
-                info.manufacturer = found.get(0)[1];
-                info.plantCountry = found.get(0)[2];
-                DebugLog.d(TAG, "✓ Found: Make=" + info.make + ", Mfr=" + info.manufacturer + ", Country=" + info.plantCountry);
-            } else {
-                Log.w(TAG, "✗ WMI '" + wmi + "' not found in database");
-            }
-        } catch (SQLException | IllegalStateException e) {
-            Log.e(TAG, "Error querying make for WMI '" + wmi + "': " + e.getMessage(), e);
+    private void queryManufacturer(String wmi, VehicleInfo info) {
+        List<String[]> found = rows.query("SELECT mfr.Name, c.Name, t.Name "
+                + "FROM Wmi w "
+                + "LEFT JOIN Manufacturer mfr ON w.ManufacturerId = mfr.Id "
+                + "LEFT JOIN Country c ON w.CountryId = c.Id "
+                + "LEFT JOIN VehicleType t ON w.VehicleTypeId = t.Id "
+                + "WHERE w.Wmi = ? LIMIT 1", wmi);
+        if (found.isEmpty()) {
+            Log.w(TAG, "✗ WMI '" + wmi + "' not found in database");
+            return;
         }
+        info.manufacturer = found.get(0)[0];
+        info.plantCountry = found.get(0)[1];
+        info.vehicleType = found.get(0)[2];
+    }
+
+    /**
+     * The make of a manufacturer code. One code can stand for several makes (Jeep, Ram and Dodge share
+     * theirs); then the model decides, and without one the make stays open. Only a code vPIC lists no
+     * make for gets it from the manufacturer's name.
+     */
+    private String findMake(String wmi, String modelId, String manufacturer) {
+        List<String[]> makes = rows.query("SELECT DISTINCT m.Name FROM Wmi w "
+                + "JOIN Wmi_Make wm ON wm.WmiId = w.Id JOIN Make m ON m.Id = wm.MakeId WHERE w.Wmi = ?", wmi);
+        if (makes.size() > 1 && modelId != null) {
+            makes = rows.query("SELECT DISTINCT m.Name FROM Wmi w "
+                    + "JOIN Wmi_Make wm ON wm.WmiId = w.Id JOIN Make m ON m.Id = wm.MakeId "
+                    + "JOIN Make_Model mm ON mm.MakeId = m.Id WHERE w.Wmi = ? AND mm.ModelId = ?", wmi, modelId);
+        } else if (makes.isEmpty()) {
+            makes = rows.query("SELECT m.Name FROM Wmi w JOIN Make m ON m.Id = w.MakeId WHERE w.Wmi = ?", wmi);
+            if (makes.isEmpty()) {
+                return extractMakeFromManufacturer(manufacturer);
+            }
+        }
+        return makes.size() == 1 ? makes.get(0)[0] : null;
     }
 
     /**
      * Query detailed vehicle info using VIN schema patterns. A manufacturer code and year usually has
      * several schemas: some for one model line each, others for the plant or the weight class of all.
+     *
+     * @return the id of the model, or null if none was found
      */
-    private void queryVinSchemaDetails(String vin, String wmi, int year, VehicleInfo info) {
+    private String queryVinSchemaDetails(String vin, String wmi, int year, VehicleInfo info) {
         List<String[]> matching = new ArrayList<>();
         Set<String> schemasOfModels = new HashSet<>();
         for (String[] row : rows.query("SELECT ElementId, Keys, AttributeId, VinSchemaId FROM Pattern "
@@ -344,6 +351,7 @@ public class NhtsaOfflineVINDecoder {
         }
         info.model = nameOf("Model", model);
         readAttributes(matches, info);
+        return model;
     }
 
     /** The values the best matching patterns give, by element id. */
@@ -377,7 +385,6 @@ public class NhtsaOfflineVINDecoder {
 
         info.bodyClass = nameOf("BodyStyle", matches.value(ELEMENT_BODY_CLASS));
         info.bodyStyle = info.bodyClass;
-        info.vehicleType = nameOf("VehicleType", matches.value(ELEMENT_VEHICLE_TYPE));
         info.doors = matches.value(ELEMENT_DOORS);
         info.wheelBase = matches.value(ELEMENT_WHEELBASE_INCHES);
         info.gvwr = nameOf("GrossVehicleWeightRating", matches.value(ELEMENT_GVWR));

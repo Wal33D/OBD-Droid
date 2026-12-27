@@ -54,17 +54,25 @@ public final class CsvLoggingUiCoordinator {
                 case CsvLoggingService.STATUS_STOPPED:
                     notifier.showToggle(false, R.string.csv_logging_stopped);
                     if (fileName != null && !fileName.isEmpty()) {
-                        showFinished(intent, host.getString(R.string.csv_logging_finished_text, fileName),
+                        showFinished(intent, host.getString(CsvLoggingService.finishedText(status), fileName),
                             SnackbarHelper.MessageType.SUCCESS);
                     }
                     break;
                 case CsvLoggingService.STATUS_AUTO_PAUSED:
                     // One message: a second one would take the place of the first at once
                     if (fileName != null && !fileName.isEmpty()) {
-                        showFinished(intent, host.getString(R.string.csv_logging_auto_paused, fileName),
+                        showFinished(intent, host.getString(CsvLoggingService.finishedText(status), fileName),
                             SnackbarHelper.MessageType.WARNING);
                     } else {
                         SnackbarHelper.showWarning(host, host.getString(R.string.csv_logging_auto_pause_message));
+                    }
+                    break;
+                case CsvLoggingService.STATUS_STORAGE_FAILED:
+                    if (fileName != null && !fileName.isEmpty()) {
+                        showFinished(intent, host.getString(CsvLoggingService.finishedText(status), fileName),
+                            SnackbarHelper.MessageType.ERROR);
+                    } else {
+                        SnackbarHelper.showError(host, host.getString(R.string.csv_logging_storage_failed_empty));
                     }
                     break;
                 case CsvLoggingService.STATUS_ERROR:

@@ -160,7 +160,7 @@ public class CsvLoggingServiceTest {
 
     @Test
     public void aNewColumnStartsANewFileWithItsOwnHeader() throws IOException {
-        CsvLoggingService.CsvWriterThread writer = new CsvLoggingService.CsvWriterThread(folder.getRoot());
+        CsvLoggingService.CsvWriterThread writer = new CsvLoggingService.CsvWriterThread(folder.getRoot(), failed -> { });
         put(0x0C, 1726);
         put(0x0D, 60);
         writer.writeOut(nextSegment());
@@ -195,7 +195,7 @@ public class CsvLoggingServiceTest {
 
     @Test
     public void afterTheStoreWasClearedTheColumnsStartANewFile() throws IOException {
-        CsvLoggingService.CsvWriterThread writer = new CsvLoggingService.CsvWriterThread(folder.getRoot());
+        CsvLoggingService.CsvWriterThread writer = new CsvLoggingService.CsvWriterThread(folder.getRoot(), failed -> { });
         put(0x0C, 1726);
         put(0x0D, 60);
         writer.writeOut(nextSegment());

@@ -16,6 +16,8 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.Toolbar;
 import androidx.core.content.ContextCompat;
+import androidx.lifecycle.ViewModel;
+import androidx.lifecycle.ViewModelProvider;
 
 import com.obddroid.R;
 import com.obddroid.connection.LinkService;
@@ -37,6 +39,27 @@ abstract class ValueScreenActivity extends AppCompatActivity implements UnitSett
     /** Menu item ids; screens number theirs from {@link #FIRST_SCREEN_ITEM}. */
     static final int ITEM_HELP = Menu.FIRST;
     static final int FIRST_SCREEN_ITEM = Menu.FIRST + 1;
+
+    /**
+     * Stands for the screen among those that need the live data polling (obd-a08z). It is the same
+     * one after a rotation, so the polling does not stop between the old screen and the new one,
+     * and it is cleared when the screen is gone for good, however it was closed.
+     */
+    public static final class PollingUse extends ViewModel {
+
+        void begin() {
+            LinkService.get().liveDataUsers().begin(this);
+        }
+
+        void end() {
+            LinkService.get().liveDataUsers().end(this);
+        }
+
+        @Override
+        protected void onCleared() {
+            end();
+        }
+    }
 
     protected ValueBoard board;
     protected UnitSetting units;
@@ -131,7 +154,13 @@ abstract class ValueScreenActivity extends AppCompatActivity implements UnitSett
     @Override
     protected void onResume() {
         super.onResume();
-        ScreenWindow.systemBars(this, alwaysImmersive() || ScreenWindow.immersiveChosen(this));
+        if (!board.isEmpty()) {
+            // Live Data started the polling. Android may destroy that screen below this one, and
+            // these values have to go on without it. Not started here: a plain start would drop
+            // the PIDs another screen asked for.
+            pollingUse().begin();
+        }
+        applySystemBars();
         units.start();
         if (autoHide != null) {
             autoHide.start();
@@ -144,7 +173,19 @@ abstract class ValueScreenActivity extends AppCompatActivity implements UnitSett
             autoHide.stop();
         }
         units.stop();
+        if (isFinishing()) {
+            pollingUse().end();
+        }
         super.onPause();
+    }
+
+    private PollingUse pollingUse() {
+        return new ViewModelProvider(this).get(PollingUse.class);
+    }
+
+    /** Package-private for tests, which have no window. */
+    void applySystemBars() {
+        ScreenWindow.systemBars(this, alwaysImmersive() || ScreenWindow.immersiveChosen(this));
     }
 
     @Override
@@ -152,7 +193,7 @@ abstract class ValueScreenActivity extends AppCompatActivity implements UnitSett
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
             // bars come back after a dialog or a swipe; hide them again
-            ScreenWindow.systemBars(this, alwaysImmersive() || ScreenWindow.immersiveChosen(this));
+            applySystemBars();
         }
     }
 

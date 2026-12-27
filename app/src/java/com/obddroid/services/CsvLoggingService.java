@@ -389,10 +389,24 @@ public class CsvLoggingService extends Service {
         if (!files.isEmpty()) {
             CsvLoggingState.setLastFileName(files.get(files.size() - 1).getName());
         }
-        if (!files.isEmpty() || status == STATUS_STORAGE_FAILED) {
+        // A recording that ended by itself says so also when it saved nothing: no screen may be open.
+        if (!files.isEmpty() || status == STATUS_STORAGE_FAILED || status == STATUS_AUTO_PAUSED) {
             showFinishedNotification(files, status);
         }
         sendStatusBroadcast(status, files);
+    }
+
+    /** The title of the notification of a recording that ended, however it did. */
+    @StringRes
+    static int finishedTitle() {
+        return R.string.csv_logging_stopped;
+    }
+
+    /** What the driver is told of a recording that ended by itself with this status and saved nothing. */
+    @StringRes
+    static int finishedEmptyText(int status) {
+        return status == STATUS_AUTO_PAUSED
+                ? R.string.csv_logging_auto_pause_message : R.string.csv_logging_storage_failed_empty;
     }
 
     /** What the driver is told of a recording that ended with this status; %1$s is its file. */
@@ -685,7 +699,7 @@ public class CsvLoggingService extends Service {
         String contentText;
         String expandedText;
         if (files.isEmpty()) {
-            contentText = context.getString(R.string.csv_logging_storage_failed_empty);
+            contentText = context.getString(finishedEmptyText(status));
             expandedText = contentText;
         } else if (files.size() == 1) {
             contentText = context.getString(finishedText(status), files.get(0).getName());
@@ -697,8 +711,7 @@ public class CsvLoggingService extends Service {
         }
 
         NotificationCompat.Builder notification = new NotificationCompat.Builder(context, CHANNEL_ID)
-            .setContentTitle(context.getString(status == STATUS_STORAGE_FAILED || status == STATUS_CUT_OFF
-                    ? R.string.csv_logging_stopped : R.string.csv_logging_notification_title))
+            .setContentTitle(context.getString(finishedTitle()))
             .setContentText(contentText)
             .setStyle(new NotificationCompat.BigTextStyle().bigText(expandedText))
             .setSmallIcon(R.drawable.ic_csv_24)

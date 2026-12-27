@@ -12,8 +12,12 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import android.database.SQLException;
 
 import com.obddroid.link.decode.Vin;
@@ -30,11 +34,7 @@ import com.obddroid.link.decode.Vin;
  * Attribution: Database compiled using open-source tooling from the automotive community.
  *              All vehicle data is public domain from the U.S. Department of Transportation.
  *
- * Implementation: 100% custom OBD-Droid code with pattern matching for:
- *   - Wildcard patterns (*)
- *   - Character class patterns ([ABC123])
- *   - Position-specific VIN matching
- *   - Integrated recall system compatibility
+ * Implementation: 100% custom OBD-Droid code; {@link VinKey} matches a VIN with the patterns.
  */
 public class NhtsaOfflineVINDecoder {
 
@@ -55,6 +55,28 @@ public class NhtsaOfflineVINDecoder {
     private static final int TYPE_TRUCK = 3;
     private static final int TYPE_MPV = 7;
     private static final int TRUCK_HEAVY = 2;
+
+    // Element.Id of vPIC
+    private static final int ELEMENT_BODY_CLASS = 5;
+    private static final int ELEMENT_CYLINDERS = 9;
+    private static final int ELEMENT_DISPLACEMENT_CC = 11;
+    private static final int ELEMENT_DISPLACEMENT_L = 13;
+    private static final int ELEMENT_DOORS = 14;
+    private static final int ELEMENT_DRIVE_TYPE = 15;
+    private static final int ELEMENT_ENGINE_MODEL = 18;
+    private static final int ELEMENT_FUEL_TYPE = 24;
+    private static final int ELEMENT_GVWR = 25;
+    private static final int ELEMENT_MODEL = 28;
+    private static final int ELEMENT_SERIES = 34;
+    private static final int ELEMENT_TRANSMISSION_STYLE = 37;
+    private static final int ELEMENT_TRIM = 38;
+    private static final int ELEMENT_VEHICLE_TYPE = 39;
+    private static final int ELEMENT_VALVETRAIN = 62;
+    private static final int ELEMENT_TRANSMISSION_SPEEDS = 63;
+    private static final int ELEMENT_ENGINE_CONFIGURATION = 64;
+    private static final int ELEMENT_WHEELBASE_INCHES = 111;
+    private static final int ELEMENT_TURBO = 135;
+    private static final int ELEMENT_ENGINE_MANUFACTURER = 146;
 
     /** Runs a query and returns its rows as text. */
     interface Rows {
@@ -331,269 +353,90 @@ public class NhtsaOfflineVINDecoder {
         }
     }
 
+    /** The values the best matching patterns give, by element id. */
+    private static final class Matches {
+        private final Map<Integer, Integer> settled = new HashMap<>();
+        private final Map<Integer, Set<String>> values = new HashMap<>();
+
+        /** Keeps the value if its key settles as many positions as the best one so far, or more. */
+        void add(int elementId, int positions, String value) {
+            int best = settled.getOrDefault(elementId, VinKey.NO_MATCH);
+            if (positions > best) {
+                settled.put(elementId, positions);
+                values.put(elementId, new HashSet<>());
+            }
+            if (positions >= best) {
+                values.get(elementId).add(value);
+            }
+        }
+
+        /** The value of an element, or null if there is none or the best keys disagree. */
+        String value(int elementId) {
+            Set<String> found = values.get(elementId);
+            return found != null && found.size() == 1 ? found.iterator().next() : null;
+        }
+    }
+
     /**
      * Query pattern attributes for body class, drivetrain, etc.
      */
     private void queryPatternAttributes(int schemaId, String vin, VehicleInfo info) {
-        // Query Model first (ElementId = 28) - this is the most important (needs Model table lookup)
-        queryPatternByElement(schemaId, vin, 28, "Model", s -> info.model = s);
-
-        // Query identification fields - these are DIRECT VALUES in AttributeId, not table lookups!
-        queryAttributeByElementId(schemaId, vin, 34, s -> info.series = s); // Element 34 = Series (direct value)
-        queryAttributeByElementId(schemaId, vin, 38, s -> info.trim = s); // Element 38 = Trim (direct value)
-
-        // Query vehicle classification attributes
-        queryPatternByElement(schemaId, vin, 5, "BodyStyle", s -> info.bodyClass = s); // Needs BodyStyle table
-        queryAttribute(schemaId, vin, "BodyStyle", s -> info.bodyStyle = s);
-        queryAttribute(schemaId, vin, "VehicleType", s -> info.vehicleType = s);
-        queryAttributeByElementId(schemaId, vin, 14, s -> info.doors = s); // Element 14 = Doors (direct value)
-        queryAttributeByElementId(schemaId, vin, 109, s -> info.wheelBase = s); // Element 109 = Wheelbase (direct value)
-
-        // Query drivetrain and transmission
-        queryAttribute(schemaId, vin, "DriveType", s -> info.driveType = s);
-        queryPatternByElement(schemaId, vin, 37, "Transmission", s -> info.transmissionStyle = s); // Needs Transmission table
-        queryAttributeByElementId(schemaId, vin, 63, s -> info.transmissionSpeeds = s); // Direct value
-
-        // Query engine attributes
-        queryAttributeByElementId(schemaId, vin, 18, s -> info.engineModel = s); // Element 18 = Engine Model (direct value: "M276")
-        queryAttributeByElementId(schemaId, vin, 146, s -> info.engineManufacturer = s); // Element 146 = Engine Manufacturer (direct value: "Daimler")
-        queryAttribute(schemaId, vin, "FuelType", s -> info.fuelType = s);
-        queryPatternByElement(schemaId, vin, 24, "FuelType", s -> info.fuelTypePrimary = s); // Needs FuelType table
-        queryPatternByElement(schemaId, vin, 64, "EngineConfiguration", s -> info.engineConfiguration = s); // Needs EngineConfiguration table
-        queryPatternByElement(schemaId, vin, 135, "Turbo", s -> info.turbo = s); // Element 135 = Turbo
-
-        // Displacement and cylinders are raw numeric values (not lookup tables)
-        queryAttributeByElementId(schemaId, vin, 13, s -> info.displacementL = s); // Displacement L
-        queryAttributeByElementId(schemaId, vin, 12, s -> info.displacementCC = s); // Displacement CC
-        queryAttributeByElementId(schemaId, vin, 9, s -> info.engineCylinders = s); // Engine Cylinders
-
-        // Weight specifications
-        queryPatternByElement(schemaId, vin, 25, "GrossVehicleWeightRating", s -> info.gvwr = s); // Element 25 = GVWR From
-
-        queryPatternByElement(schemaId, vin, 62, "ValvetrainDesign", s -> {
-            // Store valvetrain if we don't have engine config yet
-            if (info.engineConfiguration == null) {
-                info.engineConfiguration = s;
-            }
-        });
-    }
-
-    /**
-     * Check if a VIN substring matches a pattern with wildcards and character classes
-     *
-     * Pattern format:
-     * - '*' matches any single character
-     * - '[ABC123]' matches any single character in the set
-     * - Other chars must match exactly
-     *
-     * Examples:
-     * - vinSubstring="YD4H5", pattern="YD4H[02345789]" → TRUE (5 is in the set)
-     * - vinSubstring="12BA", pattern="**BA" → TRUE (** matches 12, BA matches BA)
-     * - vinSubstring="ABCDE", pattern="A***E" → TRUE (A matches A, *** matches BCD, E matches E)
-     * - vinSubstring="681S", pattern="681S" → TRUE (exact match)
-     * - vinSubstring="DA5H", pattern="**BA" → FALSE (5H ≠ BA)
-     */
-    private boolean matchesPattern(String vinSubstring, String pattern) {
-        int vinIdx = 0;
-        int patternIdx = 0;
-
-        while (vinIdx < vinSubstring.length() && patternIdx < pattern.length()) {
-            char vinChar = vinSubstring.charAt(vinIdx);
-
-            if (pattern.charAt(patternIdx) == '[') {
-                // Character class - find closing ]
-                int closingBracket = pattern.indexOf(']', patternIdx);
-                if (closingBracket == -1) {
-                    // Malformed pattern - treat [ as literal
-                    if (pattern.charAt(patternIdx) != vinChar) {
-                        return false;
-                    }
-                    vinIdx++;
-                    patternIdx++;
-                    continue;
-                }
-
-                // Extract character set
-                String charSet = pattern.substring(patternIdx + 1, closingBracket);
-
-                // Check if vinChar is in the character set
-                if (charSet.indexOf(vinChar) == -1) {
-                    return false; // Character not in set
-                }
-
-                vinIdx++;
-                patternIdx = closingBracket + 1; // Move past ]
-            } else if (pattern.charAt(patternIdx) == '*') {
-                // Wildcard - matches any character
-                vinIdx++;
-                patternIdx++;
-            } else {
-                // Literal character - must match exactly
-                if (pattern.charAt(patternIdx) != vinChar) {
-                    return false;
-                }
-                vinIdx++;
-                patternIdx++;
+        Matches matches = new Matches();
+        for (String[] row : rows.query("SELECT ElementId, Keys, AttributeId FROM Pattern WHERE VinSchemaId = ?",
+                String.valueOf(schemaId))) {
+            int positions = VinKey.match(row[1], vin);
+            if (positions != VinKey.NO_MATCH) {
+                matches.add(Integer.parseInt(row[0]), positions, row[2]);
             }
         }
 
-        // Both must be fully consumed for a match
-        return vinIdx == vinSubstring.length() && patternIdx == pattern.length();
-    }
+        info.model = nameOf("Model", matches.value(ELEMENT_MODEL));
+        info.series = matches.value(ELEMENT_SERIES);
+        info.trim = matches.value(ELEMENT_TRIM);
 
-    /**
-     * Check if VIN substring matches any of the pipe-delimited patterns
-     */
-    private boolean matchesAnyPattern(String vinSubstring, String patternKeys) {
-        if (patternKeys == null || patternKeys.isEmpty()) {
-            return false;
+        info.bodyClass = nameOf("BodyStyle", matches.value(ELEMENT_BODY_CLASS));
+        info.bodyStyle = info.bodyClass;
+        info.vehicleType = nameOf("VehicleType", matches.value(ELEMENT_VEHICLE_TYPE));
+        info.doors = matches.value(ELEMENT_DOORS);
+        info.wheelBase = matches.value(ELEMENT_WHEELBASE_INCHES);
+        info.gvwr = nameOf("GrossVehicleWeightRating", matches.value(ELEMENT_GVWR));
+
+        info.driveType = nameOf("DriveType", matches.value(ELEMENT_DRIVE_TYPE));
+        info.transmissionStyle = nameOf("Transmission", matches.value(ELEMENT_TRANSMISSION_STYLE));
+        info.transmissionSpeeds = matches.value(ELEMENT_TRANSMISSION_SPEEDS);
+
+        info.engineModel = matches.value(ELEMENT_ENGINE_MODEL);
+        info.engineManufacturer = matches.value(ELEMENT_ENGINE_MANUFACTURER);
+        info.fuelTypePrimary = nameOf("FuelType", matches.value(ELEMENT_FUEL_TYPE));
+        info.fuelType = info.fuelTypePrimary;
+        info.engineConfiguration = nameOf("EngineConfiguration", matches.value(ELEMENT_ENGINE_CONFIGURATION));
+        if (info.engineConfiguration == null) {
+            info.engineConfiguration = nameOf("ValvetrainDesign", matches.value(ELEMENT_VALVETRAIN));
         }
-
-        // Split by pipe (|) for OR logic
-        String[] patterns = patternKeys.split("\\|");
-
-        for (String pattern : patterns) {
-            if (matchesPattern(vinSubstring, pattern.trim())) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * Query a specific attribute from patterns
-     *
-     * FIXED: Matches VIN substrings at specific positions against wildcard patterns
-     */
-    private void queryAttribute(int schemaId, String vin, String tableName, AttributeSetter setter) {
-        // Get ALL patterns for this schema (not filtered by Keys)
-        String query = "SELECT p.Keys, a.Name " +
-                      "FROM Pattern p " +
-                      "JOIN Element e ON p.ElementId = e.Id " +
-                      "JOIN " + tableName + " a ON CAST(p.AttributeId AS INTEGER) = a.Id " +
-                      "WHERE p.VinSchemaId = ?";
-
-        // Extract VIN substrings at known positions (4-7, 5-8, etc.)
-        String[] vinSubstrings = extractVinPositions(vin);
-
-        try (Cursor cursor = database.rawQuery(query, new String[]{String.valueOf(schemaId)})) {
-            // Try to match each VIN substring against each pattern
-            while (cursor.moveToNext()) {
-                String patternKeys = cursor.getString(0);
-                String value = cursor.getString(1);
-
-                // Try pattern against all extracted VIN positions
-                for (String vinSubstring : vinSubstrings) {
-                    if (matchesAnyPattern(vinSubstring, patternKeys)) {
-                        DebugLog.d(TAG, "✓ Attribute match: Table=" + tableName + ", VIN substring=" + vinSubstring + ", Pattern=" + patternKeys + ", Value=" + value);
-                        setter.set(value);
-                        return; // Found it
-                    }
-                }
-            }
-        } catch (SQLException | IllegalStateException e) {
-            Log.w(TAG, "Error querying attribute from " + tableName + ": " + e.getMessage());
+        info.turbo = nameOf("Turbo", matches.value(ELEMENT_TURBO));
+        info.displacementL = matches.value(ELEMENT_DISPLACEMENT_L);
+        info.displacementCC = matches.value(ELEMENT_DISPLACEMENT_CC);
+        info.engineCylinders = matches.value(ELEMENT_CYLINDERS);
+        if (info.engineCylinders == null && info.engineModel != null) {
+            info.engineCylinders = cylindersOfEngine(info.engineModel);
         }
     }
 
-    /**
-     * Query pattern by Element ID with lookup table join
-     * This queries the Pattern table and joins to the attribute table (Model, BodyClass, etc.)
-     *
-     * FIXED: Matches VIN substrings at specific positions against wildcard patterns
-     */
-    private void queryPatternByElement(int schemaId, String vin, int elementId, String tableName, AttributeSetter setter) {
-        // Get ALL patterns for this schema/element (not filtered by Keys)
-        String query = "SELECT p.Keys, a.Name " +
-                      "FROM Pattern p " +
-                      "JOIN " + tableName + " a ON CAST(p.AttributeId AS INTEGER) = a.Id " +
-                      "WHERE p.VinSchemaId = ? " +
-                      "AND p.ElementId = ?";
-
-        // Extract VIN substrings at known positions (4-7, 5-8, etc.)
-        String[] vinSubstrings = extractVinPositions(vin);
-
-        try (Cursor cursor = database.rawQuery(query,
-                new String[]{String.valueOf(schemaId), String.valueOf(elementId)})) {
-
-            // Try to match each VIN substring against each pattern
-            while (cursor.moveToNext()) {
-                String patternKeys = cursor.getString(0);
-                String value = cursor.getString(1);
-
-                // Try pattern against all extracted VIN positions
-                for (String vinSubstring : vinSubstrings) {
-                    if (matchesAnyPattern(vinSubstring, patternKeys)) {
-                        DebugLog.d(TAG, "✓ Pattern match: Element=" + tableName + ", VIN substring=" + vinSubstring + ", Pattern=" + patternKeys + ", Value=" + value);
-                        setter.set(value);
-                        return; // Found it
-                    }
-                }
-            }
-        } catch (SQLException | IllegalStateException e) {
-            Log.w(TAG, "Error querying pattern for element " + elementId + ": " + e.getMessage());
+    /** The name a lookup table gives an id, or null. */
+    private String nameOf(String table, String id) {
+        if (id == null) {
+            return null;
         }
+        List<String[]> names = rows.query("SELECT Name FROM " + table + " WHERE Id = ?", id);
+        return names.isEmpty() ? null : names.get(0)[0];
     }
 
-    /**
-     * Query attribute by Element ID (for elements that don't have lookup tables)
-     *
-     * FIXED: Matches VIN substrings at specific positions against wildcard patterns
-     */
-    private void queryAttributeByElementId(int schemaId, String vin, int elementId, AttributeSetter setter) {
-        // Get ALL patterns for this schema/element (not filtered by Keys)
-        String query = "SELECT p.Keys, p.AttributeId " +
-                      "FROM Pattern p " +
-                      "WHERE p.VinSchemaId = ? " +
-                      "AND p.ElementId = ?";
-
-        // Extract VIN substrings at known positions (4-7, 5-8, etc.)
-        String[] vinSubstrings = extractVinPositions(vin);
-
-        try (Cursor cursor = database.rawQuery(query,
-                new String[]{String.valueOf(schemaId), String.valueOf(elementId)})) {
-
-            // Try to match each VIN substring against each pattern
-            while (cursor.moveToNext()) {
-                String patternKeys = cursor.getString(0);
-                String value = cursor.getString(1);
-
-                // Try pattern against all extracted VIN positions
-                for (String vinSubstring : vinSubstrings) {
-                    if (matchesAnyPattern(vinSubstring, patternKeys)) {
-                        DebugLog.d(TAG, "✓ Attribute match: Element=" + elementId + ", VIN substring=" + vinSubstring + ", Pattern=" + patternKeys + ", Value=" + value);
-                        setter.set(value);
-                        return; // Found it
-                    }
-                }
-            }
-        } catch (SQLException | IllegalStateException e) {
-            Log.w(TAG, "Error querying attribute for element " + elementId + ": " + e.getMessage());
-        }
-    }
-
-    /**
-     * Extract various VIN position patterns to try matching against database
-     * The database uses different key formats (e.g., "DA5H", "DA7F", etc.)
-     */
-    private String[] extractVinPositions(String vin) {
-        return new String[]{
-            vin.substring(3, 7),   // Positions 4-7 (most common for model: "DA5H")
-            vin.substring(3, 8),   // Positions 4-8
-            vin.substring(3, 6),   // Positions 4-6
-            vin.substring(4, 8),   // Positions 5-8
-            vin.substring(4, 7),   // Positions 5-7
-            vin.substring(4, 6),   // Positions 5-6
-            vin.substring(5, 8),   // Positions 6-8
-            String.valueOf(vin.charAt(6)), // Position 7 only
-            String.valueOf(vin.charAt(7)), // Position 8 only
-        };
-    }
-
-    @FunctionalInterface
-    private interface AttributeSetter {
-        void set(String value);
+    /** The number of cylinders vPIC gives for an engine model, or null if it gives none or several. */
+    private String cylindersOfEngine(String engineModel) {
+        List<String[]> found = rows.query("SELECT DISTINCT p.AttributeId FROM EngineModel m "
+                + "JOIN EngineModelPattern p ON p.EngineModelId = m.Id WHERE m.Name = ? AND p.ElementId = ?",
+                engineModel, String.valueOf(ELEMENT_CYLINDERS));
+        return found.size() == 1 ? found.get(0)[0] : null;
     }
 
     /**

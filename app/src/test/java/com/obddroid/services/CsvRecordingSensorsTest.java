@@ -1,11 +1,15 @@
 package com.obddroid.services;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import android.app.Notification;
 import android.content.Context;
 import android.content.Intent;
 
+import com.obddroid.connection.LinkService;
+import com.obddroid.connection.LiveDataUsers;
 import com.obddroid.services.CsvLoggingService.CsvLoggingState;
 import com.obddroid.telemetry.FakePhone;
 import com.obddroid.telemetry.GpsTelemetryManager;
@@ -58,6 +62,17 @@ public class CsvRecordingSensorsTest {
         recorder.onStartCommand(new Command(CsvLoggingService.ACTION_STOP), 0, 2);
         assertEquals(0, PHONE.location.listeners.size());
         assertEquals(0, PHONE.sensors.listeners.size());
+    }
+
+    /** Else the polling ends with the screen, and the recording 60 seconds later (obd-85fd). */
+    @Test
+    public void aRecordingNeedsTheLiveDataPollingUntilItEnds() {
+        LiveDataUsers users = LinkService.get().liveDataUsers();
+        recorder.onStartCommand(new Command(CsvLoggingService.ACTION_START), 0, 1);
+        assertTrue(users.contains(LiveDataUsers.User.RECORDING));
+
+        recorder.onStartCommand(new Command(CsvLoggingService.ACTION_STOP), 0, 2);
+        assertFalse(users.contains(LiveDataUsers.User.RECORDING));
     }
 
     /** The service on the test's phone, without its notification. */

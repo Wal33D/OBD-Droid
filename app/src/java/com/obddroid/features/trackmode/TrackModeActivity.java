@@ -28,6 +28,7 @@ import com.github.anastr.speedviewlib.AwesomeSpeedometer;
 import com.obddroid.ui.helpers.SafetyNotices;
 import com.obddroid.R;
 import com.obddroid.connection.LinkService;
+import com.obddroid.connection.LiveDataUsers;
 import com.obddroid.connection.LiveValues;
 import com.obddroid.link.decode.Units;
 import com.obddroid.link.value.ValueStore;
@@ -162,6 +163,7 @@ public class TrackModeActivity extends AppCompatActivity implements
         // Start polling the vehicle's live data. The PIDs Track Mode reads are polled even if
         // "Values to read" leaves them out.
         try {
+            LinkService.get().liveDataUsers().begin(LiveDataUsers.User.TRACK_MODE);
             LinkService.get().link().startLiveData(TelemetryRecorder.OBD_PIDS);
             Log.i(TAG, "Live data polling requested");
         } catch (Exception e) {
@@ -179,8 +181,8 @@ public class TrackModeActivity extends AppCompatActivity implements
         // Keep polling active if just pausing temporarily
         if (isFinishing()) {
             try {
-                LinkService.get().link().stopActivity();
-                Log.i(TAG, "Stopped live data polling (activity finishing)");
+                LinkService.get().liveDataUsers().end(LiveDataUsers.User.TRACK_MODE);
+                Log.i(TAG, "Live data polling no longer needed here (activity finishing)");
             } catch (Exception e) {
                 Log.w(TAG, "Failed to stop live data: " + e.getMessage());
             }

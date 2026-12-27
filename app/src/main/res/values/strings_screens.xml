@@ -89,6 +89,7 @@
 
     <!-- live_data -->
     <string name="live_data_save_live_data_report">Save Live Data Report</string>
+    <string name="live_data_recording_without_notification">Without notifications, a recording is stopped here, in the Live Data menu.</string>
 
     <!-- scan -->
     <string name="scan_failed_please_try_again">Scan failed - please try again</string>

@@ -38,6 +38,8 @@ public class SnackbarHelper {
     public enum Duration {
         SHORT(Snackbar.LENGTH_SHORT),
         LONG(Snackbar.LENGTH_LONG),
+        /** Ten seconds: time to read the message and tap its button. */
+        ACTION(10_000),
         INDEFINITE(Snackbar.LENGTH_INDEFINITE);
 
         private final int value;

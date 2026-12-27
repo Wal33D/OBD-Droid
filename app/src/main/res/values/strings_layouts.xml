@@ -413,6 +413,8 @@
     <!-- menu/menu_live_data.xml -->
     <string name="live_data_enable_gps_telemetry">Enable GPS Telemetry</string>
     <string name="live_data_enable_motion_telemetry">Enable Motion Telemetry</string>
+    <string name="live_data_start_recording">Start recording</string>
+    <string name="live_data_stop_recording">Stop recording</string>
     <string name="live_data_manage_custom_pids">Manage Custom PIDs</string>
 
     <!-- menu/menu_scan.xml -->

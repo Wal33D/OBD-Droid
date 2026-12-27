@@ -30,17 +30,21 @@ import java.util.Locale;
 
 import com.obddroid.R;
 import com.obddroid.connection.LinkService;
+import com.obddroid.connection.LiveDataUsers;
 import com.obddroid.connection.LiveSelection;
 import com.obddroid.connection.LiveValues;
 import com.obddroid.legacybridge.LegacyValueScreens;
 import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.value.ValueKey;
 import com.obddroid.link.value.ValueStore;
+import com.obddroid.services.CsvLoggingService.CsvLoggingController;
+import com.obddroid.services.CsvLoggingService.CsvLoggingState;
 import com.obddroid.telemetry.GpsTelemetryManager;
 import com.obddroid.telemetry.SensorTelemetryManager;
 import com.obddroid.ui.adapters.ObdRecyclerAdapter;
 import com.obddroid.ui.adapters.RowUpdates;
 import com.obddroid.ui.components.VehicleInfoFooter;
+import com.obddroid.ui.coordinators.CsvLoggingUiCoordinator;
 import com.obddroid.utils.ReportFileWriter;
 import com.obddroid.utils.SnackbarHelper;
 import com.obddroid.utils.PermissionManager;
@@ -125,6 +129,13 @@ public class LiveDataActivity extends AppCompatActivity {
             postRefresh();
         }
     };
+
+    /** Says when a recording starts and ends, and where its file is, while this screen shows. */
+    private final CsvLoggingUiCoordinator recordingMessages = new CsvLoggingUiCoordinator(this,
+        (enabled, message) -> SnackbarHelper.showInfo(this, getString(message)),
+        this::invalidateOptionsMenu);
+    /** The notification permission was just refused; said once the screen is back in front. */
+    private boolean notificationsRefused;
 
     // Broadcast receiver for custom PID changes
     private final BroadcastReceiver customPidChangeReceiver = new BroadcastReceiver() {
@@ -216,11 +227,21 @@ public class LiveDataActivity extends AppCompatActivity {
         CustomPidLoader.getInstance(this).ensureLoaded();
 
         // Start polling the vehicle's live data
+        LinkService.get().liveDataUsers().begin(LiveDataUsers.User.LIVE_DATA);
         LinkService.get().link().startLiveData();
         log.info("Live data polling requested");
 
-        // Show streaming notification
-        SnackbarHelper.showInfo(this, "Streaming live data, hang tight!");
+        // A recording may have started or ended while the screen was away
+        recordingMessages.onResume();
+        invalidateOptionsMenu();
+
+        if (notificationsRefused) {
+            notificationsRefused = false;
+            SnackbarHelper.showInfo(this, getString(R.string.live_data_recording_without_notification));
+        } else {
+            // Show streaming notification
+            SnackbarHelper.showInfo(this, "Streaming live data, hang tight!");
+        }
 
         // Refresh adapter with current values (in case new ones were added while paused)
         refreshList();
@@ -238,6 +259,7 @@ public class LiveDataActivity extends AppCompatActivity {
 
         // Stop observing the live values
         cancelValueSubscription();
+        recordingMessages.onPause();
 
         // Unregister broadcast receiver
         LocalBroadcastManager.getInstance(this).unregisterReceiver(customPidChangeReceiver);
@@ -248,8 +270,9 @@ public class LiveDataActivity extends AppCompatActivity {
         // Only stop OBD polling if we're finishing (user leaving Live Data context)
         // Don't stop if just pausing for child activities (Charts, Dashboard, HUD)
         if (isFinishing()) {
-            LinkService.get().link().stopActivity();
-            log.info("Stopped live data polling (activity finishing)");
+            // A recording that still runs keeps the polling, and stops it when it ends
+            LinkService.get().liveDataUsers().end(LiveDataUsers.User.LIVE_DATA);
+            log.info("Live data polling no longer needed here (activity finishing)");
             releaseTelemetry();
         } else {
             log.info("Activity pausing but not finishing (child activity launched) - keeping OBD service active");
@@ -350,6 +373,24 @@ public class LiveDataActivity extends AppCompatActivity {
             sensorItem.setTitle(isActive ? "Disable Motion Telemetry" : "Enable Motion Telemetry");
             sensorItem.setIcon(R.drawable.ic_sensors_24);
         }
+
+        updateRecordingItem(menu);
+    }
+
+    /** Names what a tap does now, by whether a recording really runs. Package-private for tests. */
+    static void updateRecordingItem(Menu menu) {
+        MenuItem item = menu.findItem(R.id.action_toggle_recording);
+        if (item != null) {
+            item.setTitle(CsvLoggingState.isRecording()
+                ? R.string.live_data_stop_recording : R.string.live_data_start_recording);
+        }
+    }
+
+    /** An empty answer means the question was interrupted, not refused. Package-private for tests. */
+    static boolean isNotificationRefusal(int requestCode, int[] grantResults) {
+        return requestCode == PermissionManager.PERMISSION_REQUEST_NOTIFICATION
+            && grantResults.length > 0
+            && grantResults[0] != android.content.pm.PackageManager.PERMISSION_GRANTED;
     }
 
     @Override
@@ -364,6 +405,9 @@ public class LiveDataActivity extends AppCompatActivity {
             return true;
         } else if (id == R.id.action_toggle_motion_telemetry) {
             toggleMotionTelemetry();
+            return true;
+        } else if (id == R.id.action_toggle_recording) {
+            CsvLoggingController.toggleLogging(this);
             return true;
         } else if (id == R.id.action_save_report) {
             showSaveReportDialog();
@@ -383,6 +427,11 @@ public class LiveDataActivity extends AppCompatActivity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+
+        if (isNotificationRefusal(requestCode, grantResults)) {
+            // The screen comes to the front after this, and its own message would replace the line
+            notificationsRefused = true;
+        }
 
         if (requestCode == PermissionManager.PERMISSION_REQUEST_LOCATION) {
             if (grantResults.length > 0 && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {

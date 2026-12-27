@@ -16,6 +16,13 @@
         android:icon="@drawable/ic_sensors_24"
         app:showAsAction="never" />
 
+    <!-- CSV recording; the title says Stop while one runs -->
+    <item
+        android:id="@+id/action_toggle_recording"
+        android:title="@string/live_data_start_recording"
+        android:icon="@drawable/ic_csv_24"
+        app:showAsAction="never" />
+
     <!-- Save Report -->
     <item
         android:id="@+id/action_save_report"

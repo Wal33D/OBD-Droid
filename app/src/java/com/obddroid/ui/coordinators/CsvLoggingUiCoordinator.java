@@ -2,6 +2,7 @@ package com.obddroid.ui.coordinators;
 
 import android.app.Activity;
 import android.content.BroadcastReceiver;
+import android.content.Intent;
 import android.content.IntentFilter;
 import android.view.View;
 
@@ -12,6 +13,9 @@ import com.obddroid.features.common.FeatureToggleNotifier;
 import com.obddroid.services.CsvLoggingService;
 import com.obddroid.utils.SnackbarHelper;
 
+import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -50,13 +54,17 @@ public final class CsvLoggingUiCoordinator {
                 case CsvLoggingService.STATUS_STOPPED:
                     notifier.showToggle(false, R.string.csv_logging_stopped);
                     if (fileName != null && !fileName.isEmpty()) {
-                        SnackbarHelper.showSuccess(host, host.getString(R.string.csv_logging_finished_text, fileName));
+                        showFinished(intent, host.getString(R.string.csv_logging_finished_text, fileName),
+                            SnackbarHelper.MessageType.SUCCESS);
                     }
                     break;
                 case CsvLoggingService.STATUS_AUTO_PAUSED:
-                    SnackbarHelper.showWarning(host, host.getString(R.string.csv_logging_auto_pause_message));
+                    // One message: a second one would take the place of the first at once
                     if (fileName != null && !fileName.isEmpty()) {
-                        SnackbarHelper.showInfo(host, host.getString(R.string.csv_logging_finished_text, fileName));
+                        showFinished(intent, host.getString(R.string.csv_logging_auto_paused, fileName),
+                            SnackbarHelper.MessageType.WARNING);
+                    } else {
+                        SnackbarHelper.showWarning(host, host.getString(R.string.csv_logging_auto_pause_message));
                     }
                     break;
                 case CsvLoggingService.STATUS_ERROR:
@@ -67,6 +75,24 @@ public final class CsvLoggingUiCoordinator {
             }
         }
     };
+
+    /** Says where a finished recording is and offers to share it, as its notification does. */
+    private void showFinished(Intent status, String message, SnackbarHelper.MessageType type) {
+        List<File> files = new ArrayList<>();
+        List<String> paths = status.getStringArrayListExtra(CsvLoggingService.EXTRA_FILE_PATHS);
+        if (paths != null) {
+            for (String path : paths) {
+                files.add(new File(path));
+            }
+        }
+        if (files.isEmpty()) {
+            SnackbarHelper.showSnackbar(host, message, type);
+            return;
+        }
+        SnackbarHelper.showSnackbar(host, message, type, SnackbarHelper.Duration.ACTION,
+            host.getString(R.string.csv_logging_share),
+            view -> host.startActivity(CsvLoggingService.shareIntent(host, files)));
+    }
 
     public CsvLoggingUiCoordinator(Activity host,
                                    FeatureToggleNotifier notifier,

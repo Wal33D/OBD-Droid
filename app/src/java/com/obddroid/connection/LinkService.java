@@ -49,6 +49,8 @@ public final class LinkService {
     /** Mutual exclusion for features that take the adapter over (formerly CommService.coordinator). */
     private final ObdServiceCoordinator coordinator = new ObdServiceCoordinator();
 
+    private final LiveDataUsers liveDataUsers = new LiveDataUsers(this::current);
+
     private final List<ObdLink.Listener> listeners = new CopyOnWriteArrayList<>();
 
     private Context appContext;
@@ -127,6 +129,11 @@ public final class LinkService {
 
     public ObdServiceCoordinator coordinator() {
         return coordinator;
+    }
+
+    /** The screens and the recording that need the live data polling. */
+    public LiveDataUsers liveDataUsers() {
+        return liveDataUsers;
     }
 
     /** The medium chosen in settings or by the adapter screen (formerly CommService.medium). */

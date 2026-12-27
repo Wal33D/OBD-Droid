@@ -300,6 +300,29 @@ public class CsvRecordingCarChangeTest {
         assertTrue("the sensor keeps the recording going", CsvLoggingState.isRecording());
     }
 
+    /** The pause falls due while nothing may be written yet, but the car is sending (obd-7oh6). */
+    @Test
+    public void theRecordingDoesNotPauseWhileReadingsWaitForTheVinAfterABreak() throws IOException {
+        connect("one", CAR_A);
+        recorder.pass(7_000);
+        read(SPEED, 61); // written 3 s later, from when the minute without rows counts
+        loseConnection();
+        passSeconds(62);
+        assertTrue("the pause is not due yet", CsvLoggingState.isRecording());
+        connect("one", null);
+        for (int speed = 1; speed <= 5; speed++) {
+            read(SPEED, speed);
+            passSeconds(1);
+            assertTrue("paused after reading " + speed, CsvLoggingState.isRecording());
+        }
+        vehicles.setVIN(CAR_A);
+        read(SPEED, 6);
+        passSeconds(1);
+
+        assertTrue("the rows that waited are written before the pause is due", CsvLoggingState.isRecording());
+        assertFiles("0D_VALUE 61 1 2 3 4 5 6");
+    }
+
     /** The minute ends with the car's next reading, not with a sensor's on the new connection. */
     @Test
     public void aSensorsReadingDoesNotMakeTheBreakShorter() {
@@ -339,6 +362,13 @@ public class CsvRecordingCarChangeTest {
         recorder.time.advance(100);
         store.put(DecodedValue.replayed(0x01, pid, "value", "PID " + pid, "", 0, value, null, 0x7E8));
         sleepAMillisecond();
+    }
+
+    /** As in the app, where the timer runs every second. */
+    private void passSeconds(int seconds) {
+        for (int i = 0; i < seconds; i++) {
+            recorder.pass(1_000);
+        }
     }
 
     private void keepSensorOn() {

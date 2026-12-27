@@ -194,7 +194,8 @@ public class CsvLoggingService extends Service {
                     writeSegmentLocked();
                 }
                 updateActiveNotificationLocked();
-                if (now - lastWritten >= AUTOMATIC_PAUSE_MS) {
+                // Rows that wait for the VIN are not written yet, though the car is sending again
+                if (!waitsForVin && now - lastWritten >= AUTOMATIC_PAUSE_MS) {
                     shouldAutoPause = true;
                 }
             }

@@ -10,8 +10,13 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.List;
 import java.util.Locale;
 import android.database.SQLException;
+
+import com.obddroid.link.decode.Vin;
 
 /**
  * NHTSA Offline VIN Decoder - Offline VIN decoding using NHTSA vPIC SQLite database
@@ -37,7 +42,28 @@ public class NhtsaOfflineVINDecoder {
     private static final String DB_NAME = "vpic.lite.db";
     private static final int DB_VERSION = 1;
 
+    /** The codes of position 10, from 1980 on; I, O, Q, U, Z and 0 are not used. */
+    private static final String YEAR_CODES = "ABCDEFGHJKLMNPRSTVWXY123456789";
+    private static final int FIRST_YEAR = 1980;
+    /** No car before this model year has the OBD-II connector the app talks to. */
+    private static final int FIRST_OBD2_YEAR = 1996;
+    /** A phone clock that is behind this is wrong. */
+    private static final int LEAST_CURRENT_YEAR = 2026;
+
+    // Wmi.VehicleTypeId and Wmi.TruckTypeId
+    private static final int TYPE_CAR = 2;
+    private static final int TYPE_TRUCK = 3;
+    private static final int TYPE_MPV = 7;
+    private static final int TRUCK_HEAVY = 2;
+
+    /** Runs a query and returns its rows as text. */
+    interface Rows {
+        List<String[]> query(String sql, String... args);
+    }
+
     private final Context context;
+    private final Rows rows;
+    private final int currentYear;
     private SQLiteDatabase database;
     private final Object databaseLock = new Object();
 
@@ -91,7 +117,30 @@ public class NhtsaOfflineVINDecoder {
 
     public NhtsaOfflineVINDecoder(Context context) {
         this.context = context.getApplicationContext();
+        this.rows = this::readRows;
+        this.currentYear = Math.max(LEAST_CURRENT_YEAR, Calendar.getInstance().get(Calendar.YEAR));
         initDatabase();
+    }
+
+    /** For tests: decodes with the given tables, in the given year. */
+    NhtsaOfflineVINDecoder(Rows rows, int currentYear) {
+        this.context = null;
+        this.rows = rows;
+        this.currentYear = currentYear;
+    }
+
+    private List<String[]> readRows(String sql, String... args) {
+        List<String[]> result = new ArrayList<>();
+        try (Cursor cursor = database.rawQuery(sql, args)) {
+            while (cursor.moveToNext()) {
+                String[] row = new String[cursor.getColumnCount()];
+                for (int i = 0; i < row.length; i++) {
+                    row[i] = cursor.getString(i);
+                }
+                result.add(row);
+            }
+        }
+        return result;
     }
 
     /**
@@ -158,7 +207,7 @@ public class NhtsaOfflineVINDecoder {
         }
 
         synchronized (databaseLock) {
-            if (database == null || !database.isOpen()) {
+            if (context != null && (database == null || !database.isOpen())) {
                 DebugLog.d(TAG, "Database not open, initializing...");
                 initDatabase();
             }
@@ -166,8 +215,7 @@ public class NhtsaOfflineVINDecoder {
             try {
             // Extract components
             String wmi = vin.substring(0, 3);
-            char yearChar = vin.charAt(9);
-            Integer year = decodeYear(yearChar, vin.charAt(6));
+            Integer year = modelYear(vin);
             DebugLog.d(TAG, "Extracted - WMI: " + wmi + ", Year: " + year);
 
             // Query database for make/manufacturer
@@ -217,11 +265,12 @@ public class NhtsaOfflineVINDecoder {
                       "WHERE w.Wmi = ? LIMIT 1";
 
         DebugLog.d(TAG, "Querying database for WMI: " + wmi);
-        try (Cursor cursor = database.rawQuery(query, new String[]{wmi})) {
-            if (cursor.moveToFirst()) {
-                info.make = cursor.getString(0);
-                info.manufacturer = cursor.getString(1);
-                info.plantCountry = cursor.getString(2);
+        try {
+            List<String[]> found = rows.query(query, wmi);
+            if (!found.isEmpty()) {
+                info.make = found.get(0)[0];
+                info.manufacturer = found.get(0)[1];
+                info.plantCountry = found.get(0)[2];
                 DebugLog.d(TAG, "✓ Found: Make=" + info.make + ", Mfr=" + info.manufacturer + ", Country=" + info.plantCountry);
             } else {
                 Log.w(TAG, "✗ WMI '" + wmi + "' not found in database");
@@ -245,12 +294,11 @@ public class NhtsaOfflineVINDecoder {
                            "AND (wvs.YearTo IS NULL OR wvs.YearTo >= ?) " +
                            "LIMIT 1";
 
-        try (Cursor cursor = database.rawQuery(schemaQuery,
-                new String[]{wmi, String.valueOf(year), String.valueOf(year)})) {
-
-            if (cursor.moveToFirst()) {
-                int schemaId = cursor.getInt(0);
-                String schemaName = cursor.getString(1);
+        try {
+            List<String[]> found = rows.query(schemaQuery, wmi, String.valueOf(year), String.valueOf(year));
+            if (!found.isEmpty()) {
+                int schemaId = Integer.parseInt(found.get(0)[0]);
+                String schemaName = found.get(0)[1];
                 DebugLog.d(TAG, "Found VIN schema: " + schemaName + " (ID: " + schemaId + ")");
 
                 // Query patterns for detailed attributes
@@ -564,26 +612,52 @@ public class NhtsaOfflineVINDecoder {
         return vin.matches("[A-HJ-NPR-Z0-9]{17}");
     }
 
-    /**
-     * Decode model year from VIN position 10
-     */
-    private Integer decodeYear(char yearChar, char digitChar) {
-        // Year code mapping (simplified)
-        int baseYear;
+    /** The model year of a VIN, or null when the VIN leaves more than one year possible. */
+    private Integer modelYear(String vin) {
+        if (followsPosition7Rule(vin)) {
+            return decodeYear(vin.charAt(9), vin.charAt(6), currentYear);
+        }
+        Integer early = decodeYear(vin.charAt(9), '0', currentYear);
+        if (early == null || early + YEAR_CODES.length() > currentYear + 1) {
+            return early;
+        }
+        return early < FIRST_OBD2_YEAR ? Integer.valueOf(early + YEAR_CODES.length()) : null;
+    }
 
-        if (yearChar >= 'A' && yearChar <= 'H') {
-            baseYear = 2010 + (yearChar - 'A');
-        } else if (yearChar >= 'J' && yearChar <= 'N') {
-            baseYear = 2018 + (yearChar - 'J');
-        } else if (yearChar >= 'P' && yearChar <= 'Y') {
-            baseYear = 2023 + (yearChar - 'P');
-        } else if (yearChar >= '1' && yearChar <= '9') {
-            baseYear = 2001 + (yearChar - '1');
-        } else {
+    /**
+     * 49 CFR 565.15: position 7 tells the 30-year cycles apart for cars, multipurpose vehicles and
+     * trucks up to 10,000 lb. A VIN without the North American check digit was not made to that rule.
+     */
+    private boolean followsPosition7Rule(String vin) {
+        if (!Vin.check(vin).checkDigitValid) {
+            return false;
+        }
+        List<String[]> types = rows.query("SELECT VehicleTypeId, TruckTypeId FROM Wmi WHERE Wmi = ?",
+                vin.substring(0, 3));
+        if (types.isEmpty() || types.get(0)[0] == null) {
+            return true;
+        }
+        int type = Integer.parseInt(types.get(0)[0]);
+        String truck = types.get(0)[1];
+        return type == TYPE_CAR || type == TYPE_MPV
+                || (type == TYPE_TRUCK && (truck == null || Integer.parseInt(truck) != TRUCK_HEAVY));
+    }
+
+    /**
+     * The model year of the code in position 10: a digit in position 7 means 1980-2009, a letter
+     * 2010-2039. A year more than one ahead of today cannot be, so it is taken 30 years earlier.
+     *
+     * @return null when the character is not a year code
+     */
+    static Integer decodeYear(char yearCode, char position7, int currentYear) {
+        int index = YEAR_CODES.indexOf(yearCode);
+        if (index < 0) {
             return null;
         }
-
-        return baseYear;
+        int early = FIRST_YEAR + index;
+        int late = early + YEAR_CODES.length();
+        boolean digit = position7 >= '0' && position7 <= '9';
+        return digit || late > currentYear + 1 ? early : late;
     }
 
     /**

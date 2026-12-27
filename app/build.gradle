@@ -199,6 +199,8 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
     // Real org.json for JVM unit tests: android.jar's copy is a stub that returns defaults
     testImplementation 'org.json:json:20240303'
+    // An SQLite for JVM unit tests of the VIN tables: android.jar's is a stub
+    testImplementation 'org.xerial:sqlite-jdbc:3.41.2.2'
 
     // Gson for JSON serialization (used by AutoCheck and other features)
     implementation 'com.google.code.gson:gson:2.10.1'

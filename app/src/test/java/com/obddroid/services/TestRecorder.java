@@ -28,6 +28,8 @@ final class TestRecorder extends CsvLoggingService {
 
     /** Each notification and message about the end of a recording: which, its status and its files. */
     final List<String> told = new ArrayList<>();
+    /** The commands after which the service ended itself, if no newer one came. */
+    final List<Integer> endedAfter = new ArrayList<>();
     final VirtualClock time = new VirtualClock(5_000);
     /** How many more bytes the storage takes. */
     long space = Long.MAX_VALUE;
@@ -51,8 +53,13 @@ final class TestRecorder extends CsvLoggingService {
     }
 
     void stop() {
-        onStartCommand(command(ACTION_STOP), 0, 2);
+        stopWithoutMainThread();
         runMainThread();
+    }
+
+    /** Stops, but the end is not announced before the main thread runs again. */
+    void stopWithoutMainThread() {
+        onStartCommand(command(ACTION_STOP), 0, 2);
     }
 
     /** The time passes, and what was read meanwhile is written, as every ten seconds. */
@@ -149,6 +156,11 @@ final class TestRecorder extends CsvLoggingService {
 
     @Override
     void leaveForeground() {
+    }
+
+    @Override
+    void endUnlessStartedAgain(int startId) {
+        endedAfter.add(startId);
     }
 
     @Override

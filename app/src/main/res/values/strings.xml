@@ -374,6 +374,11 @@
         <item quantity="other">Recording stopped: the phone\'s storage is full or not available. Saved until then: %1$d files in %2$s</item>
     </plurals>
     <string name="csv_logging_storage_failed_empty">Recording stopped: the phone\'s storage is full or not available. Nothing was saved.</string>
+    <string name="csv_logging_cut_off">The recording was cut off because the app was ended. Saved until then: %1$s</string>
+    <plurals name="csv_logging_cut_off_files">
+        <item quantity="one">The recording was cut off because the app was ended. Saved until then: %1$d file in %2$s</item>
+        <item quantity="other">The recording was cut off because the app was ended. Saved until then: %1$d files in %2$s</item>
+    </plurals>
     <string name="csv_logging_share">Share log</string>
     <string name="csv_logging_started">CSV logging started</string>
     <string name="csv_logging_stopped">CSV logging stopped</string>

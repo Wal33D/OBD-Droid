@@ -3,8 +3,10 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="obddroid_secure_prefs.xml" />
+        <exclude domain="sharedpref" path="csv_recording.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="obddroid_secure_prefs.xml" />
+        <exclude domain="sharedpref" path="csv_recording.xml" />
     </device-transfer>
 </data-extraction-rules>

@@ -12,6 +12,7 @@ import androidx.preference.PreferenceManager;
 import com.obddroid.connection.LinkService;
 import com.obddroid.custompid.CustomPidLoader;
 import com.obddroid.legacybridge.LinkSettings;
+import com.obddroid.services.CutOffRecording;
 import com.obddroid.services.VehicleManager;
 import com.obddroid.services.discovery.DiscoveryManager;
 import com.obddroid.ui.activities.SettingsActivity;
@@ -35,7 +36,7 @@ public class ObdDroidApplication extends Application {
         // The custom PIDs belong in the value store whichever screen opens first.
         CustomPidLoader.getInstance(this).reload();
         DiscoveryManager.deleteLeftoverLogs(this);
-        registerActivityLifecycleCallbacks(new SettingsCallbacks());
+        registerActivityLifecycleCallbacks(new ScreenCallbacks());
     }
 
     /**
@@ -52,9 +53,10 @@ public class ObdDroidApplication extends Application {
     /**
      * Has the custom PIDs loaded before Settings lists the values: waits for a load that has not
      * finished, and tries one that failed again. Live Data does this itself. Also carries old
-     * choices over before the new settings screen reads them.
+     * choices over before the new settings screen reads them. The first screen says if a recording
+     * was cut off. Package-private for tests.
      */
-    private static final class SettingsCallbacks implements ActivityLifecycleCallbacks {
+    static final class ScreenCallbacks implements ActivityLifecycleCallbacks {
         private static void ensureLoaded(Activity activity) {
             if (activity instanceof SettingsActivity) {
                 CustomPidLoader.getInstance(activity).ensureLoaded();
@@ -65,6 +67,7 @@ public class ObdDroidApplication extends Application {
         public void onActivityCreated(@NonNull Activity activity, @Nullable Bundle savedInstanceState) {
             carryOverSettings(activity.getClass(), PreferenceManager.getDefaultSharedPreferences(activity));
             ensureLoaded(activity);
+            CutOffRecording.get(activity).tellOnce(activity);
         }
 
         @Override

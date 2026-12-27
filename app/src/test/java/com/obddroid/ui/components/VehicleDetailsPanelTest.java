@@ -84,6 +84,18 @@ public class VehicleDetailsPanelTest {
         }
     }
 
+    /** obd-15s6: a wrong check digit was only logged. */
+    @Test
+    public void aVinThatFailsItsCheckSaysSo() {
+        VehicleData vehicle = new VehicleData();
+        vehicle.vin = "TESTVN00200000001"; // invented
+        assertRows(vehicle, Units.UnitSystem.METRIC, "VIN=TESTVN00200000001");
+        vehicle.vin = "TESTVN00300000001";
+        vehicle.decodeNote = "1 - Check Digit";
+        assertRows(vehicle, Units.UnitSystem.METRIC, "VIN=TESTVN00300000001 (check digit does not match)",
+                "Decoder Note=1 - Check Digit");
+    }
+
     /** obd-u6jy: it read "1.5L (Requires internetcc)". */
     @Test
     public void displacementLeavesOutWhatRequiresInternet() {

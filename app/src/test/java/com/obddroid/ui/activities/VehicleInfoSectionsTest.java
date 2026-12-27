@@ -16,7 +16,7 @@ import java.util.List;
 /** obd-wlwr: a VIN decoder section is there when any of its rows is. */
 public class VehicleInfoSectionsTest {
 
-    private static final String VIN = "TESTVN00000000001"; // invented
+    private static final String VIN = "TESTVN00200000001"; // invented, with a check digit that matches
 
     @Test
     public void batteryElectricCarHasAnEngineSection() {
@@ -105,6 +105,19 @@ public class VehicleInfoSectionsTest {
         for (Units.UnitSystem system : Units.UnitSystem.values()) {
             assertRow("Body & Structure", "Wheelbase=Requires internet", data, system);
         }
+    }
+
+    /** obd-15s6: a wrong check digit was only logged. */
+    @Test
+    public void aVinThatFailsItsCheckSaysSo() {
+        VehicleData data = new VehicleData();
+        assertEquals(Arrays.asList("Vehicle Identification",
+                "VIN=TESTVN00300000001 (check digit does not match)"), shown("TESTVN00300000001", data));
+        assertEquals(Arrays.asList("Vehicle Identification",
+                "VIN=TESTVN0O200000001 (not a well-formed VIN)"), shown("TESTVN0O200000001", data));
+        data.decodeNote = "1 - Check Digit";
+        assertEquals(Arrays.asList("Vehicle Identification", "VIN=" + VIN,
+                "Data Source", "Decoder Note=1 - Check Digit"), shown(VIN, data));
     }
 
     /** obd-u6jy: "Requires internet" stands alone in a row, never inside a text made of several fields. */

@@ -3,6 +3,7 @@ package com.obddroid.ui.activities;
 import com.obddroid.link.decode.Units;
 import com.obddroid.utils.VehicleData;
 import com.obddroid.utils.VehicleMeasures;
+import com.obddroid.utils.VinCheckText;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -73,7 +74,7 @@ final class VehicleInfoSections {
 
     private static Section identification(String vin, VehicleData data) {
         Section s = new Section("Vehicle Identification");
-        s.add("VIN", vin);
+        s.add("VIN", vin == null ? null : VinCheckText.append(vin, vin));
         s.add("Manufacturer", data.manufacturer);
         s.add("Model", data.model);
         s.add("Year", data.modelYear);
@@ -229,6 +230,7 @@ final class VehicleInfoSections {
     private static Section source(VehicleData data) {
         Section s = new Section("Data Source");
         s.add("Decoder", data.dataSource);
+        s.add("Decoder Note", data.decodeNote);
         return s;
     }
 

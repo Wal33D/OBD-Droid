@@ -10,7 +10,7 @@ import org.junit.Test;
 /** obd-oe9f: the saved CSV gives the wheelbase as the screen does. */
 public class VehicleInfoCsvTest {
 
-    private static final String VIN = "TESTVN00000000001"; // invented
+    private static final String VIN = "TESTVN00200000001"; // invented, with a check digit that matches
     private static final String START = "Field,Value\nVIN,\"" + VIN + "\"\n";
 
     @Test
@@ -29,6 +29,16 @@ public class VehicleInfoCsvTest {
         assertEquals(START + "Wheelbase,\"2799 mm\"\n", VehicleInfoCsv.of(VIN, data, Units.UnitSystem.METRIC));
         assertEquals(START + "Wheelbase,\"110.2 inches\"\n",
                 VehicleInfoCsv.of(VIN, data, Units.UnitSystem.IMPERIAL));
+    }
+
+    /** obd-15s6 */
+    @Test
+    public void aVinThatFailsItsCheckAndNhtsasNoteHaveTheirLines() {
+        VehicleData data = new VehicleData();
+        data.decodeNote = "1 - Check Digit";
+        assertEquals("Field,Value\nVIN,\"TESTVN00300000001\"\nVIN Check,\"check digit does not match\"\n"
+                + "Decoder Note,\"1 - Check Digit\"\n",
+                VehicleInfoCsv.of("TESTVN00300000001", data, Units.UnitSystem.METRIC));
     }
 
     @Test

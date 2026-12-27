@@ -3,6 +3,7 @@ package com.obddroid.ui.activities;
 import com.obddroid.link.decode.Units;
 import com.obddroid.utils.VehicleData;
 import com.obddroid.utils.VehicleMeasures;
+import com.obddroid.utils.VinCheckText;
 
 /** The CSV file the VIN decoder saves: a header, then a line for each field the decoder filled. */
 final class VehicleInfoCsv {
@@ -18,6 +19,7 @@ final class VehicleInfoCsv {
 
         // Vehicle Identification
         csv.add("VIN", vin);
+        csv.add("VIN Check", VinCheckText.of(vin));
         csv.add("Manufacturer", data.manufacturer);
         csv.add("Model", data.model);
         csv.add("Year", data.modelYear);
@@ -49,6 +51,7 @@ final class VehicleInfoCsv {
 
         // Metadata
         csv.add("Data Source", data.dataSource);
+        csv.add("Decoder Note", data.decodeNote);
         return csv.text.toString();
     }
 

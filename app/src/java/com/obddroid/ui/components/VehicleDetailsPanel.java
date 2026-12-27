@@ -13,6 +13,7 @@ import com.obddroid.link.decode.Units;
 import com.obddroid.link.decode.VehicleInfo;
 import com.obddroid.utils.VehicleData;
 import com.obddroid.utils.VehicleMeasures;
+import com.obddroid.utils.VinCheckText;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -65,7 +66,8 @@ class VehicleDetailsPanel {
                 }
             }
         }
-        addRow("VIN", vin);
+        addRow("VIN", vin == null ? null : VinCheckText.append(vin, vin));
+        addRow("Decoder Note", vehicle.decodeNote);
 
         addRow("Manufacturer", VehicleInfoFormat.manufacturerName(vehicle.manufacturer));
         if (vehicle.series != null && !vehicle.series.equals("Not Applicable")) {

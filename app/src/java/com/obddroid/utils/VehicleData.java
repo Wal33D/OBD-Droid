@@ -105,6 +105,8 @@ public class VehicleData {
     private String errorMessage;
     private String message;  // Decode message (e.g., "Decoded offline")
     public String dataSource;  // "NHTSA API (Online)" or "Offline Database"
+    /** What NHTSA said about the VIN when its answer is not clean ("1 - Check Digit ..."), else null. */
+    public String decodeNote;
 
     /** Make and model as the decoder gave them, when {@link #make} and {@link #model} were tidied for display. */
     private transient String decodedMake; // transient: not in the saved JSON

@@ -13,7 +13,6 @@ import android.content.SharedPreferences;
 import android.os.Build;
 
 import com.obddroid.connection.LinkService;
-import com.obddroid.connection.LiveDataUsers;
 import com.obddroid.connection.MemoryPreferences;
 import com.obddroid.link.VirtualClock;
 import com.obddroid.link.decode.DecodedValue;
@@ -65,7 +64,6 @@ public class CsvRecordingStopTest {
         recorder.onDestroy();
         CsvLoggingState.setRecording(false);
         CsvLoggingState.resetCounters();
-        LinkService.get().liveDataUsers().end(LiveDataUsers.User.RECORDING);
         LinkService.get().values().clear(ValueStore.ANY);
     }
 

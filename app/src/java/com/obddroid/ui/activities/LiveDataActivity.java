@@ -30,7 +30,6 @@ import java.util.Locale;
 
 import com.obddroid.R;
 import com.obddroid.connection.LinkService;
-import com.obddroid.connection.LiveDataUsers;
 import com.obddroid.connection.LiveSelection;
 import com.obddroid.connection.LiveValues;
 import com.obddroid.legacybridge.LegacyValueScreens;
@@ -199,7 +198,8 @@ public class LiveDataActivity extends AppCompatActivity {
         }
     }
 
-    private void initializeTelemetryManagers() {
+    /** Package-private for tests. */
+    void initializeTelemetryManagers() {
         gpsTelemetryManager = GpsTelemetryManager.get(this);
         sensorTelemetryManager = SensorTelemetryManager.get(this);
     }
@@ -227,7 +227,7 @@ public class LiveDataActivity extends AppCompatActivity {
         CustomPidLoader.getInstance(this).ensureLoaded();
 
         // Start polling the vehicle's live data
-        LinkService.get().liveDataUsers().begin(LiveDataUsers.User.LIVE_DATA);
+        LinkService.get().liveDataUsers().begin(this);
         LinkService.get().link().startLiveData();
         log.info("Live data polling requested");
 
@@ -271,7 +271,7 @@ public class LiveDataActivity extends AppCompatActivity {
         // Don't stop if just pausing for child activities (Charts, Dashboard, HUD)
         if (isFinishing()) {
             // A recording that still runs keeps the polling, and stops it when it ends
-            LinkService.get().liveDataUsers().end(LiveDataUsers.User.LIVE_DATA);
+            LinkService.get().liveDataUsers().end(this);
             log.info("Live data polling no longer needed here (activity finishing)");
             releaseTelemetry();
         } else {
@@ -285,6 +285,8 @@ public class LiveDataActivity extends AppCompatActivity {
 
         // Backup cleanup in case onPause() didn't run
         cancelValueSubscription();
+        // A screen closed while it was in the background was not finishing in onPause()
+        LinkService.get().liveDataUsers().end(this);
         // Also when the system closes or recreates the screen; a new one starts them again
         releaseTelemetry();
 

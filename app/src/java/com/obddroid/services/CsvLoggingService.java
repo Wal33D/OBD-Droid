@@ -31,7 +31,6 @@ import androidx.preference.PreferenceManager;
 
 import com.obddroid.R;
 import com.obddroid.connection.LinkService;
-import com.obddroid.connection.LiveDataUsers;
 import com.obddroid.link.Clock;
 import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.value.ValueDefinition;
@@ -242,7 +241,7 @@ public class CsvLoggingService extends Service {
             writer.start();
             CsvLoggingState.setLastFileName(null);
             CsvLoggingState.setRecording(true);
-            LinkService.get().liveDataUsers().begin(LiveDataUsers.User.RECORDING);
+            LinkService.get().liveDataUsers().begin(this);
             startIntervals();
 
             knownColumns.clear();
@@ -316,7 +315,7 @@ public class CsvLoggingService extends Service {
 
             CsvLoggingState.setRecording(false);
         }
-        LinkService.get().liveDataUsers().end(LiveDataUsers.User.RECORDING);
+        LinkService.get().liveDataUsers().end(this);
 
         leaveForeground();
 

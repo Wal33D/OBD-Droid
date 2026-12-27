@@ -61,13 +61,14 @@ public class StateManagerTest {
     @Test
     public void aRecordingKeepsItsReadingsThroughTheCleanup() {
         LiveDataUsers users = LinkService.get().liveDataUsers();
+        Object recording = new Object();
         for (int service : new int[]{ObdProt.OBD_SVC_DATA, ObdProt.OBD_SVC_READ_CODES, ObdProt.OBD_SVC_CTRL_MODE}) {
             Polling polling = new Polling(ProtocolEngine.NEW);
-            users.begin(LiveDataUsers.User.RECORDING);
+            users.begin(recording);
             try {
                 assertTrue("reports success", StateManager.cleanupState(service, polling.link));
             } finally {
-                users.end(LiveDataUsers.User.RECORDING);
+                users.end(recording);
             }
             assertTrue(polling.active);
 
@@ -80,12 +81,13 @@ public class StateManagerTest {
     @Test
     public void theOldEnginesServiceIsStoppedDuringARecordingToo() {
         LiveDataUsers users = LinkService.get().liveDataUsers();
+        Object recording = new Object();
         Polling service = new Polling(ProtocolEngine.LEGACY);
-        users.begin(LiveDataUsers.User.RECORDING);
+        users.begin(recording);
         try {
             assertTrue(StateManager.cleanupState(ObdProt.OBD_SVC_VEH_INFO, service.link));
         } finally {
-            users.end(LiveDataUsers.User.RECORDING);
+            users.end(recording);
         }
         assertFalse(service.active);
     }

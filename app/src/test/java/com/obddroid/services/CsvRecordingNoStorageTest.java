@@ -10,7 +10,6 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 
 import com.obddroid.connection.LinkService;
-import com.obddroid.connection.LiveDataUsers;
 import com.obddroid.connection.MemoryPreferences;
 import com.obddroid.services.CsvLoggingService.CsvLoggingController;
 import com.obddroid.services.CsvLoggingService.CsvLoggingState;
@@ -46,7 +45,6 @@ public class CsvRecordingNoStorageTest {
     public void stop() {
         CsvLoggingState.setRecording(false);
         CsvLoggingState.resetCounters();
-        LinkService.get().liveDataUsers().end(LiveDataUsers.User.RECORDING);
     }
 
     @Test
@@ -68,7 +66,7 @@ public class CsvRecordingNoStorageTest {
         assertEquals(Arrays.asList("enter foreground", "leave foreground",
                 "status " + CsvLoggingService.STATUS_ERROR), events);
         assertFalse(CsvLoggingState.isRecording());
-        assertFalse(LinkService.get().liveDataUsers().contains(LiveDataUsers.User.RECORDING));
+        assertFalse(LinkService.get().liveDataUsers().isNeeded());
     }
 
     @Test

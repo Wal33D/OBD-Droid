@@ -63,6 +63,7 @@ public class CsvRecordingStopTest {
     @After
     public void tearDown() {
         recorder.onDestroy();
+        RecordingSwitch.forgetStart();
         CsvLoggingState.setRecording(false);
         CsvLoggingState.resetCounters();
         LinkService.get().values().clear(ValueStore.ANY);

@@ -65,6 +65,7 @@ public class LiveDataRecordingEntryTest {
     @After
     public void stop() {
         LinkService.get().liveDataUsers().end(page);
+        RecordingSwitch.forgetStart();
         link.remove();
         RecordingSwitch.set(false);
     }

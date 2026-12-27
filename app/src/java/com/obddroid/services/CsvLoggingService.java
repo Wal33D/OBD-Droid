@@ -220,7 +220,11 @@ public class CsvLoggingService extends Service {
         String action = intent != null ? intent.getAction() : null;
         cutOff.tellOnce(this);
         if (ACTION_START.equals(action)) {
-            startRecording();
+            try {
+                startRecording();
+            } finally {
+                CsvLoggingController.startIsOver();
+            }
             return START_STICKY; // so that Android starts the service again to say what was cut off
         }
         if (!CsvLoggingState.isRecording()) {
@@ -1178,6 +1182,13 @@ public class CsvLoggingService extends Service {
         /** True once the driver was asked for the notification permission. */
         static final String PREF_NOTIFICATION_ASKED = "csv_logging_notification_asked";
 
+        /**
+         * Needs the live data polling from the tap on Start until the service has its command and
+         * needs it itself. The screen may close in between, and nothing would start the polling
+         * again (obd-oiw2).
+         */
+        private static final Object STARTING = new Object();
+
         private CsvLoggingController() {
             // utility holder
         }
@@ -1203,12 +1214,28 @@ public class CsvLoggingService extends Service {
             Intent intent = new Intent(activity, CsvLoggingService.class);
             intent.setAction(CsvLoggingService.ACTION_START);
             startAndAskOnce(
-                () -> startForRecording(activity, intent),
+                () -> holdPollingAndStart(() -> startForRecording(activity, intent)),
                 Build.VERSION.SDK_INT,
                 PermissionManager.hasNotificationPermission(activity),
                 PreferenceManager.getDefaultSharedPreferences(activity),
                 () -> PermissionManager.requestNotificationPermission(activity)
             );
+        }
+
+        /** Without a service to come, nobody would give the polling up again. */
+        private static void holdPollingAndStart(Runnable start) {
+            LinkService.get().liveDataUsers().begin(STARTING);
+            try {
+                start.run();
+            } catch (RuntimeException e) {
+                startIsOver();
+                throw e;
+            }
+        }
+
+        /** The service has done what a start asked of it: it records, or it refused to. */
+        static void startIsOver() {
+            LinkService.get().liveDataUsers().end(STARTING);
         }
 
         /**

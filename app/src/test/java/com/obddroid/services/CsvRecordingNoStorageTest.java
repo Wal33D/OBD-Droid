@@ -43,6 +43,7 @@ public class CsvRecordingNoStorageTest {
 
     @After
     public void stop() {
+        RecordingSwitch.forgetStart();
         CsvLoggingState.setRecording(false);
         CsvLoggingState.resetCounters();
     }
@@ -51,6 +52,7 @@ public class CsvRecordingNoStorageTest {
     public void withoutStorageTheServiceIsNotStartedAndTheDriverIsTold() {
         CsvLoggingController.toggleLogging(new Screen());
         assertEquals(Collections.singletonList("broadcast"), events);
+        assertFalse(LinkService.get().liveDataUsers().isNeeded());
     }
 
     @Test

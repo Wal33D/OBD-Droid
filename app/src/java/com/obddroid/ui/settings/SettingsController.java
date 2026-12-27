@@ -8,6 +8,7 @@ import com.obddroid.ui.settings.SettingDefinition.Kind;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.IntConsumer;
 
 /**
  * The rules of the settings screen (docs/ui-spec.md 3.2), apart from the views: the summary of
@@ -252,9 +253,13 @@ public final class SettingsController {
      * empty. Any plain copy under the same key in the default preferences is then removed. When
      * the secret could not be saved, that copy stays: it may be the only one.
      *
-     * @return the string resource that tells the user what happened
+     * @param tell shows the user the string resource that says what happened; called once
      */
-    public int setSecret(String key, String value) {
+    public void setSecret(String key, String value, IntConsumer tell) {
+        tell.accept(storeSecret(key, value));
+    }
+
+    private int storeSecret(String key, String value) {
         boolean remove = value == null || value.trim().isEmpty();
         if (remove) {
             secrets.clear(key);

@@ -31,6 +31,14 @@ public class SettingsControllerTest {
         return controller.summary(controller.find(key));
     }
 
+    /** Sets the secret and returns what the user was told, which is one message each time. */
+    private int setSecret(String key, String value) {
+        List<Integer> told = new ArrayList<>();
+        controller.setSecret(key, value, told::add);
+        assertEquals("messages for " + key, 1, told.size());
+        return told.get(0);
+    }
+
     // ---- UI-SET-02 -----------------------------------------------------------------------
 
     @Test
@@ -142,7 +150,7 @@ public class SettingsControllerTest {
     @Test
     public void passwordGoesToTheSecretStoreAndNoPlainCopyStays() {
         prefs.putString("remote_telemetry_password", "plain-old-copy");
-        controller.setSecret("remote_telemetry_password", "s3cret pass ");
+        setSecret("remote_telemetry_password", "s3cret pass ");
         assertEquals("s3cret pass ", secrets.secrets.get("remote_telemetry_password"));
         assertFalse(prefs.contains("remote_telemetry_password"));
         String summary = summary("remote_telemetry_password");
@@ -153,7 +161,7 @@ public class SettingsControllerTest {
     @Test
     public void apiKeyGoesToTheSecretStoreTrimmedAndIsNeverShown() {
         assertEquals(text(R.string.appset_secret_not_set), summary("openai_api_key"));
-        controller.setSecret("openai_api_key", "  sk-test-123  ");
+        setSecret("openai_api_key", "  sk-test-123  ");
         assertEquals("sk-test-123", secrets.secrets.get("openai_api_key"));
         assertTrue(prefs.values.isEmpty());
         assertFalse(summary("openai_api_key").contains("sk-test"));
@@ -162,8 +170,8 @@ public class SettingsControllerTest {
 
     @Test
     public void anEmptySecretRemovesIt() {
-        controller.setSecret("openai_api_key", "sk-test-123");
-        controller.setSecret("openai_api_key", "   ");
+        setSecret("openai_api_key", "sk-test-123");
+        setSecret("openai_api_key", "   ");
         assertFalse(secrets.secrets.containsKey("openai_api_key"));
         assertEquals(text(R.string.appset_secret_not_set), summary("openai_api_key"));
         assertTrue(prefs.values.isEmpty());
@@ -175,9 +183,9 @@ public class SettingsControllerTest {
     public void aSecretThatCouldNotBeSavedIsReportedAndTheOldOneStays() {
         for (String key : new String[] {"openai_api_key", "remote_telemetry_password"}) {
             secrets.saves = true;
-            assertEquals(key, R.string.appset_secret_saved, controller.setSecret(key, "invented-old"));
+            assertEquals(key, R.string.appset_secret_saved, setSecret(key, "invented-old"));
             secrets.saves = false;
-            assertEquals(key, R.string.appset_secret_not_saved, controller.setSecret(key, "invented-new"));
+            assertEquals(key, R.string.appset_secret_not_saved, setSecret(key, "invented-new"));
             assertEquals(key, "invented-old", secrets.secrets.get(key));
         }
     }
@@ -187,10 +195,10 @@ public class SettingsControllerTest {
         for (String key : new String[] {"openai_api_key", "remote_telemetry_password"}) {
             prefs.putString(key, "invented-plain");
             secrets.saves = false;
-            controller.setSecret(key, "invented-new");
+            setSecret(key, "invented-new");
             assertEquals(key, "invented-plain", prefs.getString(key, null));
             secrets.saves = true;
-            controller.setSecret(key, "invented-new");
+            setSecret(key, "invented-new");
             assertFalse(key, prefs.contains(key));
         }
     }
@@ -198,9 +206,9 @@ public class SettingsControllerTest {
     @Test
     public void removingASecretSaysSoAndRemovesThePlainCopy() {
         prefs.putString("openai_api_key", "invented-plain");
-        assertEquals(R.string.appset_secret_removed, controller.setSecret("openai_api_key", " "));
+        assertEquals(R.string.appset_secret_removed, setSecret("openai_api_key", " "));
         assertFalse(prefs.contains("openai_api_key"));
-        assertEquals(R.string.appset_secret_removed, controller.setSecret("openai_api_key", null));
+        assertEquals(R.string.appset_secret_removed, setSecret("openai_api_key", null));
     }
 
     // ---- UI-SET-03b ----------------------------------------------------------------------
@@ -240,7 +248,7 @@ public class SettingsControllerTest {
     public void aPhoneWithoutAKeyStoreNeverSaysSavedSecurely() {
         secrets.keystore = false;
         assertEquals(text(R.string.appset_secret_not_set), summary("openai_api_key"));
-        assertEquals(R.string.appset_secret_saved_weak, controller.setSecret("openai_api_key", "invented-key"));
+        assertEquals(R.string.appset_secret_saved_weak, setSecret("openai_api_key", "invented-key"));
         assertEquals(text(R.string.appset_secret_set_weak), summary("openai_api_key"));
     }
 

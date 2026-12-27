@@ -172,6 +172,10 @@ instead:
 The order of the list is the order the user selected the values in the list. That
 order decides gauge order, legend order and colour order.
 
+These screens do not start the live data polling: Live Data has. They say that they need it
+while they are open, also across a rotation, so it goes on when Android destroys Live Data
+below them, and it stops when the last screen or recording that needs it closes (obd-a08z).
+
 ### 2.4 Display preferences of a value
 
 What the user can change about how one value is shown. Stored per `ValueKey` by the

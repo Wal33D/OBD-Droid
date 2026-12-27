@@ -4,6 +4,8 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import com.obddroid.connection.LinkService;
+import com.obddroid.connection.LiveDataUsers;
 import com.obddroid.connection.ObdLink;
 import com.obddroid.connection.ProtocolEngine;
 import com.obddroid.obd.ObdProt;
@@ -55,9 +57,69 @@ public class StateManagerTest {
         assertFalse(StateManager.cleanupState(ObdProt.OBD_SVC_CTRL_MODE, linkThatKnowsAnEcu(ProtocolEngine.NEW, true)));
     }
 
+    /** Else the recording pauses a minute after a service was left on the home screen (obd-cl1l). */
+    @Test
+    public void aRecordingKeepsItsReadingsThroughTheCleanup() {
+        LiveDataUsers users = LinkService.get().liveDataUsers();
+        for (int service : new int[]{ObdProt.OBD_SVC_DATA, ObdProt.OBD_SVC_READ_CODES, ObdProt.OBD_SVC_CTRL_MODE}) {
+            Polling polling = new Polling(ProtocolEngine.NEW);
+            users.begin(LiveDataUsers.User.RECORDING);
+            try {
+                assertTrue("reports success", StateManager.cleanupState(service, polling.link));
+            } finally {
+                users.end(LiveDataUsers.User.RECORDING);
+            }
+            assertTrue(polling.active);
+
+            assertTrue(StateManager.cleanupState(service, polling.link));
+            assertFalse("without a recording it stops", polling.active);
+        }
+    }
+
+    /** What is active there is the service that was left, not the polling. */
+    @Test
+    public void theOldEnginesServiceIsStoppedDuringARecordingToo() {
+        LiveDataUsers users = LinkService.get().liveDataUsers();
+        Polling service = new Polling(ProtocolEngine.LEGACY);
+        users.begin(LiveDataUsers.User.RECORDING);
+        try {
+            assertTrue(StateManager.cleanupState(ObdProt.OBD_SVC_VEH_INFO, service.link));
+        } finally {
+            users.end(LiveDataUsers.User.RECORDING);
+        }
+        assertFalse(service.active);
+    }
+
     @Test
     public void withoutALinkTheCleanupSucceeds() {
         assertTrue(StateManager.cleanupState(ObdProt.OBD_SVC_CTRL_MODE, null));
+    }
+
+    /** A link that is active until it is stopped. */
+    private static final class Polling {
+        boolean active = true;
+        final ObdLink link;
+
+        Polling(ProtocolEngine engine) {
+            link = (ObdLink) Proxy.newProxyInstance(ObdLink.class.getClassLoader(), new Class<?>[]{ObdLink.class},
+                    (proxy, method, args) -> {
+                        switch (method.getName()) {
+                            case "engine":
+                                return engine;
+                            case "isActive":
+                                return active;
+                            case "stopActivity":
+                                active = false;
+                                return null;
+                            case "ecuAddresses":
+                                return Collections.emptySet();
+                            case "clearEcuSelection":
+                                return null;
+                            default:
+                                throw new UnsupportedOperationException(method.getName());
+                        }
+                    });
+        }
     }
 
     /** A link on {@code engine} that knows one ECU address and never forgets it. */

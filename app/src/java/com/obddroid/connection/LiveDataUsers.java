@@ -28,6 +28,25 @@ public final class LiveDataUsers {
         return users.contains(user);
     }
 
+    /** True while a screen or a recording needs the polling, so nothing else may stop it. */
+    public synchronized boolean isNeeded() {
+        return !users.isEmpty();
+    }
+
+    /**
+     * For what stops {@code polling} without being one of its users, as the cleanup after a service
+     * does (obd-cl1l).
+     *
+     * @return false if the polling goes on, because someone here needs it
+     */
+    public synchronized boolean stopUnlessNeeded(ObdLink polling) {
+        if (isNeeded()) {
+            return false;
+        }
+        polling.stopActivity();
+        return true;
+    }
+
     /**
      * Stops the polling, unless it is still needed: a screen leaves it to a running recording, and
      * a recording to a screen that is open.

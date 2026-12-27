@@ -1,6 +1,7 @@
 package com.obddroid.services;
 
 import com.obddroid.connection.LinkService;
+import com.obddroid.connection.LiveDataUsers;
 import com.obddroid.connection.ObdLink;
 import com.obddroid.connection.ProtocolEngine;
 import com.obddroid.ecu.EcuManager;
@@ -27,7 +28,7 @@ import java.util.logging.Logger;
  *   StateManager.cleanupState(previousServiceMode);
  *
  * This will:
- * 1. Stop the current service
+ * 1. Stop the current service, but not the live data polling that a recording or a screen needs
  * 2. Clear all OBD data collections (PidPvs, VidPvs, TidPvs, etc.)
  * 3. Address all ECUs again (after Test Control); the old engine also forgets their addresses
  * 4. Reset ELM327 adapter state if needed (old engine only, see {@link #resetsAdapter})
@@ -169,16 +170,30 @@ public class StateManager {
             log.info("[1/6] Stopping current service...");
 
             if (link != null && link.isActive()) {
-                log.info("  → Stopping the engine's current service");
-                link.stopActivity();
+                if (!mayKeepPolling(link)) {
+                    link.stopActivity();
+                    log.info("  ✓ Service stopped");
+                } else if (LinkService.get().liveDataUsers().stopUnlessNeeded(link)) {
+                    log.info("  ✓ Live data polling stopped");
+                } else {
+                    log.info("  ✓ Live data polling goes on: it is still needed");
+                }
             }
 
-            log.info("  ✓ Service stopped");
             return true;
         } catch (Exception e) {
             log.severe("  ✗ Failed to stop service: " + e.getMessage());
             return false;
         }
+    }
+
+    /**
+     * True on the new engine, where the only thing that stays active is the live data polling, so
+     * {@link LiveDataUsers} says whether it may be stopped. The old engine runs one service at a
+     * time: active there is the service that was left, which has replaced the polling.
+     */
+    private static boolean mayKeepPolling(ObdLink link) {
+        return link.engine() == ProtocolEngine.NEW;
     }
 
     /**
@@ -357,8 +372,9 @@ public class StateManager {
 
             boolean isClean = true;
 
-            // Check service is NONE
-            if (link != null && link.isActive()) {
+            // Check service is NONE, or only the polling that step 1 left on
+            if (link != null && link.isActive()
+                    && !(mayKeepPolling(link) && LinkService.get().liveDataUsers().isNeeded())) {
                 log.warning("  ! The engine is still running a service");
                 isClean = false;
             }

@@ -217,19 +217,22 @@ public class CsvLoggingService extends Service {
                 return;
             }
 
+            // First: Android ends the app when a service started for the foreground stops before it.
+            CsvLoggingState.resetCounters();
+            enterForeground();
+
+            // The controller has checked this, but the storage can go away before the service runs.
             File directory = getExternalFilesDir(null);
             if (directory == null) {
+                leaveForeground();
                 sendStatusBroadcast(STATUS_ERROR);
                 stopSelf();
                 return;
             }
 
-            ensureNotificationChannel();
-
             segment = new CsvData();
             writer = new CsvWriterThread(directory);
             writer.start();
-            CsvLoggingState.resetCounters();
             CsvLoggingState.setLastFileName(null);
             CsvLoggingState.setRecording(true);
             LinkService.get().liveDataUsers().begin(LiveDataUsers.User.RECORDING);
@@ -242,15 +245,24 @@ public class CsvLoggingService extends Service {
             GpsTelemetryManager.get(this).keepOn(this);
             SensorTelemetryManager.get(this).keepOn(this);
 
-            Notification notification = createActiveNotification();
-            // connectedDevice: logging streams from the OBD adapter (manifest foregroundServiceType).
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification,
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-                            ? ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE : 0);
             handler.postDelayed(automaticTimer, 1000);
         }
 
         sendStatusBroadcast(STATUS_STARTED);
+    }
+
+    /** Package-private for tests. */
+    void enterForeground() {
+        ensureNotificationChannel();
+        // connectedDevice: logging streams from the OBD adapter (manifest foregroundServiceType).
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, createActiveNotification(),
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                        ? ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE : 0);
+    }
+
+    /** Package-private for tests. */
+    void leaveForeground() {
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
     }
 
     /** The row and segment intervals count from now. Package-private for tests. */
@@ -294,7 +306,7 @@ public class CsvLoggingService extends Service {
         }
         LinkService.get().liveDataUsers().end(LiveDataUsers.User.RECORDING);
 
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
+        leaveForeground();
 
         if (writerToClose != null) {
             // The last rows may open one more file, so the files are known once they are written.
@@ -316,7 +328,7 @@ public class CsvLoggingService extends Service {
             fileNames = joinNames(files, ", ");
             showFinishedNotification(files, dueToInactivity);
         }
-        sendStatusBroadcast(dueToInactivity ? STATUS_AUTO_PAUSED : STATUS_STOPPED, fileNames, files);
+        sendStatusBroadcast(this, dueToInactivity ? STATUS_AUTO_PAUSED : STATUS_STOPPED, fileNames, files);
     }
 
     private static String joinNames(List<File> files, String separator) {
@@ -557,13 +569,15 @@ public class CsvLoggingService extends Service {
         showNotification(notification);
     }
 
-    private void sendStatusBroadcast(int status) {
-        sendStatusBroadcast(status, null, new ArrayList<>());
+    /** Package-private for tests. */
+    void sendStatusBroadcast(int status) {
+        sendStatusBroadcast(this, status, null, new ArrayList<>());
     }
 
-    private void sendStatusBroadcast(int status, @Nullable String fileName, List<File> files) {
+    private static void sendStatusBroadcast(Context context, int status, @Nullable String fileName,
+                                            List<File> files) {
         Intent broadcast = new Intent(ACTION_STATUS_BROADCAST);
-        broadcast.setPackage(getPackageName());
+        broadcast.setPackage(context.getPackageName());
         broadcast.putExtra(EXTRA_STATUS, status);
         if (fileName != null) {
             broadcast.putExtra(EXTRA_FILE_NAME, fileName);
@@ -573,7 +587,7 @@ public class CsvLoggingService extends Service {
             }
             broadcast.putStringArrayListExtra(EXTRA_FILE_PATHS, paths);
         }
-        sendBroadcast(broadcast);
+        context.sendBroadcast(broadcast);
     }
 
     // ========== NESTED CLASSES ==========
@@ -960,8 +974,13 @@ public class CsvLoggingService extends Service {
         /**
          * Starts a recording. The first one asks for the notification permission (Android 13+),
          * without which the recording has no notification and so no Stop button outside the app.
+         * With no storage to write to, nothing starts and the driver is told.
          */
         public static void startLogging(Activity activity) {
+            if (activity.getExternalFilesDir(null) == null) {
+                sendStatusBroadcast(activity, STATUS_ERROR, null, new ArrayList<>());
+                return;
+            }
             Intent intent = new Intent(activity, CsvLoggingService.class);
             intent.setAction(CsvLoggingService.ACTION_START);
             startAndAskOnce(

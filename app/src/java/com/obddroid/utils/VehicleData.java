@@ -1,10 +1,15 @@
 package com.obddroid.utils;
 
+import java.util.Locale;
+
 /**
  * Vehicle data model - compatible with NHTSA decoder
  * Populated from both online NHTSA API and offline NHTSA vPIC database
  */
 public class VehicleData {
+
+    /** What {@link VINDecoder} puts in a field that the offline database cannot fill. Shown alone, never in a text. */
+    static final String REQUIRES_INTERNET = "Requires internet";
 
     // Core fields
     public String make;
@@ -100,6 +105,12 @@ public class VehicleData {
     private String errorMessage;
     private String message;  // Decode message (e.g., "Decoded offline")
     public String dataSource;  // "NHTSA API (Online)" or "Offline Database"
+    /** What NHTSA said about the VIN when its answer is not clean ("1 - Check Digit ..."), else null. */
+    public String decodeNote;
+
+    /** Make and model as the decoder gave them, when {@link #make} and {@link #model} were tidied for display. */
+    private transient String decodedMake; // transient: not in the saved JSON
+    private transient String decodedModel;
 
     public VehicleData() {
         this.valid = false;
@@ -112,6 +123,16 @@ public class VehicleData {
 
     public String getModel() {
         return model;
+    }
+
+    /** The make as NHTSA writes it, for a lookup in its services; {@link #getMake()} is for display. */
+    public String getDecodedMake() {
+        return decodedMake != null ? decodedMake : make;
+    }
+
+    /** The model as NHTSA writes it, for a lookup in its services; {@link #getModel()} is for display. */
+    public String getDecodedModel() {
+        return decodedModel != null ? decodedModel : model;
     }
 
     public String getModelYear() {
@@ -172,18 +193,26 @@ public class VehicleData {
     }
 
     /**
-     * Get engine description combining available engine data
+     * The value of a decoded field for a text built from several, or null when the decoder has none:
+     * the field is empty or says "Requires internet".
+     */
+    public static String known(String value) {
+        return value == null || value.isEmpty() || value.equals(REQUIRES_INTERNET) ? null : value;
+    }
+
+    /**
+     * Get engine description combining available engine data; null when there is none
      */
     public String getEngineDescription() {
         StringBuilder sb = new StringBuilder();
-        if (displacementL != null) {
+        if (known(displacementL) != null) {
             sb.append(displacementL).append("L");
         }
-        if (engineCylinders != null) {
+        if (known(engineCylinders) != null) {
             if (sb.length() > 0) sb.append(" ");
             sb.append(engineCylinders).append("-cyl");
         }
-        if (engineConfiguration != null) {
+        if (known(engineConfiguration) != null) {
             if (sb.length() > 0) sb.append(" ");
             sb.append(engineConfiguration);
         }
@@ -200,11 +229,13 @@ public class VehicleData {
 
     // Setters
     public void setMake(String make) {
-        this.make = capitalizeWords(make);
+        this.decodedMake = make;
+        this.make = displayName(make);
     }
 
     public void setModel(String model) {
-        this.model = capitalizeWords(model);
+        this.decodedModel = model;
+        this.model = displayName(model);
     }
 
     public void setModelYear(String modelYear) {
@@ -269,8 +300,8 @@ public class VehicleData {
     public static VehicleData fromOfflineDecoder(NhtsaOfflineVINDecoder.VehicleInfo info) {
         VehicleData data = new VehicleData();
         data.vin = info.vin;
-        data.make = capitalizeWords(info.make);
-        data.model = capitalizeWords(info.model);
+        data.setMake(info.make);
+        data.setModel(info.model);
         data.modelYear = info.modelYear;
         data.series = info.series;
         data.trim = info.trim;
@@ -301,38 +332,44 @@ public class VehicleData {
         return data;
     }
 
+    /** A word all in capitals from this length on is written as a name; a shorter one is a code (BMW, CR-V, GTI). */
+    private static final int SHORTEST_NAME = 4;
+
     /**
-     * Capitalizes the first letter of each word in a string and removes dashes.
-     * Handles cases like:
-     * - "HONDA CIVIC" -> "Honda Civic"
-     * - "MERCEDES-BENZ" -> "Mercedes Benz"
-     * - "mercedes-benz" -> "Mercedes Benz"
-     * Returns null if input is null to maintain nullability contracts.
+     * A make or model as shown on the screen. Dashes stay, they are part of the name.
+     * - "HONDA CIVIC" -> "Honda Civic", "MERCEDES-BENZ" -> "Mercedes-Benz"
+     * - "mercedes-benz" -> "Mercedes-Benz" (a text without any capital)
+     * - "CR-V", "F-150", "RAV4", "BMW" and "e-Golf" stay as they are
      */
-    private static String capitalizeWords(String text) {
+    private static String displayName(String text) {
         if (text == null || text.isEmpty()) {
             return text;
         }
+        boolean noCapitals = text.equals(text.toLowerCase(Locale.ROOT));
+        StringBuilder result = new StringBuilder(text);
+        int start = 0;
+        for (int i = 0; i <= text.length(); i++) {
+            if (i < text.length() && text.charAt(i) != '-' && !Character.isWhitespace(text.charAt(i))) {
+                continue;
+            }
+            if (i > start && (noCapitals || isNameInCapitals(text, start, i))) {
+                result.setCharAt(start, Character.toUpperCase(text.charAt(start)));
+                for (int j = start + 1; j < i; j++) {
+                    result.setCharAt(j, Character.toLowerCase(text.charAt(j)));
+                }
+            }
+            start = i + 1;
+        }
+        return result.toString();
+    }
 
-        // Replace dashes with spaces for better readability and search
-        text = text.replace('-', ' ');
-
-        StringBuilder result = new StringBuilder();
-        boolean capitalizeNext = true;
-
-        for (char c : text.toCharArray()) {
-            if (Character.isWhitespace(c)) {
-                result.append(c);
-                capitalizeNext = true;
-            } else if (capitalizeNext) {
-                result.append(Character.toUpperCase(c));
-                capitalizeNext = false;
-            } else {
-                result.append(Character.toLowerCase(c));
+    private static boolean isNameInCapitals(String text, int start, int end) {
+        for (int i = start; i < end; i++) {
+            if (!Character.isUpperCase(text.charAt(i))) {
+                return false;
             }
         }
-
-        return result.toString();
+        return end - start >= SHORTEST_NAME;
     }
 
     @Override

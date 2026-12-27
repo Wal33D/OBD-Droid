@@ -33,18 +33,17 @@ public class NhtsaVINDecoder {
     private static final int TIMEOUT_MS = 3000; // 3 seconds - reduced for better UX
 
     private final Context context;
-    private final Gson gson;
 
     public NhtsaVINDecoder(Context context) {
         this.context = context.getApplicationContext();
-        this.gson = new Gson();
     }
 
     /**
      * Decode VIN using NHTSA online API
      *
      * @param vin Vehicle Identification Number
-     * @return VehicleData with complete information, or null if failed
+     * @return the decoded vehicle; one that is not valid, with NHTSA's reason, when NHTSA does not
+     *     know the VIN; or null if there was no answer
      */
     public VehicleData decode(String vin) {
         if (!isNetworkAvailable()) {
@@ -100,10 +99,12 @@ public class NhtsaVINDecoder {
     }
 
     /**
-     * Parse NHTSA JSON response into VehicleData
+     * Parse NHTSA JSON response into VehicleData. NHTSA answers every VIN, also a wrong one, and says
+     * in "Error Code" (a list such as "7,11"; 0 is clean) and "Error Text" what is wrong with it.
+     * Without a make nothing was decoded. With a make the data is kept, with NHTSA's text as a note.
      */
-    private VehicleData parseNhtsaResponse(String json, String vin) {
-        NhtsaResponse response = gson.fromJson(json, NhtsaResponse.class);
+    static VehicleData parseNhtsaResponse(String json, String vin) {
+        NhtsaResponse response = new Gson().fromJson(json, NhtsaResponse.class);
         if (response == null || response.Results == null) {
             return null;
         }
@@ -112,6 +113,9 @@ public class NhtsaVINDecoder {
         data.vin = vin;
         data.setValid(true);
         data.dataSource = "NHTSA API (Online)";
+
+        String errorCode = null;
+        String errorText = null;
 
         // Map all fields from NHTSA response
         for (NhtsaField field : response.Results) {
@@ -122,6 +126,12 @@ public class NhtsaVINDecoder {
             String value = field.Value.trim();
 
             switch (field.Variable) {
+                case "Error Code":
+                    errorCode = value;
+                    break;
+                case "Error Text":
+                    errorText = value;
+                    break;
                 case "Make":
                     data.make = value;
                     break;
@@ -333,8 +343,23 @@ public class NhtsaVINDecoder {
             }
         }
 
+        String problem = isClean(errorCode) ? null
+                : errorText != null ? errorText : "NHTSA error code " + errorCode;
+        if (data.make == null) {
+            data.setValid(false);
+            data.setErrorMessage(problem != null ? problem : "NHTSA has no vehicle for this VIN");
+            DebugLog.d(TAG, "✗ No make in the online answer, error code " + errorCode);
+            return data;
+        }
+        data.decodeNote = problem;
+
         DebugLog.d(TAG, "✓ Decoded online: " + data.modelYear + " " + data.make + " " + data.model);
         return data;
+    }
+
+    /** Whether the list of error codes has no other code than 0. */
+    private static boolean isClean(String errorCode) {
+        return errorCode == null || errorCode.matches("[0,\\s]*");
     }
 
     /**

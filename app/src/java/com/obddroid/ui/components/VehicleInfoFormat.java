@@ -3,6 +3,7 @@ package com.obddroid.ui.components;
 import com.obddroid.connection.VehicleStatus;
 import com.obddroid.services.VehicleManager;
 import com.obddroid.utils.VehicleData;
+import com.obddroid.utils.VinCheckText;
 
 import java.util.Locale;
 
@@ -107,9 +108,9 @@ final class VehicleInfoFormat {
         return "Connected" + vinTail(vin);
     }
 
-    /** " • VIN: 109186", the last six characters; empty without a VIN. */
+    /** " • VIN: 109186", the last six characters, and a remark if the VIN fails its check; empty without a VIN. */
     private static String vinTail(String vin) {
-        return (vin != null && vin.length() >= 6) ? (" • VIN: " + vin.substring(vin.length() - 6)) : "";
+        return (vin != null && vin.length() >= 6) ? VinCheckText.append(" • VIN: " + vin.substring(vin.length() - 6), vin) : "";
     }
 
     /**

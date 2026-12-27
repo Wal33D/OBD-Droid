@@ -184,10 +184,10 @@ public class RecallService {
 
         String currentModel = modelVariations[attemptIndex];
         DebugLog.d(TAG, "Trying recall lookup (attempt " + (attemptIndex + 1) + "/" + modelVariations.length +
-            "): " + vehicleData.getMake() + " " + currentModel + " " + vehicleData.getModelYear());
+            "): " + vehicleData.getDecodedMake() + " " + currentModel + " " + vehicleData.getModelYear());
 
         recallLookup.getRecalls(
-            vehicleData.getMake(),
+            vehicleData.getDecodedMake(),
             currentModel,
             vehicleData.getModelYear(),
             new RecallLookupAndroid.RecallCallback() {
@@ -219,9 +219,9 @@ public class RecallService {
      * Generate multiple model name variations to try.
      * Returns array of model strings from most specific to least specific.
      */
-    private String[] generateModelVariations(VehicleData vehicleData) {
+    static String[] generateModelVariations(VehicleData vehicleData) {
         java.util.List<String> variations = new java.util.ArrayList<>();
-        String model = vehicleData.model;
+        String model = vehicleData.getDecodedModel(); // the service does not know a tidied name
         String series = vehicleData.series;
         String trim = vehicleData.trim;
 
@@ -277,7 +277,7 @@ public class RecallService {
      * Extract clean series model from series string by removing suffixes after dash/space.
      * Examples: "GLE350-4M" -> "GLE350", "X5 xDrive40i" -> "X5", "Accord EX-L" -> "Accord EX"
      */
-    private String extractCleanSeriesModel(String series) {
+    private static String extractCleanSeriesModel(String series) {
         if (series == null || series.isEmpty()) {
             return null;
         }
@@ -303,7 +303,7 @@ public class RecallService {
      * Extract trim number from series string.
      * Examples: "GLE350-4M" -> "350", "Accord EX" -> "EX", "335i" -> "335"
      */
-    private String extractTrimNumber(String series) {
+    private static String extractTrimNumber(String series) {
         if (series == null || series.isEmpty()) {
             return null;
         }

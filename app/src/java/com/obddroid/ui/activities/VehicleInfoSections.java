@@ -3,6 +3,7 @@ package com.obddroid.ui.activities;
 import com.obddroid.link.decode.Units;
 import com.obddroid.utils.VehicleData;
 import com.obddroid.utils.VehicleMeasures;
+import com.obddroid.utils.VinCheckText;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -73,7 +74,7 @@ final class VehicleInfoSections {
 
     private static Section identification(String vin, VehicleData data) {
         Section s = new Section("Vehicle Identification");
-        s.add("VIN", vin);
+        s.add("VIN", vin == null ? null : VinCheckText.append(vin, vin));
         s.add("Manufacturer", data.manufacturer);
         s.add("Model", data.model);
         s.add("Year", data.modelYear);
@@ -95,7 +96,7 @@ final class VehicleInfoSections {
         Section s = new Section("Engine & Performance");
         s.add("Engine Model", data.engineModel);
         s.add("Configuration", data.engineConfiguration);
-        s.add("Displacement", isEmpty(data.displacementL) || isEmpty(data.displacementCC)
+        s.add("Displacement", isEmpty(data.displacementL) || VehicleData.known(data.displacementCC) == null
                 ? data.displacementL : data.displacementL + " (" + data.displacementCC + " cc)");
         s.add("Cylinders", data.engineCylinders);
         s.add("Stroke Cycles", data.engineStrokeCycles);
@@ -181,7 +182,7 @@ final class VehicleInfoSections {
 
     private static Section manufacturing(VehicleData data) {
         List<String> plant = new ArrayList<>();
-        if (!isEmpty(data.plantCity)) {
+        if (VehicleData.known(data.plantCity) != null) {
             plant.add(data.plantCity.toUpperCase(Locale.ROOT));
         }
         if (!isEmpty(data.plantState)) {
@@ -192,7 +193,8 @@ final class VehicleInfoSections {
             plant.add(country.contains("UNITED STATES") ? "UNITED STATES (USA)" : country);
         }
         Section s = new Section("Manufacturing");
-        s.add("Plant Location", String.join(", ", plant));
+        // With no other part known, the city field says why
+        s.add("Plant Location", plant.isEmpty() ? data.plantCity : String.join(", ", plant));
         return s;
     }
 
@@ -228,6 +230,7 @@ final class VehicleInfoSections {
     private static Section source(VehicleData data) {
         Section s = new Section("Data Source");
         s.add("Decoder", data.dataSource);
+        s.add("Decoder Note", data.decodeNote);
         return s;
     }
 

@@ -79,7 +79,7 @@ public class VehicleInfoFormatTest {
         assertEquals("Retrieving vehicle information...", VehicleInfoFormat.connectionLook(vm).status);
 
         vm.setVIN(MADE_UP_VIN); // without a decoder this fails at once
-        assertEquals("Vehicle details not available • VIN: TTESTA", VehicleInfoFormat.connectionLook(vm).status);
+        assertEquals("Vehicle details not available • VIN: TTESTA (check digit does not match)", VehicleInfoFormat.connectionLook(vm).status);
 
         vm.clearVehicle();
         assertEquals("Retrieving vehicle information...", VehicleInfoFormat.connectionLook(vm).status);
@@ -126,6 +126,8 @@ public class VehicleInfoFormatTest {
         assertEquals("2.0L 4-cyl • VIN: 109186", VehicleInfoFormat.statusLine("2.0L 4-cyl", TEST_VIN));
         assertEquals("Connected • VIN: 109186", VehicleInfoFormat.statusLine(null, TEST_VIN));
         assertEquals("Connected", VehicleInfoFormat.statusLine("", "12345"));
+        assertEquals("Connected • VIN: 000001 (check digit does not match)",
+                VehicleInfoFormat.statusLine(null, "TESTVN00300000001")); // obd-15s6
     }
 
     @Test

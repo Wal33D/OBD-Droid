@@ -11,6 +11,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
@@ -49,8 +50,12 @@ public class VINDecoder {
     }
 
     public VINDecoder(Context context) {
-        this.onlineDecoder = new NhtsaVINDecoder(context);
-        this.offlineDecoder = new NhtsaOfflineVINDecoder(context);
+        this(new NhtsaVINDecoder(context), new NhtsaOfflineVINDecoder(context));
+    }
+
+    VINDecoder(NhtsaVINDecoder onlineDecoder, NhtsaOfflineVINDecoder offlineDecoder) {
+        this.onlineDecoder = onlineDecoder;
+        this.offlineDecoder = offlineDecoder;
         DebugLog.d(TAG, "✓ Hybrid VIN Decoder initialized (Parallel Race Strategy)");
 
         // Pre-warm database in background
@@ -132,6 +137,8 @@ public class VINDecoder {
         // Track which decoder finishes first
         AtomicBoolean raceCompleted = new AtomicBoolean(false);
         CompletableFuture<VehicleData> result = new CompletableFuture<>();
+        AtomicReference<String> onlineError = new AtomicReference<>();
+        AtomicReference<String> offlineError = new AtomicReference<>();
 
         // Start online decoder in parallel
         CompletableFuture<VehicleData> onlineFuture = CompletableFuture.supplyAsync(() -> {
@@ -153,6 +160,7 @@ public class VINDecoder {
                     return data;
                 } else {
                     DebugLog.d(TAG, "  ✗ Online decode failed after " + elapsed + "ms");
+                    onlineError.set(data != null ? data.getErrorMessage() : null);
                     return null;
                 }
             } catch (Exception e) {
@@ -183,6 +191,7 @@ public class VINDecoder {
                     return data;
                 } else {
                     DebugLog.d(TAG, "  ✗ Offline decode failed after " + elapsed + "ms");
+                    offlineError.set(info != null ? info.errorMessage : null);
                     return null;
                 }
             } catch (Exception e) {
@@ -191,6 +200,10 @@ public class VINDecoder {
             }
         }, executor);
 
+        // Neither knows the VIN: say so now, not at the end of the wait. After a success this does nothing.
+        CompletableFuture.allOf(onlineFuture, offlineFuture).thenRun(() ->
+                result.complete(failure(onlineError.get(), offlineError.get())));
+
         // Wait for the first successful result (race condition)
         try {
             // Wait up to RACE_TIMEOUT_MS for a result
@@ -198,7 +211,7 @@ public class VINDecoder {
 
             // Optional: Wait a bit longer to see if online data comes in
             // (prefer online data if both succeed close together)
-            if (winnerData.dataSource.equals("Offline Database")) {
+            if ("Offline Database".equals(winnerData.dataSource)) {
                 try {
                     // Give online decoder 500ms more to complete
                     VehicleData onlineData = onlineFuture.get(500, TimeUnit.MILLISECONDS);
@@ -250,31 +263,39 @@ public class VINDecoder {
         }
     }
 
+    /** The answer when both decoders failed, with NHTSA's reason if it gave one. */
+    private static VehicleData failure(String onlineError, String offlineError) {
+        VehicleData data = new VehicleData();
+        data.setErrorMessage(onlineError != null ? onlineError
+                : offlineError != null ? offlineError : "no decoder answered");
+        return data;
+    }
+
     /**
      * Add "Requires internet" indicators for fields not available offline
      */
     private void addOfflineIndicators(VehicleData data) {
         // Fields that are typically missing in offline mode
         if (data.engineCylinders == null || data.engineCylinders.isEmpty()) {
-            data.engineCylinders = "Requires internet";
+            data.engineCylinders = VehicleData.REQUIRES_INTERNET;
         }
         if (data.displacementCC == null || data.displacementCC.isEmpty()) {
-            data.displacementCC = "Requires internet";
+            data.displacementCC = VehicleData.REQUIRES_INTERNET;
         }
         if (data.driveType == null || data.driveType.isEmpty()) {
-            data.driveType = "Requires internet";
+            data.driveType = VehicleData.REQUIRES_INTERNET;
         }
         if (data.transmissionStyle == null || data.transmissionStyle.isEmpty()) {
-            data.transmissionStyle = "Requires internet";
+            data.transmissionStyle = VehicleData.REQUIRES_INTERNET;
         }
         if (data.transmissionSpeeds == null || data.transmissionSpeeds.isEmpty()) {
-            data.transmissionSpeeds = "Requires internet";
+            data.transmissionSpeeds = VehicleData.REQUIRES_INTERNET;
         }
         if (data.wheelBase == null || data.wheelBase.isEmpty()) {
-            data.wheelBase = "Requires internet";
+            data.wheelBase = VehicleData.REQUIRES_INTERNET;
         }
         if (data.plantCity == null || data.plantCity.isEmpty()) {
-            data.plantCity = "Requires internet";
+            data.plantCity = VehicleData.REQUIRES_INTERNET;
         }
     }
 

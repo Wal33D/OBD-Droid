@@ -16,6 +16,7 @@ import android.widget.TextView;
 import com.automotivelogolibrary.AutomotiveLogoLibraryAndroid;
 import com.obddroid.R;
 import com.obddroid.utils.VehicleData;
+import com.obddroid.utils.VinCheckText;
 
 import java.util.Locale;
 
@@ -130,7 +131,7 @@ final class VehicleInfoHeader {
 
     /** VIN read, NHTSA decode started: "VIN: ..." with an orange status. */
     void showVin(String vin) {
-        vehicleInfo.setText(vehicleInfo.getContext().getString(R.string.vehicle_header_vin_format, vin));
+        vehicleInfo.setText(vehicleInfo.getContext().getString(R.string.vehicle_header_vin_format, VinCheckText.append(vin, vin)));
         showDecoding();
     }
 
@@ -146,7 +147,7 @@ final class VehicleInfoHeader {
 
     /** A VIN without decoded details. The dot keeps its colour. */
     void showUndecodedVin(String vin) {
-        vehicleInfo.setText(vehicleInfo.getContext().getString(R.string.vehicle_header_vin_format, vin));
+        vehicleInfo.setText(vehicleInfo.getContext().getString(R.string.vehicle_header_vin_format, VinCheckText.append(vin, vin)));
         connectionStatus.setText(R.string.vehicle_header_unable_to_decode_vehicle_details);
         connectionStatus.setTextColor(Color.parseColor(VehicleInfoFormat.GREY));
         expandIndicator.setVisibility(View.VISIBLE);

@@ -84,6 +84,29 @@ public class VehicleDetailsPanelTest {
         }
     }
 
+    /** obd-15s6: a wrong check digit was only logged. */
+    @Test
+    public void aVinThatFailsItsCheckSaysSo() {
+        VehicleData vehicle = new VehicleData();
+        vehicle.vin = "TESTVN00200000001"; // invented
+        assertRows(vehicle, Units.UnitSystem.METRIC, "VIN=TESTVN00200000001");
+        vehicle.vin = "TESTVN00300000001";
+        vehicle.decodeNote = "1 - Check Digit";
+        assertRows(vehicle, Units.UnitSystem.METRIC, "VIN=TESTVN00300000001 (check digit does not match)",
+                "Decoder Note=1 - Check Digit");
+    }
+
+    /** obd-u6jy: it read "1.5L (Requires internetcc)". */
+    @Test
+    public void displacementLeavesOutWhatRequiresInternet() {
+        VehicleData vehicle = new VehicleData();
+        vehicle.displacementL = "1.5";
+        vehicle.displacementCC = "Requires internet";
+        assertRows(vehicle, Units.UnitSystem.METRIC, "Displacement=1.5L");
+        vehicle.displacementCC = "1498";
+        assertRows(vehicle, Units.UnitSystem.METRIC, "Displacement=1.5L (1498cc)");
+    }
+
     /** The rows with a value that the panel draws for the vehicle. */
     private static void assertRows(VehicleData vehicle, Units.UnitSystem system, String... expected) {
         List<String> rows = new ArrayList<>();

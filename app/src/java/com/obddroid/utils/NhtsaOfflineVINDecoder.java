@@ -6,12 +6,18 @@ import android.database.sqlite.SQLiteDatabase;
 import android.util.Log;
 
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import android.database.SQLException;
+
+import com.obddroid.link.decode.Vin;
 
 /**
  * NHTSA Offline VIN Decoder - Offline VIN decoding using NHTSA vPIC SQLite database
@@ -25,11 +31,7 @@ import android.database.SQLException;
  * Attribution: Database compiled using open-source tooling from the automotive community.
  *              All vehicle data is public domain from the U.S. Department of Transportation.
  *
- * Implementation: 100% custom OBD-Droid code with pattern matching for:
- *   - Wildcard patterns (*)
- *   - Character class patterns ([ABC123])
- *   - Position-specific VIN matching
- *   - Integrated recall system compatibility
+ * Implementation: 100% custom OBD-Droid code; {@link VinKey} matches a VIN with the patterns.
  */
 public class NhtsaOfflineVINDecoder {
 
@@ -37,7 +39,49 @@ public class NhtsaOfflineVINDecoder {
     private static final String DB_NAME = "vpic.lite.db";
     private static final int DB_VERSION = 1;
 
+    /** The codes of position 10, from 1980 on; I, O, Q, U, Z and 0 are not used. */
+    private static final String YEAR_CODES = "ABCDEFGHJKLMNPRSTVWXY123456789";
+    private static final int FIRST_YEAR = 1980;
+    /** No car before this model year has the OBD-II connector the app talks to. */
+    private static final int FIRST_OBD2_YEAR = 1996;
+    /** A phone clock that is behind this is wrong. */
+    private static final int LEAST_CURRENT_YEAR = 2026;
+
+    // Wmi.VehicleTypeId and Wmi.TruckTypeId
+    private static final int TYPE_CAR = 2;
+    private static final int TYPE_TRUCK = 3;
+    private static final int TYPE_MPV = 7;
+    private static final int TRUCK_HEAVY = 2;
+
+    // Element.Id of vPIC
+    private static final int ELEMENT_BODY_CLASS = 5;
+    private static final int ELEMENT_CYLINDERS = 9;
+    private static final int ELEMENT_DISPLACEMENT_CC = 11;
+    private static final int ELEMENT_DISPLACEMENT_L = 13;
+    private static final int ELEMENT_DOORS = 14;
+    private static final int ELEMENT_DRIVE_TYPE = 15;
+    private static final int ELEMENT_ENGINE_MODEL = 18;
+    private static final int ELEMENT_FUEL_TYPE = 24;
+    private static final int ELEMENT_GVWR = 25;
+    private static final int ELEMENT_MODEL = 28;
+    private static final int ELEMENT_SERIES = 34;
+    private static final int ELEMENT_TRANSMISSION_STYLE = 37;
+    private static final int ELEMENT_TRIM = 38;
+    private static final int ELEMENT_VALVETRAIN = 62;
+    private static final int ELEMENT_TRANSMISSION_SPEEDS = 63;
+    private static final int ELEMENT_ENGINE_CONFIGURATION = 64;
+    private static final int ELEMENT_WHEELBASE_INCHES = 111;
+    private static final int ELEMENT_TURBO = 135;
+    private static final int ELEMENT_ENGINE_MANUFACTURER = 146;
+
+    /** Runs a query and returns its rows as text. */
+    interface Rows {
+        List<String[]> query(String sql, String... args);
+    }
+
     private final Context context;
+    private final Rows rows;
+    private final int currentYear;
     private SQLiteDatabase database;
     private final Object databaseLock = new Object();
 
@@ -91,53 +135,87 @@ public class NhtsaOfflineVINDecoder {
 
     public NhtsaOfflineVINDecoder(Context context) {
         this.context = context.getApplicationContext();
-        initDatabase();
+        this.rows = this::readRows;
+        this.currentYear = Math.max(LEAST_CURRENT_YEAR, Calendar.getInstance().get(Calendar.YEAR));
+    }
+
+    /** For tests: decodes with the given tables, in the given year. */
+    NhtsaOfflineVINDecoder(Rows rows, int currentYear) {
+        this.context = null;
+        this.rows = rows;
+        this.currentYear = currentYear;
+    }
+
+    private List<String[]> readRows(String sql, String... args) {
+        List<String[]> result = new ArrayList<>();
+        try (Cursor cursor = database.rawQuery(sql, args)) {
+            while (cursor.moveToNext()) {
+                String[] row = new String[cursor.getColumnCount()];
+                for (int i = 0; i < row.length; i++) {
+                    row[i] = cursor.getString(i);
+                }
+                result.add(row);
+            }
+        }
+        return result;
+    }
+
+    /** Opens the database if it is not open; the first time this copies 68 MB, so not on the main thread. */
+    void open() {
+        synchronized (databaseLock) {
+            if (context != null && (database == null || !database.isOpen())) {
+                initDatabase();
+            }
+        }
     }
 
     /**
-     * Initialize database - copy from assets if needed
+     * Open the database - copied from assets first if it is missing or cannot be read
      */
     private void initDatabase() {
+        File dbFile = context.getDatabasePath(DB_NAME);
+        DatabaseFile.Source bundled = () -> context.getAssets().open("databases/" + DB_NAME);
         try {
-            File dbFile = context.getDatabasePath(DB_NAME);
-
-            // Copy database from assets if it doesn't exist
-            if (!dbFile.exists()) {
-                DebugLog.d(TAG, "Copying vPIC database from assets...");
-                copyDatabaseFromAssets(dbFile);
+            if (DatabaseFile.ensure(dbFile, bundled)) {
+                DatabaseUpdateManager.forgetInstalledUpdate(context);
                 DebugLog.d(TAG, "✓ Database copied successfully");
             }
-
-            // Open database in read-only mode
-            database = SQLiteDatabase.openDatabase(
-                    dbFile.getAbsolutePath(),
-                    null,
-                    SQLiteDatabase.OPEN_READONLY
-            );
-
+            database = openChecked(dbFile);
+            if (database == null) {
+                DatabaseFile.write(dbFile, bundled);
+                DatabaseUpdateManager.forgetInstalledUpdate(context);
+                database = openChecked(dbFile);
+            }
+            if (database == null) {
+                Log.e(TAG, "The vPIC database cannot be read, also after a new copy");
+                return;
+            }
+            // Left by an update that an earlier version of the app did not finish
+            new File(dbFile.getPath() + ".backup").delete();
             DebugLog.d(TAG, "✓ vPIC database opened: " + dbFile.length() + " bytes");
-
         } catch (IOException e) {
             Log.e(TAG, "Failed to initialize database", e);
         }
     }
 
-    /**
-     * Copy database from assets to app database directory
-     */
-    private void copyDatabaseFromAssets(File dbFile) throws IOException {
-        dbFile.getParentFile().mkdirs();
-
-        try (InputStream input = context.getAssets().open("databases/" + DB_NAME);
-             OutputStream output = new FileOutputStream(dbFile)) {
-
-            byte[] buffer = new byte[8192];
-            int length;
-            while ((length = input.read(buffer)) > 0) {
-                output.write(buffer, 0, length);
+    /** Opens the database read-only, or returns null if a small query fails on it. */
+    private static SQLiteDatabase openChecked(File dbFile) {
+        SQLiteDatabase opened = null;
+        try {
+            opened = SQLiteDatabase.openDatabase(dbFile.getAbsolutePath(), null, SQLiteDatabase.OPEN_READONLY);
+            try (Cursor cursor = opened.rawQuery(
+                    "SELECT 1 FROM Wmi JOIN Wmi_VinSchema ON WmiId = Wmi.Id LIMIT 1", null)) {
+                if (cursor.moveToFirst()) {
+                    return opened;
+                }
             }
-            output.flush();
+        } catch (SQLException e) {
+            Log.w(TAG, "The vPIC database cannot be read: " + e.getMessage());
         }
+        if (opened != null) {
+            opened.close();
+        }
+        return null;
     }
 
     /**
@@ -158,26 +236,15 @@ public class NhtsaOfflineVINDecoder {
         }
 
         synchronized (databaseLock) {
-            if (database == null || !database.isOpen()) {
-                DebugLog.d(TAG, "Database not open, initializing...");
-                initDatabase();
-            }
+            open();
 
             try {
             // Extract components
             String wmi = vin.substring(0, 3);
-            char yearChar = vin.charAt(9);
-            Integer year = decodeYear(yearChar, vin.charAt(6));
+            Integer year = modelYear(vin);
             DebugLog.d(TAG, "Extracted - WMI: " + wmi + ", Year: " + year);
 
-            // Query database for make/manufacturer
-            queryMakeAndManufacturer(wmi, info);
-
-            // If Make is null but we have a manufacturer, try to extract make from manufacturer name
-            if (info.make == null && info.manufacturer != null) {
-                info.make = extractMakeFromManufacturer(info.manufacturer);
-                DebugLog.d(TAG, "Extracted make from manufacturer: " + info.make);
-            }
+            queryManufacturer(wmi, info);
 
             // Set model year
             if (year != null) {
@@ -185,9 +252,9 @@ public class NhtsaOfflineVINDecoder {
             }
 
             // Try to get detailed info using VIN schema patterns
-            if (year != null) {
-                queryVinSchemaDetails(vin, wmi, year, info);
-            }
+            String modelId = year != null ? queryVinSchemaDetails(vin, wmi, year, info) : null;
+
+            info.make = findMake(wmi, modelId, info.manufacturer);
 
             // Valid if we have either make or manufacturer
             info.valid = (info.make != null || info.manufacturer != null);
@@ -206,346 +273,163 @@ public class NhtsaOfflineVINDecoder {
     }
 
     /**
-     * Query make and manufacturer from WMI
+     * Query manufacturer, country and vehicle type from WMI
      */
-    private void queryMakeAndManufacturer(String wmi, VehicleInfo info) {
-        String query = "SELECT m.Name, mfr.Name, c.Name " +
-                      "FROM Wmi w " +
-                      "LEFT JOIN Make m ON w.MakeId = m.Id " +
-                      "LEFT JOIN Manufacturer mfr ON w.ManufacturerId = mfr.Id " +
-                      "LEFT JOIN Country c ON w.CountryId = c.Id " +
-                      "WHERE w.Wmi = ? LIMIT 1";
+    private void queryManufacturer(String wmi, VehicleInfo info) {
+        List<String[]> found = rows.query("SELECT mfr.Name, c.Name, t.Name "
+                + "FROM Wmi w "
+                + "LEFT JOIN Manufacturer mfr ON w.ManufacturerId = mfr.Id "
+                + "LEFT JOIN Country c ON w.CountryId = c.Id "
+                + "LEFT JOIN VehicleType t ON w.VehicleTypeId = t.Id "
+                + "WHERE w.Wmi = ? LIMIT 1", wmi);
+        if (found.isEmpty()) {
+            Log.w(TAG, "✗ WMI '" + wmi + "' not found in database");
+            return;
+        }
+        info.manufacturer = found.get(0)[0];
+        info.plantCountry = found.get(0)[1];
+        info.vehicleType = found.get(0)[2];
+    }
 
-        DebugLog.d(TAG, "Querying database for WMI: " + wmi);
-        try (Cursor cursor = database.rawQuery(query, new String[]{wmi})) {
-            if (cursor.moveToFirst()) {
-                info.make = cursor.getString(0);
-                info.manufacturer = cursor.getString(1);
-                info.plantCountry = cursor.getString(2);
-                DebugLog.d(TAG, "✓ Found: Make=" + info.make + ", Mfr=" + info.manufacturer + ", Country=" + info.plantCountry);
-            } else {
-                Log.w(TAG, "✗ WMI '" + wmi + "' not found in database");
+    /**
+     * The make of a manufacturer code. One code can stand for several makes (Jeep, Ram and Dodge share
+     * theirs); then the model decides, and without one the make stays open. Only a code vPIC lists no
+     * make for gets it from the manufacturer's name.
+     */
+    private String findMake(String wmi, String modelId, String manufacturer) {
+        List<String[]> makes = rows.query("SELECT DISTINCT m.Name FROM Wmi w "
+                + "JOIN Wmi_Make wm ON wm.WmiId = w.Id JOIN Make m ON m.Id = wm.MakeId WHERE w.Wmi = ?", wmi);
+        if (makes.size() > 1 && modelId != null) {
+            makes = rows.query("SELECT DISTINCT m.Name FROM Wmi w "
+                    + "JOIN Wmi_Make wm ON wm.WmiId = w.Id JOIN Make m ON m.Id = wm.MakeId "
+                    + "JOIN Make_Model mm ON mm.MakeId = m.Id WHERE w.Wmi = ? AND mm.ModelId = ?", wmi, modelId);
+        } else if (makes.isEmpty()) {
+            makes = rows.query("SELECT m.Name FROM Wmi w JOIN Make m ON m.Id = w.MakeId WHERE w.Wmi = ?", wmi);
+            if (makes.isEmpty()) {
+                return extractMakeFromManufacturer(manufacturer);
             }
-        } catch (SQLException | IllegalStateException e) {
-            Log.e(TAG, "Error querying make for WMI '" + wmi + "': " + e.getMessage(), e);
         }
+        return makes.size() == 1 ? makes.get(0)[0] : null;
     }
 
     /**
-     * Query detailed vehicle info using VIN schema patterns
-     */
-    private void queryVinSchemaDetails(String vin, String wmi, int year, VehicleInfo info) {
-        // Get VIN schema for this WMI and year
-        String schemaQuery = "SELECT vs.Id, vs.Name " +
-                           "FROM Wmi w " +
-                           "JOIN Wmi_VinSchema wvs ON w.Id = wvs.WmiId " +
-                           "JOIN VinSchema vs ON wvs.VinSchemaId = vs.Id " +
-                           "WHERE w.Wmi = ? " +
-                           "AND wvs.YearFrom <= ? " +
-                           "AND (wvs.YearTo IS NULL OR wvs.YearTo >= ?) " +
-                           "LIMIT 1";
-
-        try (Cursor cursor = database.rawQuery(schemaQuery,
-                new String[]{wmi, String.valueOf(year), String.valueOf(year)})) {
-
-            if (cursor.moveToFirst()) {
-                int schemaId = cursor.getInt(0);
-                String schemaName = cursor.getString(1);
-                DebugLog.d(TAG, "Found VIN schema: " + schemaName + " (ID: " + schemaId + ")");
-
-                // Query patterns for detailed attributes
-                queryPatternAttributes(schemaId, vin, info);
-
-                // Fallback: Extract model from schema name only if pattern query didn't find it
-                if (info.model == null && schemaName != null) {
-                    extractModelFromSchema(schemaName, info);
-                }
-            }
-        } catch (SQLException | IllegalStateException e) {
-            Log.w(TAG, "Error querying schema: " + e.getMessage());
-        }
-    }
-
-    /**
-     * Extract model name from VIN schema name
-     */
-    private void extractModelFromSchema(String schemaName, VehicleInfo info) {
-        // Schema names often contain model info: "Honda Accord Schema 2003"
-        String cleaned = schemaName.replaceAll("Schema.*", "").trim();
-
-        // Remove make name if present
-        if (info.make != null) {
-            cleaned = cleaned.replace(info.make, "").trim();
-        }
-
-        if (!cleaned.isEmpty() && !cleaned.equalsIgnoreCase(info.make)) {
-            info.model = cleaned;
-        }
-    }
-
-    /**
-     * Query pattern attributes for body class, drivetrain, etc.
-     */
-    private void queryPatternAttributes(int schemaId, String vin, VehicleInfo info) {
-        // Query Model first (ElementId = 28) - this is the most important (needs Model table lookup)
-        queryPatternByElement(schemaId, vin, 28, "Model", s -> info.model = s);
-
-        // Query identification fields - these are DIRECT VALUES in AttributeId, not table lookups!
-        queryAttributeByElementId(schemaId, vin, 34, s -> info.series = s); // Element 34 = Series (direct value)
-        queryAttributeByElementId(schemaId, vin, 38, s -> info.trim = s); // Element 38 = Trim (direct value)
-
-        // Query vehicle classification attributes
-        queryPatternByElement(schemaId, vin, 5, "BodyStyle", s -> info.bodyClass = s); // Needs BodyStyle table
-        queryAttribute(schemaId, vin, "BodyStyle", s -> info.bodyStyle = s);
-        queryAttribute(schemaId, vin, "VehicleType", s -> info.vehicleType = s);
-        queryAttributeByElementId(schemaId, vin, 14, s -> info.doors = s); // Element 14 = Doors (direct value)
-        queryAttributeByElementId(schemaId, vin, 109, s -> info.wheelBase = s); // Element 109 = Wheelbase (direct value)
-
-        // Query drivetrain and transmission
-        queryAttribute(schemaId, vin, "DriveType", s -> info.driveType = s);
-        queryPatternByElement(schemaId, vin, 37, "Transmission", s -> info.transmissionStyle = s); // Needs Transmission table
-        queryAttributeByElementId(schemaId, vin, 63, s -> info.transmissionSpeeds = s); // Direct value
-
-        // Query engine attributes
-        queryAttributeByElementId(schemaId, vin, 18, s -> info.engineModel = s); // Element 18 = Engine Model (direct value: "M276")
-        queryAttributeByElementId(schemaId, vin, 146, s -> info.engineManufacturer = s); // Element 146 = Engine Manufacturer (direct value: "Daimler")
-        queryAttribute(schemaId, vin, "FuelType", s -> info.fuelType = s);
-        queryPatternByElement(schemaId, vin, 24, "FuelType", s -> info.fuelTypePrimary = s); // Needs FuelType table
-        queryPatternByElement(schemaId, vin, 64, "EngineConfiguration", s -> info.engineConfiguration = s); // Needs EngineConfiguration table
-        queryPatternByElement(schemaId, vin, 135, "Turbo", s -> info.turbo = s); // Element 135 = Turbo
-
-        // Displacement and cylinders are raw numeric values (not lookup tables)
-        queryAttributeByElementId(schemaId, vin, 13, s -> info.displacementL = s); // Displacement L
-        queryAttributeByElementId(schemaId, vin, 12, s -> info.displacementCC = s); // Displacement CC
-        queryAttributeByElementId(schemaId, vin, 9, s -> info.engineCylinders = s); // Engine Cylinders
-
-        // Weight specifications
-        queryPatternByElement(schemaId, vin, 25, "GrossVehicleWeightRating", s -> info.gvwr = s); // Element 25 = GVWR From
-
-        queryPatternByElement(schemaId, vin, 62, "ValvetrainDesign", s -> {
-            // Store valvetrain if we don't have engine config yet
-            if (info.engineConfiguration == null) {
-                info.engineConfiguration = s;
-            }
-        });
-    }
-
-    /**
-     * Check if a VIN substring matches a pattern with wildcards and character classes
+     * Query detailed vehicle info using VIN schema patterns. A manufacturer code and year usually has
+     * several schemas: some for one model line each, others for the plant or the weight class of all.
      *
-     * Pattern format:
-     * - '*' matches any single character
-     * - '[ABC123]' matches any single character in the set
-     * - Other chars must match exactly
-     *
-     * Examples:
-     * - vinSubstring="YD4H5", pattern="YD4H[02345789]" → TRUE (5 is in the set)
-     * - vinSubstring="12BA", pattern="**BA" → TRUE (** matches 12, BA matches BA)
-     * - vinSubstring="ABCDE", pattern="A***E" → TRUE (A matches A, *** matches BCD, E matches E)
-     * - vinSubstring="681S", pattern="681S" → TRUE (exact match)
-     * - vinSubstring="DA5H", pattern="**BA" → FALSE (5H ≠ BA)
+     * @return the id of the model, or null if none was found
      */
-    private boolean matchesPattern(String vinSubstring, String pattern) {
-        int vinIdx = 0;
-        int patternIdx = 0;
-
-        while (vinIdx < vinSubstring.length() && patternIdx < pattern.length()) {
-            char vinChar = vinSubstring.charAt(vinIdx);
-
-            if (pattern.charAt(patternIdx) == '[') {
-                // Character class - find closing ]
-                int closingBracket = pattern.indexOf(']', patternIdx);
-                if (closingBracket == -1) {
-                    // Malformed pattern - treat [ as literal
-                    if (pattern.charAt(patternIdx) != vinChar) {
-                        return false;
-                    }
-                    vinIdx++;
-                    patternIdx++;
-                    continue;
-                }
-
-                // Extract character set
-                String charSet = pattern.substring(patternIdx + 1, closingBracket);
-
-                // Check if vinChar is in the character set
-                if (charSet.indexOf(vinChar) == -1) {
-                    return false; // Character not in set
-                }
-
-                vinIdx++;
-                patternIdx = closingBracket + 1; // Move past ]
-            } else if (pattern.charAt(patternIdx) == '*') {
-                // Wildcard - matches any character
-                vinIdx++;
-                patternIdx++;
-            } else {
-                // Literal character - must match exactly
-                if (pattern.charAt(patternIdx) != vinChar) {
-                    return false;
-                }
-                vinIdx++;
-                patternIdx++;
+    private String queryVinSchemaDetails(String vin, String wmi, int year, VehicleInfo info) {
+        List<String[]> matching = new ArrayList<>();
+        Set<String> schemasOfModels = new HashSet<>();
+        for (String[] row : rows.query("SELECT ElementId, Keys, AttributeId, VinSchemaId FROM Pattern "
+                + "WHERE VinSchemaId IN (SELECT wvs.VinSchemaId FROM Wmi w "
+                + "JOIN Wmi_VinSchema wvs ON w.Id = wvs.WmiId WHERE w.Wmi = ? "
+                + "AND wvs.YearFrom <= ? AND (wvs.YearTo IS NULL OR wvs.YearTo >= ?))",
+                wmi, String.valueOf(year), String.valueOf(year))) {
+            if (Integer.parseInt(row[0]) == ELEMENT_MODEL) {
+                schemasOfModels.add(row[3]);
+            }
+            if (VinKey.match(row[1], vin) != VinKey.NO_MATCH) {
+                matching.add(row);
             }
         }
 
-        // Both must be fully consumed for a match
-        return vinIdx == vinSubstring.length() && patternIdx == pattern.length();
-    }
-
-    /**
-     * Check if VIN substring matches any of the pipe-delimited patterns
-     */
-    private boolean matchesAnyPattern(String vinSubstring, String patternKeys) {
-        if (patternKeys == null || patternKeys.isEmpty()) {
-            return false;
+        Matches models = new Matches();
+        for (String[] row : matching) {
+            if (Integer.parseInt(row[0]) == ELEMENT_MODEL) {
+                models.add(ELEMENT_MODEL, VinKey.match(row[1], vin), row[2]);
+            }
         }
-
-        // Split by pipe (|) for OR logic
-        String[] patterns = patternKeys.split("\\|");
-
-        for (String pattern : patterns) {
-            if (matchesPattern(vinSubstring, pattern.trim())) {
-                return true;
+        String model = models.value(ELEMENT_MODEL);
+        // A schema of other models may well have a key that fits, but it tells about another car
+        for (String[] row : matching) {
+            if (model != null && Integer.parseInt(row[0]) == ELEMENT_MODEL && row[2].equals(model)) {
+                schemasOfModels.remove(row[3]);
             }
         }
 
-        return false;
+        Matches matches = new Matches();
+        for (String[] row : matching) {
+            if (!schemasOfModels.contains(row[3])) {
+                matches.add(Integer.parseInt(row[0]), VinKey.match(row[1], vin), row[2]);
+            }
+        }
+        info.model = nameOf("Model", model);
+        readAttributes(matches, info);
+        return model;
     }
 
-    /**
-     * Query a specific attribute from patterns
-     *
-     * FIXED: Matches VIN substrings at specific positions against wildcard patterns
-     */
-    private void queryAttribute(int schemaId, String vin, String tableName, AttributeSetter setter) {
-        // Get ALL patterns for this schema (not filtered by Keys)
-        String query = "SELECT p.Keys, a.Name " +
-                      "FROM Pattern p " +
-                      "JOIN Element e ON p.ElementId = e.Id " +
-                      "JOIN " + tableName + " a ON CAST(p.AttributeId AS INTEGER) = a.Id " +
-                      "WHERE p.VinSchemaId = ?";
+    /** The values the best matching patterns give, by element id. */
+    private static final class Matches {
+        private final Map<Integer, Integer> settled = new HashMap<>();
+        private final Map<Integer, Set<String>> values = new HashMap<>();
 
-        // Extract VIN substrings at known positions (4-7, 5-8, etc.)
-        String[] vinSubstrings = extractVinPositions(vin);
-
-        try (Cursor cursor = database.rawQuery(query, new String[]{String.valueOf(schemaId)})) {
-            // Try to match each VIN substring against each pattern
-            while (cursor.moveToNext()) {
-                String patternKeys = cursor.getString(0);
-                String value = cursor.getString(1);
-
-                // Try pattern against all extracted VIN positions
-                for (String vinSubstring : vinSubstrings) {
-                    if (matchesAnyPattern(vinSubstring, patternKeys)) {
-                        DebugLog.d(TAG, "✓ Attribute match: Table=" + tableName + ", VIN substring=" + vinSubstring + ", Pattern=" + patternKeys + ", Value=" + value);
-                        setter.set(value);
-                        return; // Found it
-                    }
-                }
+        /** Keeps the value if its key settles as many positions as the best one so far, or more. */
+        void add(int elementId, int positions, String value) {
+            int best = settled.getOrDefault(elementId, VinKey.NO_MATCH);
+            if (positions > best) {
+                settled.put(elementId, positions);
+                values.put(elementId, new HashSet<>());
             }
-        } catch (SQLException | IllegalStateException e) {
-            Log.w(TAG, "Error querying attribute from " + tableName + ": " + e.getMessage());
+            if (positions >= best) {
+                values.get(elementId).add(value);
+            }
+        }
+
+        /** The value of an element, or null if there is none or the best keys disagree. */
+        String value(int elementId) {
+            Set<String> found = values.get(elementId);
+            return found != null && found.size() == 1 ? found.iterator().next() : null;
         }
     }
 
-    /**
-     * Query pattern by Element ID with lookup table join
-     * This queries the Pattern table and joins to the attribute table (Model, BodyClass, etc.)
-     *
-     * FIXED: Matches VIN substrings at specific positions against wildcard patterns
-     */
-    private void queryPatternByElement(int schemaId, String vin, int elementId, String tableName, AttributeSetter setter) {
-        // Get ALL patterns for this schema/element (not filtered by Keys)
-        String query = "SELECT p.Keys, a.Name " +
-                      "FROM Pattern p " +
-                      "JOIN " + tableName + " a ON CAST(p.AttributeId AS INTEGER) = a.Id " +
-                      "WHERE p.VinSchemaId = ? " +
-                      "AND p.ElementId = ?";
+    /** Takes body class, drivetrain, engine and so on from the matching patterns. */
+    private void readAttributes(Matches matches, VehicleInfo info) {
+        info.series = matches.value(ELEMENT_SERIES);
+        info.trim = matches.value(ELEMENT_TRIM);
 
-        // Extract VIN substrings at known positions (4-7, 5-8, etc.)
-        String[] vinSubstrings = extractVinPositions(vin);
+        info.bodyClass = nameOf("BodyStyle", matches.value(ELEMENT_BODY_CLASS));
+        info.bodyStyle = info.bodyClass;
+        info.doors = matches.value(ELEMENT_DOORS);
+        info.wheelBase = matches.value(ELEMENT_WHEELBASE_INCHES);
+        info.gvwr = nameOf("GrossVehicleWeightRating", matches.value(ELEMENT_GVWR));
 
-        try (Cursor cursor = database.rawQuery(query,
-                new String[]{String.valueOf(schemaId), String.valueOf(elementId)})) {
+        info.driveType = nameOf("DriveType", matches.value(ELEMENT_DRIVE_TYPE));
+        info.transmissionStyle = nameOf("Transmission", matches.value(ELEMENT_TRANSMISSION_STYLE));
+        info.transmissionSpeeds = matches.value(ELEMENT_TRANSMISSION_SPEEDS);
 
-            // Try to match each VIN substring against each pattern
-            while (cursor.moveToNext()) {
-                String patternKeys = cursor.getString(0);
-                String value = cursor.getString(1);
-
-                // Try pattern against all extracted VIN positions
-                for (String vinSubstring : vinSubstrings) {
-                    if (matchesAnyPattern(vinSubstring, patternKeys)) {
-                        DebugLog.d(TAG, "✓ Pattern match: Element=" + tableName + ", VIN substring=" + vinSubstring + ", Pattern=" + patternKeys + ", Value=" + value);
-                        setter.set(value);
-                        return; // Found it
-                    }
-                }
-            }
-        } catch (SQLException | IllegalStateException e) {
-            Log.w(TAG, "Error querying pattern for element " + elementId + ": " + e.getMessage());
+        info.engineModel = matches.value(ELEMENT_ENGINE_MODEL);
+        info.engineManufacturer = matches.value(ELEMENT_ENGINE_MANUFACTURER);
+        info.fuelTypePrimary = nameOf("FuelType", matches.value(ELEMENT_FUEL_TYPE));
+        info.fuelType = info.fuelTypePrimary;
+        info.engineConfiguration = nameOf("EngineConfiguration", matches.value(ELEMENT_ENGINE_CONFIGURATION));
+        if (info.engineConfiguration == null) {
+            info.engineConfiguration = nameOf("ValvetrainDesign", matches.value(ELEMENT_VALVETRAIN));
+        }
+        info.turbo = nameOf("Turbo", matches.value(ELEMENT_TURBO));
+        info.displacementL = matches.value(ELEMENT_DISPLACEMENT_L);
+        info.displacementCC = matches.value(ELEMENT_DISPLACEMENT_CC);
+        info.engineCylinders = matches.value(ELEMENT_CYLINDERS);
+        if (info.engineCylinders == null && info.engineModel != null) {
+            info.engineCylinders = cylindersOfEngine(info.engineModel);
         }
     }
 
-    /**
-     * Query attribute by Element ID (for elements that don't have lookup tables)
-     *
-     * FIXED: Matches VIN substrings at specific positions against wildcard patterns
-     */
-    private void queryAttributeByElementId(int schemaId, String vin, int elementId, AttributeSetter setter) {
-        // Get ALL patterns for this schema/element (not filtered by Keys)
-        String query = "SELECT p.Keys, p.AttributeId " +
-                      "FROM Pattern p " +
-                      "WHERE p.VinSchemaId = ? " +
-                      "AND p.ElementId = ?";
-
-        // Extract VIN substrings at known positions (4-7, 5-8, etc.)
-        String[] vinSubstrings = extractVinPositions(vin);
-
-        try (Cursor cursor = database.rawQuery(query,
-                new String[]{String.valueOf(schemaId), String.valueOf(elementId)})) {
-
-            // Try to match each VIN substring against each pattern
-            while (cursor.moveToNext()) {
-                String patternKeys = cursor.getString(0);
-                String value = cursor.getString(1);
-
-                // Try pattern against all extracted VIN positions
-                for (String vinSubstring : vinSubstrings) {
-                    if (matchesAnyPattern(vinSubstring, patternKeys)) {
-                        DebugLog.d(TAG, "✓ Attribute match: Element=" + elementId + ", VIN substring=" + vinSubstring + ", Pattern=" + patternKeys + ", Value=" + value);
-                        setter.set(value);
-                        return; // Found it
-                    }
-                }
-            }
-        } catch (SQLException | IllegalStateException e) {
-            Log.w(TAG, "Error querying attribute for element " + elementId + ": " + e.getMessage());
+    /** The name a lookup table gives an id, or null. */
+    private String nameOf(String table, String id) {
+        if (id == null) {
+            return null;
         }
+        List<String[]> names = rows.query("SELECT Name FROM " + table + " WHERE Id = ?", id);
+        return names.isEmpty() ? null : names.get(0)[0];
     }
 
-    /**
-     * Extract various VIN position patterns to try matching against database
-     * The database uses different key formats (e.g., "DA5H", "DA7F", etc.)
-     */
-    private String[] extractVinPositions(String vin) {
-        return new String[]{
-            vin.substring(3, 7),   // Positions 4-7 (most common for model: "DA5H")
-            vin.substring(3, 8),   // Positions 4-8
-            vin.substring(3, 6),   // Positions 4-6
-            vin.substring(4, 8),   // Positions 5-8
-            vin.substring(4, 7),   // Positions 5-7
-            vin.substring(4, 6),   // Positions 5-6
-            vin.substring(5, 8),   // Positions 6-8
-            String.valueOf(vin.charAt(6)), // Position 7 only
-            String.valueOf(vin.charAt(7)), // Position 8 only
-        };
-    }
-
-    @FunctionalInterface
-    private interface AttributeSetter {
-        void set(String value);
+    /** The number of cylinders vPIC gives for an engine model, or null if it gives none or several. */
+    private String cylindersOfEngine(String engineModel) {
+        List<String[]> found = rows.query("SELECT DISTINCT p.AttributeId FROM EngineModel m "
+                + "JOIN EngineModelPattern p ON p.EngineModelId = m.Id WHERE m.Name = ? AND p.ElementId = ?",
+                engineModel, String.valueOf(ELEMENT_CYLINDERS));
+        return found.size() == 1 ? found.get(0)[0] : null;
     }
 
     /**
@@ -564,26 +448,52 @@ public class NhtsaOfflineVINDecoder {
         return vin.matches("[A-HJ-NPR-Z0-9]{17}");
     }
 
-    /**
-     * Decode model year from VIN position 10
-     */
-    private Integer decodeYear(char yearChar, char digitChar) {
-        // Year code mapping (simplified)
-        int baseYear;
+    /** The model year of a VIN, or null when the VIN leaves more than one year possible. */
+    private Integer modelYear(String vin) {
+        if (followsPosition7Rule(vin)) {
+            return decodeYear(vin.charAt(9), vin.charAt(6), currentYear);
+        }
+        Integer early = decodeYear(vin.charAt(9), '0', currentYear);
+        if (early == null || early + YEAR_CODES.length() > currentYear + 1) {
+            return early;
+        }
+        return early < FIRST_OBD2_YEAR ? Integer.valueOf(early + YEAR_CODES.length()) : null;
+    }
 
-        if (yearChar >= 'A' && yearChar <= 'H') {
-            baseYear = 2010 + (yearChar - 'A');
-        } else if (yearChar >= 'J' && yearChar <= 'N') {
-            baseYear = 2018 + (yearChar - 'J');
-        } else if (yearChar >= 'P' && yearChar <= 'Y') {
-            baseYear = 2023 + (yearChar - 'P');
-        } else if (yearChar >= '1' && yearChar <= '9') {
-            baseYear = 2001 + (yearChar - '1');
-        } else {
+    /**
+     * 49 CFR 565.15: position 7 tells the 30-year cycles apart for cars, multipurpose vehicles and
+     * trucks up to 10,000 lb. A VIN without the North American check digit was not made to that rule.
+     */
+    private boolean followsPosition7Rule(String vin) {
+        if (!Vin.check(vin).checkDigitValid) {
+            return false;
+        }
+        List<String[]> types = rows.query("SELECT VehicleTypeId, TruckTypeId FROM Wmi WHERE Wmi = ?",
+                vin.substring(0, 3));
+        if (types.isEmpty() || types.get(0)[0] == null) {
+            return true;
+        }
+        int type = Integer.parseInt(types.get(0)[0]);
+        String truck = types.get(0)[1];
+        return type == TYPE_CAR || type == TYPE_MPV
+                || (type == TYPE_TRUCK && (truck == null || Integer.parseInt(truck) != TRUCK_HEAVY));
+    }
+
+    /**
+     * The model year of the code in position 10: a digit in position 7 means 1980-2009, a letter
+     * 2010-2039. A year more than one ahead of today cannot be, so it is taken 30 years earlier.
+     *
+     * @return null when the character is not a year code
+     */
+    static Integer decodeYear(char yearCode, char position7, int currentYear) {
+        int index = YEAR_CODES.indexOf(yearCode);
+        if (index < 0) {
             return null;
         }
-
-        return baseYear;
+        int early = FIRST_YEAR + index;
+        int late = early + YEAR_CODES.length();
+        boolean digit = position7 >= '0' && position7 <= '9';
+        return digit || late > currentYear + 1 ? early : late;
     }
 
     /**

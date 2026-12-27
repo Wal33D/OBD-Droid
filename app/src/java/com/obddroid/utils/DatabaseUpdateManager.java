@@ -45,6 +45,7 @@ public class DatabaseUpdateManager {
     private static final String PREFS_NAME = "database_updates";
     private static final String PREF_LAST_UPDATE = "last_update_timestamp";
     private static final String PREF_DATABASE_VERSION = "database_version";
+    private static final String PREF_LAST_FAILURE = "last_failure_timestamp";
 
     // Update configuration
     // NHTSA vPIC database compiled into SQLite format (public USDOT vehicle data)
@@ -57,9 +58,9 @@ public class DatabaseUpdateManager {
         "f20009d5fce3231647420f6d7e0ccdcac79eb4f4c90addb9c57961199b8039d7";
     /** Stored as the database version once the pinned release is installed. */
     static final String DB_RELEASE_ID = "corgi-" + DB_PACKAGE_VERSION;
-    private static final byte[] SQLITE_HEADER =
-        "SQLite format 3\0".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
     private static final long UPDATE_INTERVAL_MS = 30L * 24 * 60 * 60 * 1000; // 30 days
+    /** After a failed try; each one may cost a download of 25 MB. */
+    private static final long RETRY_INTERVAL_MS = 24L * 60 * 60 * 1000;
     private static final String DB_NAME = "vpic.lite.db";
 
     private final Context context;
@@ -145,8 +146,14 @@ public class DatabaseUpdateManager {
             return false;
         }
 
-        long lastUpdate = prefs.getLong(PREF_LAST_UPDATE, 0);
         long now = System.currentTimeMillis();
+        long sinceFailure = now - prefs.getLong(PREF_LAST_FAILURE, 0);
+        if (sinceFailure >= 0 && sinceFailure < RETRY_INTERVAL_MS) {
+            DebugLog.d(TAG, "The last try failed less than a day ago");
+            return false;
+        }
+
+        long lastUpdate = prefs.getLong(PREF_LAST_UPDATE, 0);
         long timeSinceUpdate = now - lastUpdate;
 
         DebugLog.d(TAG, String.format(Locale.ROOT, "Last update: %d days ago",
@@ -158,7 +165,7 @@ public class DatabaseUpdateManager {
     /**
      * Check if device is connected to WiFi
      */
-    private boolean isWiFiConnected() {
+    boolean isWiFiConnected() {
         ConnectivityManager cm = (ConnectivityManager)
             context.getSystemService(Context.CONNECTIVITY_SERVICE);
 
@@ -213,13 +220,15 @@ public class DatabaseUpdateManager {
 
             // Replace current database
             File dbFile = context.getDatabasePath(DB_NAME);
-            replaceDatabase(tempExtracted, dbFile);
+            File extracted = tempExtracted;
+            DatabaseFile.write(dbFile, () -> new FileInputStream(extracted));
 
             // Update metadata
             long now = System.currentTimeMillis();
             prefs.edit()
                 .putLong(PREF_LAST_UPDATE, now)
                 .putString(PREF_DATABASE_VERSION, DB_RELEASE_ID)
+                .remove(PREF_LAST_FAILURE)
                 .apply();
 
             DebugLog.d(TAG, "✓ Database update complete!");
@@ -230,6 +239,7 @@ public class DatabaseUpdateManager {
 
         } catch (Exception e) {
             Log.e(TAG, "Database update failed", e);
+            prefs.edit().putLong(PREF_LAST_FAILURE, System.currentTimeMillis()).apply();
             if (callback != null) {
                 callback.onUpdateFailed(e.getMessage());
             }
@@ -249,7 +259,7 @@ public class DatabaseUpdateManager {
      *
      * @return the lower-case hex SHA-256 of the bytes written to destFile
      */
-    private String downloadFile(String urlString, File destFile, UpdateCallback callback)
+    String downloadFile(String urlString, File destFile, UpdateCallback callback)
             throws IOException {
         HttpURLConnection connection = null;
         DigestInputStream input = null;
@@ -331,28 +341,13 @@ public class DatabaseUpdateManager {
             return false;
         }
 
-        if (!hasSqliteHeader(dbFile)) {
-            Log.e(TAG, "Database file is not SQLite");
+        if (!DatabaseFile.isComplete(dbFile)) {
+            Log.e(TAG, "Database file is not a complete SQLite file");
             return false;
         }
 
         DebugLog.d(TAG, "Database verification passed (size: " + size + " bytes)");
         return true;
-    }
-
-    private static boolean hasSqliteHeader(File file) {
-        byte[] head = new byte[SQLITE_HEADER.length];
-        try (FileInputStream in = new FileInputStream(file)) {
-            int read = 0;
-            while (read < head.length) {
-                int n = in.read(head, read, head.length - read);
-                if (n < 0) return false;
-                read += n;
-            }
-        } catch (IOException e) {
-            return false;
-        }
-        return java.util.Arrays.equals(head, SQLITE_HEADER);
     }
 
     private static MessageDigest newSha256() {
@@ -390,53 +385,12 @@ public class DatabaseUpdateManager {
             expectedHex.toLowerCase(Locale.ROOT).getBytes(java.nio.charset.StandardCharsets.US_ASCII));
     }
 
-    /**
-     * Atomically replace current database with new one
-     */
-    private void replaceDatabase(File newDb, File currentDb) throws IOException {
-        // Close any open connections first
-        // (caller should handle this)
-
-        // Create backup
-        File backup = new File(currentDb.getAbsolutePath() + ".backup");
-        if (currentDb.exists()) {
-            if (!currentDb.renameTo(backup)) {
-                throw new IOException("Failed to create database backup");
-            }
-        }
-
-        try {
-            // Copy new database to location
-            copyFile(newDb, currentDb);
-
-            // Delete backup on success
-            if (backup.exists()) {
-                backup.delete();
-            }
-
-        } catch (IOException e) {
-            // Restore backup on failure
-            if (backup.exists()) {
-                backup.renameTo(currentDb);
-            }
-            throw e;
-        }
-    }
-
-    /**
-     * Copy file from source to destination
-     */
-    private void copyFile(File src, File dest) throws IOException {
-        try (FileInputStream fis = new FileInputStream(src);
-             FileOutputStream fos = new FileOutputStream(dest)) {
-
-            byte[] buffer = new byte[8192];
-            int len;
-            while ((len = fis.read(buffer)) > 0) {
-                fos.write(buffer, 0, len);
-            }
-            fos.flush();
-        }
+    /** The bundled database is in place again, so the update has to be fetched once more. */
+    static void forgetInstalledUpdate(Context context) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .remove(PREF_DATABASE_VERSION)
+            .remove(PREF_LAST_UPDATE)
+            .apply();
     }
 
     /**

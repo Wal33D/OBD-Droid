@@ -66,8 +66,7 @@ public class VINDecoder {
             executor.execute(() -> {
                 try {
                     long startTime = System.currentTimeMillis();
-                    // Do a dummy decode to force database initialization
-                    offlineDecoder.validate("00000000000000000");
+                    offlineDecoder.open();
                     long elapsed = System.currentTimeMillis() - startTime;
                     databasePrewarmed = true;
                     DebugLog.d(TAG, "✓ Database pre-warmed in " + elapsed + "ms");

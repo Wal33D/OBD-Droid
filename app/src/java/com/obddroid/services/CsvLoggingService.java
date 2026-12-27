@@ -186,6 +186,9 @@ public class CsvLoggingService extends Service {
                     CsvLoggingState.incrementDataRow();
                     lastSaved = now;
                 }
+                if (car.waitIsOver(now)) {
+                    stopWaitingForVinLocked(); // the car may have gone silent, but the phone's sensors go on
+                }
                 if (segment != null && segment.size() > 0 && now - lastWritten >= MAX_SEGMENT_TIMEOUT_MS) {
                     writeSegmentLocked();
                 }
@@ -220,7 +223,11 @@ public class CsvLoggingService extends Service {
         String action = intent != null ? intent.getAction() : null;
         cutOff.tellOnce(this);
         if (ACTION_START.equals(action)) {
-            startRecording();
+            try {
+                startRecording();
+            } finally {
+                CsvLoggingController.startIsOver();
+            }
             return START_STICKY; // so that Android starts the service again to say what was cut off
         }
         if (!CsvLoggingState.isRecording()) {
@@ -389,10 +396,24 @@ public class CsvLoggingService extends Service {
         if (!files.isEmpty()) {
             CsvLoggingState.setLastFileName(files.get(files.size() - 1).getName());
         }
-        if (!files.isEmpty() || status == STATUS_STORAGE_FAILED) {
+        // A recording that ended by itself says so also when it saved nothing: no screen may be open.
+        if (!files.isEmpty() || status == STATUS_STORAGE_FAILED || status == STATUS_AUTO_PAUSED) {
             showFinishedNotification(files, status);
         }
         sendStatusBroadcast(status, files);
+    }
+
+    /** The title of the notification of a recording that ended, however it did. */
+    @StringRes
+    static int finishedTitle() {
+        return R.string.csv_logging_stopped;
+    }
+
+    /** What the driver is told of a recording that ended by itself with this status and saved nothing. */
+    @StringRes
+    static int finishedEmptyText(int status) {
+        return status == STATUS_AUTO_PAUSED
+                ? R.string.csv_logging_auto_pause_message : R.string.csv_logging_storage_failed_empty;
     }
 
     /** What the driver is told of a recording that ended with this status; %1$s is its file. */
@@ -685,7 +706,7 @@ public class CsvLoggingService extends Service {
         String contentText;
         String expandedText;
         if (files.isEmpty()) {
-            contentText = context.getString(R.string.csv_logging_storage_failed_empty);
+            contentText = context.getString(finishedEmptyText(status));
             expandedText = contentText;
         } else if (files.size() == 1) {
             contentText = context.getString(finishedText(status), files.get(0).getName());
@@ -697,8 +718,7 @@ public class CsvLoggingService extends Service {
         }
 
         NotificationCompat.Builder notification = new NotificationCompat.Builder(context, CHANNEL_ID)
-            .setContentTitle(context.getString(status == STATUS_STORAGE_FAILED || status == STATUS_CUT_OFF
-                    ? R.string.csv_logging_stopped : R.string.csv_logging_notification_title))
+            .setContentTitle(context.getString(finishedTitle()))
             .setContentText(contentText)
             .setStyle(new NotificationCompat.BigTextStyle().bigText(expandedText))
             .setSmallIcon(R.drawable.ic_csv_24)
@@ -1165,6 +1185,13 @@ public class CsvLoggingService extends Service {
         /** True once the driver was asked for the notification permission. */
         static final String PREF_NOTIFICATION_ASKED = "csv_logging_notification_asked";
 
+        /**
+         * Needs the live data polling from the tap on Start until the service has its command and
+         * needs it itself. The screen may close in between, and nothing would start the polling
+         * again (obd-oiw2).
+         */
+        private static final Object STARTING = new Object();
+
         private CsvLoggingController() {
             // utility holder
         }
@@ -1190,12 +1217,28 @@ public class CsvLoggingService extends Service {
             Intent intent = new Intent(activity, CsvLoggingService.class);
             intent.setAction(CsvLoggingService.ACTION_START);
             startAndAskOnce(
-                () -> startForRecording(activity, intent),
+                () -> holdPollingAndStart(() -> startForRecording(activity, intent)),
                 Build.VERSION.SDK_INT,
                 PermissionManager.hasNotificationPermission(activity),
                 PreferenceManager.getDefaultSharedPreferences(activity),
                 () -> PermissionManager.requestNotificationPermission(activity)
             );
+        }
+
+        /** Without a service to come, nobody would give the polling up again. */
+        private static void holdPollingAndStart(Runnable start) {
+            LinkService.get().liveDataUsers().begin(STARTING);
+            try {
+                start.run();
+            } catch (RuntimeException e) {
+                startIsOver();
+                throw e;
+            }
+        }
+
+        /** The service has done what a start asked of it: it records, or it refused to. */
+        static void startIsOver() {
+            LinkService.get().liveDataUsers().end(STARTING);
         }
 
         /**

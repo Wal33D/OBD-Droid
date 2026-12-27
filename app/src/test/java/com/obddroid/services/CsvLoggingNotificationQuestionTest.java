@@ -15,6 +15,7 @@ import com.obddroid.connection.MemoryPreferences;
 import com.obddroid.services.CsvLoggingService.CsvLoggingController;
 import com.obddroid.utils.PermissionManager;
 
+import org.junit.After;
 import org.junit.Rule;
 import org.junit.Test;
 
@@ -38,6 +39,11 @@ public class CsvLoggingNotificationQuestionTest {
 
     private final SharedPreferences preferences = new MemoryPreferences();
     private final List<String> events = new ArrayList<>();
+
+    @After
+    public void forgetStart() {
+        RecordingSwitch.forgetStart();
+    }
 
     private void start(int sdk, boolean granted) {
         CsvLoggingController.startAndAskOnce(() -> events.add("start"), sdk, granted, preferences,

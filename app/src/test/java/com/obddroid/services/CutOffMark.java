@@ -3,6 +3,7 @@ package com.obddroid.services;
 import android.content.Context;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -20,8 +21,9 @@ public final class CutOffMark {
         app.begin(told);
         app.ended(told);
 
-        CutOffRecording earlierProcess = new CutOffRecording(phone.getApplicationContext()
-                .getSharedPreferences(CutOffRecording.PREFS_NAME, Context.MODE_PRIVATE));
+        CutOffRecording earlierProcess = new CutOffRecording(
+                new File(phone.getApplicationContext().getNoBackupFilesDir(), CutOffRecording.FILE_NAME),
+                ArrayList::new);
         earlierProcess.begin(file);
         earlierProcess.saved(file, Collections.singletonList(file));
     }

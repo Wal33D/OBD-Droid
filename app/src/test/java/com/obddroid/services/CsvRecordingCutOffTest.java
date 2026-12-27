@@ -8,7 +8,6 @@ import android.app.Service;
 
 import com.obddroid.R;
 import com.obddroid.connection.LinkService;
-import com.obddroid.connection.MemoryPreferences;
 import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.value.ValueStore;
 import com.obddroid.services.CsvLoggingService.CsvLoggingState;
@@ -20,11 +19,13 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 
 /**
  * When Android ends the app during a recording, the driver is told once which files hold the saved
@@ -35,14 +36,21 @@ public class CsvRecordingCutOffTest {
     @Rule
     public final TemporaryFolder folder = new TemporaryFolder();
 
+    /** Not on the storage of the recordings. */
+    @Rule
+    public final TemporaryFolder noBackup = new TemporaryFolder();
+
     private final ValueStore store = LinkService.get().values();
     /** The files named in each notice that a recording was cut off. */
     private final List<List<File>> notices = new ArrayList<>();
-    private MemoryPreferences disk = new MemoryPreferences();
+    /** Where the process of now remembers the files; the next one gets a copy. */
+    private File mark;
+    private int processes;
     private TestRecorder recorder;
 
     @Before
     public void record() {
+        mark = nextMark();
         store.clear(ValueStore.ANY);
         recorder = newProcess();
         recorder.start();
@@ -184,8 +192,54 @@ public class CsvRecordingCutOffTest {
         assertEquals(R.plurals.csv_logging_cut_off_files, CsvLoggingService.finishedFilesText(cutOff));
     }
 
+    /** The storage is full for the mark too, so it cannot be forgotten by writing (obd-yh39). */
+    @Test
+    public void aRecordingThatEndedForLackOfStorageIsNeverSaidToBeCutOff() {
+        readAndWrite(0x0D, 61);
+        recorder.space = 0;
+        readAndWrite(0x0D, 62);
+        assertFalse(CsvLoggingState.isRecording());
+
+        for (int start = 0; start < 3; start++) {
+            appIsEnded();
+            recorder.space = 0;
+            recorder.cutOff.tellOnce(recorder);
+        }
+        assertTrue(notices.isEmpty());
+    }
+
+    @Test
+    public void onAFullStorageARealCutOffIsStillToldOnlyOnce() {
+        readAndWrite(0x0D, 61);
+        List<File> saved = files();
+
+        for (int start = 0; start < 3; start++) {
+            appIsEnded();
+            recorder.space = 0;
+            recorder.cutOff.tellOnce(recorder);
+        }
+        assertEquals(Collections.singletonList(saved), notices);
+    }
+
+    @Test
+    public void whenALaterFileCannotBeRememberedTheEarlierOnesStillAre() {
+        readAndWrite(0x0D, 61);
+        List<File> saved = files();
+        recorder.space = 0;
+        List<File> more = new ArrayList<>(saved);
+        more.add(new File(folder.getRoot(), "more.csv"));
+        recorder.cutOff.saved(recorder.writer, more);
+        appIsEnded();
+
+        recorder.cutOff.tellOnce(recorder);
+
+        assertEquals(Collections.singletonList(saved), notices);
+        assertEquals("no half-written mark is left", 0, noBackup.getRoot().listFiles(
+                (dir, name) -> name.endsWith(".new")).length);
+    }
+
     private void assertNothingWasCutOff() {
-        CutOffRecording nextProcess = new CutOffRecording(disk);
+        CutOffRecording nextProcess = new CutOffRecording(mark, ArrayList::new);
         nextProcess.notice = (context, files) -> notices.add(files);
         nextProcess.tellOnce(recorder);
         assertTrue(notices.isEmpty());
@@ -193,19 +247,35 @@ public class CsvRecordingCutOffTest {
 
     /** Only what is on the disk is left; the old process does nothing more to it. */
     private void appIsEnded() {
-        MemoryPreferences left = new MemoryPreferences();
-        for (Map.Entry<String, ?> entry : disk.getAll().entrySet()) {
-            left.with(entry.getKey(), entry.getValue());
+        File left = nextMark();
+        if (mark.exists()) {
+            try {
+                Files.copy(mark.toPath(), left.toPath());
+            } catch (IOException e) {
+                throw new AssertionError(e);
+            }
         }
         recorder.close();
         store.clear(ValueStore.ANY);
-        disk = left;
+        mark = left;
         recorder = newProcess();
+    }
+
+    private File nextMark() {
+        return new File(noBackup.getRoot(), "mark" + processes++);
     }
 
     private TestRecorder newProcess() {
         TestRecorder started = new TestRecorder(folder.getRoot());
-        started.cutOff = new CutOffRecording(disk);
+        started.cutOff = new CutOffRecording(mark, ArrayList::new) {
+            @Override
+            FileOutputStream open(File file) throws IOException {
+                if (started.space <= 0) {
+                    throw new IOException("No space left on device");
+                }
+                return super.open(file);
+            }
+        };
         started.cutOff.notice = (context, files) -> notices.add(files);
         return started;
     }

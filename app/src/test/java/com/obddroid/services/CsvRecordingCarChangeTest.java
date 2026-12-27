@@ -1,6 +1,7 @@
 package com.obddroid.services;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 import com.obddroid.connection.ConnectionState;
 import com.obddroid.connection.FakeLink;
@@ -9,6 +10,7 @@ import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.value.ValueDefinition;
 import com.obddroid.link.value.ValueKey;
 import com.obddroid.link.value.ValueStore;
+import com.obddroid.services.CsvLoggingService.CsvLoggingState;
 import com.obddroid.telemetry.FakePhone;
 
 import org.junit.After;
@@ -242,6 +244,27 @@ public class CsvRecordingCarChangeTest {
         read(SPEED, 17);
 
         assertFiles("0D_VALUE 61", "0D_VALUE 17");
+    }
+
+    /** The sensor's rows must not wait for a car that says nothing more (obd-1sjv). */
+    @Test
+    public void theWaitForTheVinEndsAlsoWhenTheCarGoesSilent() throws IOException {
+        keepSensorOn();
+        connect("one", CAR_A);
+        read(SPEED, 61);
+        loseConnection();
+        connect("two", null);
+        read(SPEED, 17); // the only one: the ignition goes off
+
+        recorder.pass(RecordedCar.VIN_WAIT_MS - 1);
+        assertEquals("the VIN may still come", 1, recorder.writer.files().size());
+        recorder.pass(1);
+        List<File> files = recorder.writer.files();
+        assertEquals("saved right after the wait", 2, files.size());
+        assertEquals(Collections.singletonList("0D_VALUE 17"), contents(files.subList(1, 2)));
+
+        pauseWithSensorRows();
+        assertTrue("the sensor keeps the recording going", CsvLoggingState.isRecording());
     }
 
     /** The minute ends with the car's next reading, not with a sensor's on the new connection. */

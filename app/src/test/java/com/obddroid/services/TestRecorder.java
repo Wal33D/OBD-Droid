@@ -24,7 +24,7 @@ import java.util.function.Consumer;
  * The recording service without Android: the writer writes at once, on the test's thread, to a
  * folder that can run full, and what the driver would be told is written down in {@link #told}.
  */
-final class TestRecorder extends CsvLoggingService {
+class TestRecorder extends CsvLoggingService {
 
     /** Each notification and message about the end of a recording: which, its status and its files. */
     final List<String> told = new ArrayList<>();

@@ -115,6 +115,11 @@ final class RecordedCar {
         return vinMayCome ? Verdict.UNDECIDED : Verdict.ANOTHER;
     }
 
+    /** Whether readings have waited for the VIN for as long as they may. */
+    boolean waitIsOver(long nowMillis) {
+        return waiting != null && nowMillis - waitingSince >= VIN_WAIT_MS;
+    }
+
     /** No VIN will come for the readings that wait: they are taken for another car's. */
     void stopWaiting() {
         if (waiting != null) {

@@ -31,6 +31,7 @@ import androidx.preference.PreferenceManager;
 
 import com.obddroid.R;
 import com.obddroid.connection.LinkService;
+import com.obddroid.connection.LiveDataUsers;
 import com.obddroid.link.Clock;
 import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.value.ValueDefinition;
@@ -80,6 +81,8 @@ public class CsvLoggingService extends Service {
     public static final String EXTRA_STATUS = "status";
     /** The file of the recording that ended; every file, comma-separated, when it filled several. */
     public static final String EXTRA_FILE_NAME = "file_name";
+    /** The paths of the same files, oldest first, for {@link #shareIntent}. */
+    public static final String EXTRA_FILE_PATHS = "file_paths";
 
     public static final int STATUS_STARTED = 1;
     public static final int STATUS_STOPPED = 2;
@@ -216,7 +219,7 @@ public class CsvLoggingService extends Service {
 
             File directory = getExternalFilesDir(null);
             if (directory == null) {
-                sendStatusBroadcast(STATUS_ERROR, null);
+                sendStatusBroadcast(STATUS_ERROR);
                 stopSelf();
                 return;
             }
@@ -229,6 +232,7 @@ public class CsvLoggingService extends Service {
             CsvLoggingState.resetCounters();
             CsvLoggingState.setLastFileName(null);
             CsvLoggingState.setRecording(true);
+            LinkService.get().liveDataUsers().begin(LiveDataUsers.User.RECORDING);
             startIntervals();
 
             knownColumns.clear();
@@ -246,7 +250,7 @@ public class CsvLoggingService extends Service {
             handler.postDelayed(automaticTimer, 1000);
         }
 
-        sendStatusBroadcast(STATUS_STARTED, null);
+        sendStatusBroadcast(STATUS_STARTED);
     }
 
     /** The row and segment intervals count from now. Package-private for tests. */
@@ -288,6 +292,7 @@ public class CsvLoggingService extends Service {
 
             CsvLoggingState.setRecording(false);
         }
+        LinkService.get().liveDataUsers().end(LiveDataUsers.User.RECORDING);
 
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
 
@@ -311,7 +316,7 @@ public class CsvLoggingService extends Service {
             fileNames = joinNames(files, ", ");
             showFinishedNotification(files, dueToInactivity);
         }
-        sendStatusBroadcast(dueToInactivity ? STATUS_AUTO_PAUSED : STATUS_STOPPED, fileNames);
+        sendStatusBroadcast(dueToInactivity ? STATUS_AUTO_PAUSED : STATUS_STOPPED, fileNames, files);
     }
 
     private static String joinNames(List<File> files, String separator) {
@@ -488,6 +493,23 @@ public class CsvLoggingService extends Service {
         showNotification(notification);
     }
 
+    /** Lets the driver choose an app to send a finished recording's files to. */
+    public static Intent shareIntent(Context context, List<File> files) {
+        ArrayList<Uri> uris = new ArrayList<>();
+        for (File file : files) {
+            uris.add(FileProvider.getUriForFile(context, context.getPackageName() + ".provider", file));
+        }
+        Intent shareIntent = new Intent(uris.size() == 1 ? Intent.ACTION_SEND : Intent.ACTION_SEND_MULTIPLE)
+            .setType("text/csv")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        if (uris.size() == 1) {
+            shareIntent.putExtra(Intent.EXTRA_STREAM, uris.get(0));
+        } else {
+            shareIntent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+        }
+        return Intent.createChooser(shareIntent, context.getString(R.string.csv_logging_share));
+    }
+
     private void showFinishedNotification(List<File> files, boolean dueToInactivity) {
         Intent openIntent = new Intent(this, MainActivity.class);
         openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -498,22 +520,10 @@ public class CsvLoggingService extends Service {
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
 
-        ArrayList<Uri> uris = new ArrayList<>();
-        for (File file : files) {
-            uris.add(FileProvider.getUriForFile(this, getPackageName() + ".provider", file));
-        }
-        Intent shareIntent = new Intent(uris.size() == 1 ? Intent.ACTION_SEND : Intent.ACTION_SEND_MULTIPLE)
-            .setType("text/csv")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        if (uris.size() == 1) {
-            shareIntent.putExtra(Intent.EXTRA_STREAM, uris.get(0));
-        } else {
-            shareIntent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
-        }
         PendingIntent sharePendingIntent = PendingIntent.getActivity(
             this,
             201,
-            Intent.createChooser(shareIntent, getString(R.string.csv_logging_share)),
+            shareIntent(this, files),
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
 
@@ -547,12 +557,21 @@ public class CsvLoggingService extends Service {
         showNotification(notification);
     }
 
-    private void sendStatusBroadcast(int status, @Nullable String fileName) {
+    private void sendStatusBroadcast(int status) {
+        sendStatusBroadcast(status, null, new ArrayList<>());
+    }
+
+    private void sendStatusBroadcast(int status, @Nullable String fileName, List<File> files) {
         Intent broadcast = new Intent(ACTION_STATUS_BROADCAST);
         broadcast.setPackage(getPackageName());
         broadcast.putExtra(EXTRA_STATUS, status);
         if (fileName != null) {
             broadcast.putExtra(EXTRA_FILE_NAME, fileName);
+            ArrayList<String> paths = new ArrayList<>();
+            for (File file : files) {
+                paths.add(file.getPath());
+            }
+            broadcast.putStringArrayListExtra(EXTRA_FILE_PATHS, paths);
         }
         sendBroadcast(broadcast);
     }

@@ -3,6 +3,7 @@ package com.obddroid.services;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import com.obddroid.R;
@@ -10,6 +11,7 @@ import com.obddroid.connection.LinkService;
 import com.obddroid.link.decode.DecodedValue;
 import com.obddroid.link.value.ValueStore;
 import com.obddroid.services.CsvLoggingService.CsvLoggingState;
+import com.obddroid.telemetry.FakePhone;
 
 import org.junit.After;
 import org.junit.Before;
@@ -142,6 +144,10 @@ public class CsvRecordingStorageFailureTest {
         File gone = new File(folder.getRoot(), "gone.csv");
         assertEquals(Collections.singletonList(there), CsvLoggingService.shareable(Arrays.asList(gone, there)));
         assertTrue(CsvLoggingService.shareable(Collections.singletonList(gone)).isEmpty());
+        assertEquals("in the message of an open screen", Collections.singletonList(there.getPath()),
+                CsvLoggingService.sharePaths(Arrays.asList(gone, there)));
+        assertNull("in the notification",
+                CsvLoggingService.shareWhatIsThere(FakePhone.PHONE, Collections.singletonList(gone)));
     }
 
     @Test

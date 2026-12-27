@@ -32,6 +32,8 @@ class LiveDataPage extends LiveDataActivity {
     boolean finishing;
     /** The messages said, by their text's resource. */
     final List<Integer> told = new ArrayList<>();
+    /** How often the menu was to be drawn again. */
+    int menuRedraws;
     /** How often a service was started. */
     int serviceStarts;
     /** The one that gets the recording's status, or null while the screen does not listen. */
@@ -43,6 +45,7 @@ class LiveDataPage extends LiveDataActivity {
         GpsTelemetryManager.get(FakePhone.PHONE);
         SensorTelemetryManager.get(FakePhone.PHONE);
         initializeTelemetryManagers();
+        menuRedraws = 0; // attach asks for one too
     }
 
     @Override
@@ -72,6 +75,7 @@ class LiveDataPage extends LiveDataActivity {
 
     @Override
     public void invalidateOptionsMenu() {
+        menuRedraws++;
     }
 
     @Override

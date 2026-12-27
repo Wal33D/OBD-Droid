@@ -2,6 +2,7 @@ package com.obddroid.services;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Service;
@@ -204,6 +205,19 @@ public class CsvRecordingCutOffTest {
         int cutOff = CsvLoggingService.STATUS_CUT_OFF;
         assertEquals(R.string.csv_logging_cut_off, CsvLoggingService.finishedText(cutOff));
         assertEquals(R.plurals.csv_logging_cut_off_files, CsvLoggingService.finishedFilesText(cutOff));
+    }
+
+    /** The next recording may already run, or have ended, when the driver sees the notice. */
+    @Test
+    public void theNoticeAndItsShareButtonAreNotThoseOfAnotherRecording() {
+        int cutOff = CsvLoggingService.STATUS_CUT_OFF;
+        assertNotEquals(CsvLoggingService.NOTIFICATION_ID, CsvLoggingService.finishedNotificationId(cutOff));
+        for (int status : new int[]{CsvLoggingService.STATUS_STOPPED, CsvLoggingService.STATUS_AUTO_PAUSED,
+                CsvLoggingService.STATUS_STORAGE_FAILED}) {
+            assertEquals("takes the place of the running one's", CsvLoggingService.NOTIFICATION_ID,
+                    CsvLoggingService.finishedNotificationId(status));
+            assertNotEquals(CsvLoggingService.shareRequest(cutOff), CsvLoggingService.shareRequest(status));
+        }
     }
 
     /** The storage is full for the mark too, so it cannot be forgotten by writing (obd-yh39). */

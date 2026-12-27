@@ -118,6 +118,7 @@ public final class NewEngineLink extends AbstractObdLink {
     private final AtomicBoolean unreadPidsLogged = new AtomicBoolean();
 
     private volatile boolean demo;
+    private volatile String adapterId;
     private volatile Supplier<LinkOptions> options = LinkOptions::defaults;
     private volatile Supplier<LiveSelection> selection = LiveSelection::all;
     private volatile IntSupplier usbSpeed = () -> 0;
@@ -204,6 +205,11 @@ public final class NewEngineLink extends AbstractObdLink {
     }
 
     @Override
+    public String adapterId() {
+        return adapterId;
+    }
+
+    @Override
     public boolean isDemoRunning() {
         return demo;
     }
@@ -256,6 +262,7 @@ public final class NewEngineLink extends AbstractObdLink {
         AdapterConnection connection = new AdapterConnection(name);
         synchronized (connectionLock) {
             unreadPidsLogged.set(false);
+            this.adapterId = adapterId;
             link.connect(opener, settings, adapterId, connection);
             current = connection;
             connectionEnd = ConnectionEnd.NONE;

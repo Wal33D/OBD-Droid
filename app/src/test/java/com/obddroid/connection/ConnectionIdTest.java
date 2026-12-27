@@ -99,4 +99,19 @@ public class ConnectionIdTest {
         link.setState(ConnectionState.OFFLINE);
         assertNull(seen.get(1));
     }
+
+    /** It tells a recording whether the same adapter came back (obd-9nms). */
+    @Test
+    public void anAdapterKeepsItsIdOverConnections() {
+        assertNull(link.adapterId());
+        link.connectNetwork("127.0.0.1", 1);
+        String first = link.adapterId();
+        assertNotNull(first);
+
+        link.connectNetwork("127.0.0.1", 2);
+        assertNotEquals(first, link.adapterId());
+
+        link.connectNetwork("127.0.0.1", 1);
+        assertEquals(first, link.adapterId());
+    }
 }

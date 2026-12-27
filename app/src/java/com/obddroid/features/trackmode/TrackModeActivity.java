@@ -28,7 +28,6 @@ import com.github.anastr.speedviewlib.AwesomeSpeedometer;
 import com.obddroid.ui.helpers.SafetyNotices;
 import com.obddroid.R;
 import com.obddroid.connection.LinkService;
-import com.obddroid.connection.LiveDataUsers;
 import com.obddroid.connection.LiveValues;
 import com.obddroid.link.decode.Units;
 import com.obddroid.link.value.ValueStore;
@@ -99,9 +98,10 @@ public class TrackModeActivity extends AppCompatActivity implements
     private Track selectedTrack;
     private TrackSession currentSession;
     private SessionSaver sessionSaver;
-    private LapTimingManager lapTimingManager;
+    /** Package-private for tests, as {@link #screenRecording} is. */
+    LapTimingManager lapTimingManager;
     private TelemetryRecorder telemetryRecorder;
-    private ScreenRecording screenRecording;
+    ScreenRecording screenRecording;
 
     // Update handler
     private Handler updateHandler = new Handler(Looper.getMainLooper());
@@ -163,7 +163,7 @@ public class TrackModeActivity extends AppCompatActivity implements
         // Start polling the vehicle's live data. The PIDs Track Mode reads are polled even if
         // "Values to read" leaves them out.
         try {
-            LinkService.get().liveDataUsers().begin(LiveDataUsers.User.TRACK_MODE);
+            LinkService.get().liveDataUsers().begin(this);
             LinkService.get().link().startLiveData(TelemetryRecorder.OBD_PIDS);
             Log.i(TAG, "Live data polling requested");
         } catch (Exception e) {
@@ -180,20 +180,27 @@ public class TrackModeActivity extends AppCompatActivity implements
         // Only stop OBD polling if we're finishing (user leaving Track Mode)
         // Keep polling active if just pausing temporarily
         if (isFinishing()) {
-            try {
-                LinkService.get().liveDataUsers().end(LiveDataUsers.User.TRACK_MODE);
-                Log.i(TAG, "Live data polling no longer needed here (activity finishing)");
-            } catch (Exception e) {
-                Log.w(TAG, "Failed to stop live data: " + e.getMessage());
-            }
+            endLiveData();
+            Log.i(TAG, "Live data polling no longer needed here (activity finishing)");
         } else {
             Log.i(TAG, "Activity pausing but not finishing - keeping OBD service active");
+        }
+    }
+
+    private void endLiveData() {
+        try {
+            LinkService.get().liveDataUsers().end(this);
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to stop live data: " + e.getMessage());
         }
     }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
+
+        // A screen closed while it was in the background was not finishing in onPause()
+        endLiveData();
 
         // Save a running session; there is no screen left to show its summary on
         if (isSessionActive) {

@@ -107,6 +107,14 @@ public interface ObdLink {
         return ConnectionEnd.NONE;
     }
 
+    /**
+     * Tells the adapter of the current or last connection from others, by its address; null if that
+     * is not known. The demo has none, and leaves the last one's.
+     */
+    default String adapterId() {
+        return null;
+    }
+
     /** True while the demo source is running. The demo is not an adapter connection. */
     boolean isDemoRunning();
 

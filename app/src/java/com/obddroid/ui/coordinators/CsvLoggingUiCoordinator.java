@@ -6,6 +6,8 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.view.View;
 
+import androidx.annotation.Nullable;
+import androidx.annotation.StringRes;
 import androidx.core.content.ContextCompat;
 
 import com.obddroid.R;
@@ -27,7 +29,14 @@ import java.util.Objects;
  */
 public final class CsvLoggingUiCoordinator {
 
+    /** Shows one message above the footer; the last two are its button, or null without one. */
+    interface Snackbars {
+        void show(String message, SnackbarHelper.MessageType type, SnackbarHelper.Duration duration,
+                  @Nullable String action, @Nullable View.OnClickListener listener);
+    }
+
     private final Activity host;
+    private final Snackbars snackbars;
     private final FeatureToggleNotifier notifier;
     private final Runnable menuInvalidator;
 
@@ -54,27 +63,39 @@ public final class CsvLoggingUiCoordinator {
                 case CsvLoggingService.STATUS_STOPPED:
                     notifier.showToggle(false, R.string.csv_logging_stopped);
                     if (fileName != null && !fileName.isEmpty()) {
-                        showFinished(intent, host.getString(R.string.csv_logging_finished_text, fileName),
+                        showFinished(intent, host.getString(CsvLoggingService.finishedText(status), fileName),
                             SnackbarHelper.MessageType.SUCCESS);
                     }
                     break;
                 case CsvLoggingService.STATUS_AUTO_PAUSED:
                     // One message: a second one would take the place of the first at once
                     if (fileName != null && !fileName.isEmpty()) {
-                        showFinished(intent, host.getString(R.string.csv_logging_auto_paused, fileName),
+                        showFinished(intent, host.getString(CsvLoggingService.finishedText(status), fileName),
                             SnackbarHelper.MessageType.WARNING);
                     } else {
-                        SnackbarHelper.showWarning(host, host.getString(R.string.csv_logging_auto_pause_message));
+                        show(R.string.csv_logging_auto_pause_message, SnackbarHelper.MessageType.WARNING);
+                    }
+                    break;
+                case CsvLoggingService.STATUS_STORAGE_FAILED:
+                    if (fileName != null && !fileName.isEmpty()) {
+                        showFinished(intent, host.getString(CsvLoggingService.finishedText(status), fileName),
+                            SnackbarHelper.MessageType.ERROR);
+                    } else {
+                        show(R.string.csv_logging_storage_failed_empty, SnackbarHelper.MessageType.ERROR);
                     }
                     break;
                 case CsvLoggingService.STATUS_ERROR:
-                    SnackbarHelper.showError(host, host.getString(R.string.csv_logging_error));
+                    show(R.string.csv_logging_error, SnackbarHelper.MessageType.ERROR);
                     break;
                 default:
                     break;
             }
         }
     };
+
+    private void show(@StringRes int message, SnackbarHelper.MessageType type) {
+        snackbars.show(host.getString(message), type, SnackbarHelper.Duration.LONG, null, null);
+    }
 
     /** Says where a finished recording is and offers to share it, as its notification does. */
     private void showFinished(Intent status, String message, SnackbarHelper.MessageType type) {
@@ -86,10 +107,10 @@ public final class CsvLoggingUiCoordinator {
             }
         }
         if (files.isEmpty()) {
-            SnackbarHelper.showSnackbar(host, message, type);
+            snackbars.show(message, type, SnackbarHelper.Duration.LONG, null, null);
             return;
         }
-        SnackbarHelper.showSnackbar(host, message, type, SnackbarHelper.Duration.ACTION,
+        snackbars.show(message, type, SnackbarHelper.Duration.ACTION,
             host.getString(R.string.csv_logging_share),
             view -> host.startActivity(CsvLoggingService.shareIntent(host, files)));
     }
@@ -97,7 +118,15 @@ public final class CsvLoggingUiCoordinator {
     public CsvLoggingUiCoordinator(Activity host,
                                    FeatureToggleNotifier notifier,
                                    Runnable menuInvalidator) {
+        this(host, notifier, menuInvalidator, (message, type, duration, action, listener) ->
+            SnackbarHelper.showSnackbar(host, message, type, duration, action, listener));
+    }
+
+    /** Package-private for tests. */
+    CsvLoggingUiCoordinator(Activity host, FeatureToggleNotifier notifier, Runnable menuInvalidator,
+                            Snackbars snackbars) {
         this.host = host;
+        this.snackbars = snackbars;
         this.notifier = notifier;
         this.menuInvalidator = menuInvalidator;
     }

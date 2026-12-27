@@ -69,10 +69,10 @@ public class CsvRecordingSensorsTest {
     public void aRecordingNeedsTheLiveDataPollingUntilItEnds() {
         LiveDataUsers users = LinkService.get().liveDataUsers();
         recorder.onStartCommand(new Command(CsvLoggingService.ACTION_START), 0, 1);
-        assertTrue(users.contains(LiveDataUsers.User.RECORDING));
+        assertTrue(users.isNeeded());
 
         recorder.onStartCommand(new Command(CsvLoggingService.ACTION_STOP), 0, 2);
-        assertFalse(users.contains(LiveDataUsers.User.RECORDING));
+        assertFalse(users.isNeeded());
     }
 
     /** The service on the test's phone, without its notification. */

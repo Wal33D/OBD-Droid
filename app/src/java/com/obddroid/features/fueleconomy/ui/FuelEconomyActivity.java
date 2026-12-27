@@ -12,7 +12,6 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.google.android.material.snackbar.Snackbar;
 import com.obddroid.R;
 import com.obddroid.connection.LinkService;
-import com.obddroid.connection.LiveDataUsers;
 import com.obddroid.connection.LiveValues;
 import com.obddroid.link.Clock;
 import com.obddroid.link.decode.DecodedValue;
@@ -79,7 +78,8 @@ public class FuelEconomyActivity extends AppCompatActivity {
     private FuelCalibrationDialog calibrationDialog;
     private FuelEconomyReportDialog reportDialog;
 
-    private Handler updateHandler;
+    /** Package-private for tests. */
+    Handler updateHandler;
 
     // Periodic update runnable (field-based for precise cleanup)
     private final Runnable updateRunnable = new Runnable() {
@@ -264,7 +264,7 @@ public class FuelEconomyActivity extends AppCompatActivity {
         // even when values are stored already (e.g. when navigating from LiveDataActivity).
         // The PIDs this screen reads are polled even if "Values to read" leaves them out.
         try {
-            LinkService.get().liveDataUsers().begin(LiveDataUsers.User.FUEL_ECONOMY);
+            LinkService.get().liveDataUsers().begin(this);
             LinkService.get().link().startLiveData(FuelObdReader.PIDS);
         } catch (Exception e) {
             log.warning("Failed to request Live Data service: " + e.getMessage());
@@ -281,7 +281,7 @@ public class FuelEconomyActivity extends AppCompatActivity {
         // Only stop OBD polling if we're finishing (user leaving Fuel Economy)
         // Keep polling active if just pausing temporarily
         if (isFinishing()) {
-            LinkService.get().liveDataUsers().end(LiveDataUsers.User.FUEL_ECONOMY);
+            LinkService.get().liveDataUsers().end(this);
             log.info("Live data polling no longer needed here (activity finishing)");
         } else {
             log.info("Activity pausing but not finishing - keeping OBD service active");
@@ -291,6 +291,9 @@ public class FuelEconomyActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+
+        // A screen closed while it was in the background was not finishing in onPause()
+        LinkService.get().liveDataUsers().end(this);
 
         if (valueSubscription != null) {
             valueSubscription.cancel();

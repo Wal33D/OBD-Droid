@@ -20,6 +20,8 @@ import java.util.logging.Logger;
  * A small state machine: OFFLINE (connect prompt), CONNECTING, DECODING and FINALIZING (waiting for the
  * VIN and the decoded vehicle, with a timeout), READY (hidden) and FAILED. {@link #plan} says what each
  * state shows; the instance applies it to the views and follows {@link VehicleManager}'s events.
+ * <p>
+ * A car that gives no VIN is not a failure: everything else works without it, so the overlay goes away.
  */
 final class ConnectionOverlayController {
 
@@ -146,6 +148,17 @@ final class ConnectionOverlayController {
         return footerHasData ? State.READY : State.FINALIZING;
     }
 
+    /** After the wait for the vehicle ended without one: only a VIN that led to nothing is a failure. */
+    static State afterVehicleUnknown(boolean vinRead) {
+        return vinRead ? State.FAILED : State.READY;
+    }
+
+    private State afterVehicleUnknown() {
+        VehicleManager source = vehicles.get();
+        String vin = source != null ? source.getCurrentVIN() : null;
+        return afterVehicleUnknown(vin != null && !vin.isEmpty());
+    }
+
     /** The listener hears every state from now on, whoever sets it; null stops that. */
     void setStateListener(StateListener listener) {
         stateListener = listener;
@@ -184,12 +197,12 @@ final class ConnectionOverlayController {
 
                 @Override
                 public void onDecodingError(String error) {
-                    setState(State.FAILED);
+                    setState(afterVehicleUnknown());
                 }
 
                 @Override
                 public void onVINRetrievalFailed() {
-                    setState(State.FAILED);
+                    setState(afterVehicleUnknown());
                 }
 
                 @Override
@@ -263,12 +276,12 @@ final class ConnectionOverlayController {
         handler.postDelayed(timeoutRunnable, VEHICLE_INFO_TIMEOUT_MS);
     }
 
-    /** The timeout ran out: fail, unless the wait for the vehicle has ended in the meantime. */
+    /** The timeout ran out: the wait ends without a vehicle, unless it has ended in the meantime. */
     void onVehicleInfoTimeout() {
         timeoutRunnable = null;
         if (isWaitingForVehicle(state)) {
             log.warning("No vehicle data after " + VEHICLE_INFO_TIMEOUT_MS + " ms: the overlay stops waiting");
-            setState(State.FAILED);
+            setState(afterVehicleUnknown());
         }
     }
 

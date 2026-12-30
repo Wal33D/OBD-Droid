@@ -72,6 +72,12 @@ public class VehicleInfoFormatTest {
         assertEquals("ECU Connected", noDetails.title);
         assertEquals("Vehicle details not available • VIN: 109186", noDetails.status);
         assertEquals(VehicleInfoFormat.ORANGE, noDetails.statusColor);
+
+        VehicleInfoFormat.ConnectionLook noVin = VehicleInfoFormat.connectionLook(true, false, true, null);
+        assertEquals("OBD", noVin.iconText);
+        assertEquals("ECU Connected", noVin.title);
+        assertEquals("This car does not give its VIN", noVin.status);
+        assertEquals("no warning colour: nothing is wrong", VehicleInfoFormat.GREY, noVin.statusColor);
     }
 
     @Test
@@ -80,6 +86,7 @@ public class VehicleInfoFormatTest {
         assertEquals("Retrieving vehicle information...", VehicleInfoFormat.connectionLook(vm).status);
 
         vm.setVIN(MADE_UP_VIN); // without a decoder this fails at once
+        assertFalse("the VIN is known", vm.isVinNotGiven());
         assertEquals("Vehicle details not available • VIN: TTESTA (check digit does not match)", VehicleInfoFormat.connectionLook(vm).status);
 
         vm.clearVehicle();
@@ -102,13 +109,15 @@ public class VehicleInfoFormatTest {
         vm.setECUConnectionState(VehicleStatus.CONNECTED);
         assertEquals("Retrieving vehicle information...", VehicleInfoFormat.connectionLook(vm).status);
 
+        assertFalse(vm.isVinNotGiven());
         vm.handleVINTimeout();
-        assertEquals("Vehicle details not available", VehicleInfoFormat.connectionLook(vm).status);
+        assertTrue(vm.isVinNotGiven());
+        assertEquals("This car does not give its VIN", VehicleInfoFormat.connectionLook(vm).status);
 
         // The request is not sent again after a gap in the data
         vm.setECUConnectionState(VehicleStatus.NO_DATA);
         vm.setECUConnectionState(VehicleStatus.CONNECTED);
-        assertEquals("Vehicle details not available", VehicleInfoFormat.connectionLook(vm).status);
+        assertEquals("This car does not give its VIN", VehicleInfoFormat.connectionLook(vm).status);
 
         vm.onAdapterState(ConnectionState.CONNECTING);
         vm.setECUConnectionState(VehicleStatus.CONNECTED);

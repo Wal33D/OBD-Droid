@@ -679,6 +679,10 @@ public final class DiscoveryManager implements EcuManager.EcuManagerListener,
         if (!sessionActive.get()) {
             return;
         }
+        if (VehicleManager.getInstance().isVinNotGiven()) {
+            recordEvent(DiscoveryEventType.VEHICLE_ID, "The vehicle gave no VIN", null, null);
+            return;
+        }
         try {
             JSONObject data = new JSONObject();
             data.put("error", error);

@@ -371,7 +371,8 @@ public class VehicleManager {
     }
 
     /**
-     * Handle VIN retrieval timeout
+     * The VIN request ended without a VIN: no answer in time, or an answer without one. The listeners
+     * hear it as {@code onDecodingError}; {@link #isVinNotGiven} tells it from a failed decode.
      */
     public void handleVINTimeout() {
         DebugLog.d(TAG, "VIN retrieval timed out");
@@ -381,7 +382,7 @@ public class VehicleManager {
         isDecoding = false;
         vehicleInfoEnded = true;
 
-        // Notify listeners that decoding failed
+        // Notify listeners that no vehicle is coming
         for (VehicleChangeListener listener : listeners) {
             listener.onDecodingError("VIN retrieval timed out - you can manually view vehicle info");
         }
@@ -461,6 +462,13 @@ public class VehicleManager {
      */
     public boolean isVehicleInfoUnavailable() {
         return vehicleInfoEnded && !isDecoding && currentVehicleData == null;
+    }
+
+    /**
+     * True when the VIN request ended and no VIN was read. Not an error: the car does not give one.
+     */
+    public boolean isVinNotGiven() {
+        return isVehicleInfoUnavailable() && currentVIN == null;
     }
 
     /**

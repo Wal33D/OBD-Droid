@@ -69,7 +69,8 @@ final class VehicleInfoFormat {
      * The header for a connection without a decoded vehicle.
      * @param ecuConnected the adapter reached an ECU
      * @param vinRetrievalFailed the ECU answered but does not support Mode 9 (no VIN)
-     * @param infoUnavailable the VIN request or its decode ended without a vehicle
+     * @param infoUnavailable the VIN request or its decode ended without a vehicle; without a VIN the
+     *         car does not give one, which is no fault
      * @param vin the VIN when one was read, or null
      */
     static ConnectionLook connectionLook(boolean ecuConnected, boolean vinRetrievalFailed,
@@ -81,6 +82,9 @@ final class VehicleInfoFormat {
         if (vinRetrievalFailed) {
             return new ConnectionLook("OBD", ORANGE, "ECU Connected",
                     "Vehicle Info not available (Mode 9 not supported)", ORANGE);
+        }
+        if (infoUnavailable && vin == null) {
+            return new ConnectionLook("OBD", CYAN, "ECU Connected", "This car does not give its VIN", GREY);
         }
         if (infoUnavailable) {
             return new ConnectionLook("OBD", ORANGE, "ECU Connected",

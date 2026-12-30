@@ -98,6 +98,24 @@ public class DiscoveryLogFilesTest {
         assertFalse(read(log).contains(VIN));
     }
 
+    /** obd-gtdb */
+    @Test
+    public void aCarThatGivesNoVinIsNotAnError() throws Exception {
+        VehicleManager vehicles = VehicleManager.getInstance();
+        vehicles.clearVehicle();
+        manager.startSession("Invented adapter");
+        vehicles.handleVINTimeout();
+
+        File log = logs.listFiles()[0];
+        assertEquals("The vehicle gave no VIN", waitForEvent(log, "VEHICLE_ID").getString("message"));
+        assertFalse(read(log).contains("\"ERROR\""));
+
+        vehicles.setVIN("TESTTESTTESTTESTA"); // made up; without a decoder this fails at once
+        assertEquals("a failed decode still is one", "Unable to decode VIN: VIN Decoder not initialized",
+                waitForEvent(log, "ERROR").getJSONObject("data").getString("error"));
+        vehicles.clearVehicle();
+    }
+
     @Test
     public void withoutFilesTheSessionStillCollectsTheControlUnits() {
         manager.writesFiles = false;

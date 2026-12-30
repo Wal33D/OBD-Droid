@@ -79,6 +79,7 @@ app/src/java/com/obddroid/ui/activities/HomeSession.java
 app/src/java/com/obddroid/ui/activities/HomeStatus.java
 app/src/java/com/obddroid/ui/activities/HomeTestControl.java
 app/src/java/com/obddroid/ui/activities/HomeToolbar.java
+app/src/test/java/com/obddroid/ui/activities/HomeActivitySafetyNoticeTest.java
 app/src/test/java/com/obddroid/ui/activities/HomeCardsTest.java
 app/src/test/java/com/obddroid/ui/activities/HomeConnectorTest.java
 app/src/test/java/com/obddroid/ui/activities/HomeResponsesTest.java

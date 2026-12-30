@@ -32,20 +32,20 @@ public class VehicleInfoFormatTest {
 
     @Test
     public void aScreenOpenedAfterTheConnectionShowsTheEcuWithoutAVin() {
-        assertEquals("No Vehicle Connected", VehicleInfoFormat.connectionLook(vm).title);
+        assertEquals("No Vehicle Connected", VehicleInfoFormat.connectionLook(vm, false).title);
 
         // The footer of a new screen hears none of these; it asks the manager afterwards
         vm.setECUConnectionState(VehicleStatus.SEARCHING);
-        assertEquals("No Vehicle Connected", VehicleInfoFormat.connectionLook(vm).title);
+        assertEquals("No Vehicle Connected", VehicleInfoFormat.connectionLook(vm, false).title);
         vm.setECUConnectionState(VehicleStatus.CONNECTED);
-        assertEquals("ECU Connected", VehicleInfoFormat.connectionLook(vm).title);
+        assertEquals("ECU Connected", VehicleInfoFormat.connectionLook(vm, false).title);
         vm.setECUConnectionState(VehicleStatus.STOPPED);
-        assertEquals("ECU Connected", VehicleInfoFormat.connectionLook(vm).title);
+        assertEquals("ECU Connected", VehicleInfoFormat.connectionLook(vm, false).title);
 
         vm.setECUConnectionState(VehicleStatus.NO_DATA);
-        assertEquals("No Vehicle Connected", VehicleInfoFormat.connectionLook(vm).title);
+        assertEquals("No Vehicle Connected", VehicleInfoFormat.connectionLook(vm, false).title);
         vm.setECUConnectionState(VehicleStatus.DISCONNECTED);
-        assertEquals("No Vehicle Connected", VehicleInfoFormat.connectionLook(vm).title);
+        assertEquals("No Vehicle Connected", VehicleInfoFormat.connectionLook(vm, false).title);
     }
 
     @Test
@@ -83,14 +83,28 @@ public class VehicleInfoFormatTest {
     @Test
     public void aFailedDecodeIsNotShownAsARequestUnderWay() {
         vm.setECUConnectionState(VehicleStatus.CONNECTED);
-        assertEquals("Retrieving vehicle information...", VehicleInfoFormat.connectionLook(vm).status);
+        assertEquals("Retrieving vehicle information...", VehicleInfoFormat.connectionLook(vm, false).status);
 
         vm.setVIN(MADE_UP_VIN); // without a decoder this fails at once
         assertFalse("the VIN is known", vm.isVinNotGiven());
-        assertEquals("Vehicle details not available • VIN: TTESTA (check digit does not match)", VehicleInfoFormat.connectionLook(vm).status);
+        assertEquals("Vehicle details not available • VIN: TTESTA (check digit does not match)", VehicleInfoFormat.connectionLook(vm, false).status);
 
         vm.clearVehicle();
-        assertEquals("Retrieving vehicle information...", VehicleInfoFormat.connectionLook(vm).status);
+        assertEquals("Retrieving vehicle information...", VehicleInfoFormat.connectionLook(vm, false).status);
+    }
+
+    /** obd-cn6m: nothing is on its way in the demo; what a request did find out is still said. */
+    @Test
+    public void theDemoSaysItIsADemoCar() {
+        assertEquals("No Vehicle Connected", VehicleInfoFormat.connectionLook(vm, true).title);
+
+        vm.setECUConnectionState(VehicleStatus.CONNECTED);
+        assertEquals("ECU Connected", VehicleInfoFormat.connectionLook(vm, true).title);
+        assertEquals("Demo car", VehicleInfoFormat.connectionLook(vm, true).status);
+
+        vm.setVIN(MADE_UP_VIN); // without a decoder this fails at once
+        assertEquals("Vehicle details not available • VIN: TTESTA (check digit does not match)",
+                VehicleInfoFormat.connectionLook(vm, true).status);
     }
 
     /** obd-78m3: the switch is the reason, not the VIN. */
@@ -99,7 +113,7 @@ public class VehicleInfoFormatTest {
         vm.setECUConnectionState(VehicleStatus.CONNECTED);
         VehicleManagerOnlineDecodingTest.failWithTheSwitchOff(vm, TEST_VIN);
         assertEquals("No details with online VIN decoding off • VIN: 109186",
-                VehicleInfoFormat.connectionLook(vm).status);
+                VehicleInfoFormat.connectionLook(vm, false).status);
     }
 
     @Test
@@ -107,21 +121,21 @@ public class VehicleInfoFormatTest {
         vm.onAdapterState(ConnectionState.CONNECTING);
         vm.onAdapterState(ConnectionState.CONNECTED);
         vm.setECUConnectionState(VehicleStatus.CONNECTED);
-        assertEquals("Retrieving vehicle information...", VehicleInfoFormat.connectionLook(vm).status);
+        assertEquals("Retrieving vehicle information...", VehicleInfoFormat.connectionLook(vm, false).status);
 
         assertFalse(vm.isVinNotGiven());
         vm.handleVINTimeout();
         assertTrue(vm.isVinNotGiven());
-        assertEquals("This car does not give its VIN", VehicleInfoFormat.connectionLook(vm).status);
+        assertEquals("This car does not give its VIN", VehicleInfoFormat.connectionLook(vm, false).status);
 
         // The request is not sent again after a gap in the data
         vm.setECUConnectionState(VehicleStatus.NO_DATA);
         vm.setECUConnectionState(VehicleStatus.CONNECTED);
-        assertEquals("This car does not give its VIN", VehicleInfoFormat.connectionLook(vm).status);
+        assertEquals("This car does not give its VIN", VehicleInfoFormat.connectionLook(vm, false).status);
 
         vm.onAdapterState(ConnectionState.CONNECTING);
         vm.setECUConnectionState(VehicleStatus.CONNECTED);
-        assertEquals("Retrieving vehicle information...", VehicleInfoFormat.connectionLook(vm).status);
+        assertEquals("Retrieving vehicle information...", VehicleInfoFormat.connectionLook(vm, false).status);
     }
 
     @Test

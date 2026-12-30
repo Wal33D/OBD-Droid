@@ -13,6 +13,8 @@ import androidx.activity.OnBackPressedCallback;
 
 import com.obddroid.utils.VehicleData;
 import com.obddroid.connection.LiveValues;
+import com.obddroid.connection.LinkService;
+import com.obddroid.connection.ObdLink;
 import com.obddroid.connection.VehicleStatus;
 import com.obddroid.services.VehicleManager;
 import com.obddroid.utils.DebugLog;
@@ -417,7 +419,9 @@ public class VehicleInfoFooter extends LinearLayout
         if (isConnected) {
             return;
         }
-        header.showConnection(VehicleInfoFormat.connectionLook(VehicleManager.getInstance()));
+        ObdLink link = LinkService.get().current();
+        boolean demoRunning = link != null && link.isDemoRunning();
+        header.showConnection(VehicleInfoFormat.connectionLook(VehicleManager.getInstance(), demoRunning));
     }
 
     private int dpToPx(int dp)

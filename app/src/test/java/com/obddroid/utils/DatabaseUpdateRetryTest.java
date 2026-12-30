@@ -12,11 +12,14 @@ import com.obddroid.connection.MemoryPreferences;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
+import org.robolectric.util.ReflectionHelpers;
 
 import java.io.File;
 import java.io.IOException;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** A failed update of the VIN database is not tried again at every check (obd-t6q6). No network. */
 public class DatabaseUpdateRetryTest {
@@ -49,6 +52,47 @@ public class DatabaseUpdateRetryTest {
     public void aFailureInTheFutureDoesNotBlockForever() throws Exception {
         settings.with("last_failure_timestamp", System.currentTimeMillis() + 1000 * HOUR_MS);
         assertEquals("failed", check());
+    }
+
+    /** obd-foih: the application and the old home screen both ask at one start. */
+    @Test
+    public void twoChecksAtOnceDownloadOnce() throws Exception {
+        CountDownLatch downloading = new CountDownLatch(1);
+        CountDownLatch goOn = new CountDownLatch(1);
+        AtomicInteger started = new AtomicInteger();
+        DatabaseUpdateManager[] managers = new DatabaseUpdateManager[2];
+        for (int i = 0; i < 2; i++) {
+            managers[i] = new DatabaseUpdateManager(context()) {
+                @Override
+                boolean isWiFiConnected() {
+                    return true;
+                }
+
+                @Override
+                String downloadFile(String url, File target, UpdateCallback callback) throws IOException {
+                    started.incrementAndGet();
+                    downloading.countDown();
+                    try {
+                        goOn.await(10, TimeUnit.SECONDS);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    throw new IOException("invented failure");
+                }
+            };
+        }
+        managers[0].checkForUpdates(null);
+        assertTrue(downloading.await(10, TimeUnit.SECONDS));
+        managers[1].checkForUpdates(null);
+        Thread.sleep(300); // time for the second one to start a download, if it would
+        assertEquals("while the first one runs", 1, started.get());
+        goOn.countDown();
+        for (DatabaseUpdateManager manager : managers) {
+            ExecutorService thread = ReflectionHelpers.getField(manager, "executor");
+            thread.shutdown();
+            assertTrue(thread.awaitTermination(10, TimeUnit.SECONDS));
+        }
+        assertEquals("after the first one ended", 1, started.get());
     }
 
     private String check() throws Exception {

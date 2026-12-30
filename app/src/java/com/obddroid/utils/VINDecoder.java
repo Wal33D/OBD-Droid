@@ -36,13 +36,17 @@ import java.util.concurrent.TimeoutException;
 public class VINDecoder {
 
     private static final String TAG = "VINDecoder";
-    private static final long RACE_TIMEOUT_MS = 5000; // Maximum total wait time
+    private static final long RACE_TIMEOUT_MS = 5000; // Maximum total wait time once the database is open
+    /** Longest further wait while the database is still being copied, on the first start only. */
+    static final long DATABASE_TIMEOUT_MS = 60_000;
 
     private final NhtsaVINDecoder onlineDecoder;
     private final NhtsaOfflineVINDecoder offlineDecoder;
     private final ExecutorService executor = Executors.newCachedThreadPool();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private boolean databasePrewarmed = false;
+    private volatile boolean databasePrewarmed = false;
+    /** Tests shorten it. */
+    long databaseTimeoutMs = DATABASE_TIMEOUT_MS;
 
     public interface DecodeCallback {
         void onSuccess(VehicleData vehicleData);
@@ -191,7 +195,7 @@ public class VINDecoder {
                     return data;
                 } else {
                     DebugLog.d(TAG, "  ✗ Offline decode failed after " + elapsed + "ms");
-                    offlineError.set(info != null ? info.errorMessage : null);
+                    offlineError.set(info != null ? plainReason(info.errorMessage) : null);
                     return null;
                 }
             } catch (Exception e) {
@@ -206,8 +210,7 @@ public class VINDecoder {
 
         // Wait for the first successful result (race condition)
         try {
-            // Wait up to RACE_TIMEOUT_MS for a result
-            VehicleData winnerData = result.get(RACE_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            VehicleData winnerData = awaitWinner(result);
 
             // Optional: Wait a bit longer to see if online data comes in
             // (prefer online data if both succeed close together)
@@ -262,6 +265,33 @@ public class VINDecoder {
             onlineFuture.cancel(true);
             offlineFuture.cancel(true);
         }
+    }
+
+    /**
+     * Waits up to RACE_TIMEOUT_MS for a result, and longer only while the database is not open yet: the
+     * offline decoder answers as soon as it is.
+     */
+    private VehicleData awaitWinner(CompletableFuture<VehicleData> result)
+            throws InterruptedException, ExecutionException, TimeoutException {
+        try {
+            return result.get(RACE_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            if (databasePrewarmed) {
+                throw e;
+            }
+        }
+        DebugLog.d(TAG, "The VIN database is not open yet, waiting for it");
+        try {
+            return result.get(databaseTimeoutMs, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            throw new TimeoutException("the VIN database is not ready yet");
+        }
+    }
+
+    /** An exception in the offline decoder means it has no database to read; the log has the details. */
+    private static String plainReason(String offlineError) {
+        return offlineError != null && offlineError.startsWith("Decode error")
+                ? "the VIN database on this phone cannot be read" : offlineError;
     }
 
     /** The answer when both decoders failed, with the online decoder's reason if it gave one. */

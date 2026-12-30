@@ -8,6 +8,7 @@ import com.obddroid.connection.ConnectionState;
 import com.obddroid.connection.VehicleStatus;
 import com.obddroid.utils.FakeVinWeb;
 import com.obddroid.utils.OnlineVinDecoding;
+import com.obddroid.utils.VehicleData;
 
 import org.junit.After;
 import org.junit.Before;
@@ -31,8 +32,20 @@ public class VehicleManagerOnlineDecodingTest {
 
     private final VehicleManager vm = VehicleManager.getInstance();
     private final List<String> errors = new ArrayList<>();
+    private final List<String> changes = new ArrayList<>();
+    private int started;
     private final VehicleManager.VehicleChangeListener listener =
             new VehicleManager.SimpleVehicleChangeListener() {
+                @Override
+                public void onVINChanged(String vin) {
+                    changes.add(vin);
+                }
+
+                @Override
+                public void onDecodingStarted() {
+                    started++;
+                }
+
                 @Override
                 public void onDecodingError(String error) {
                     errors.add(error);
@@ -113,6 +126,24 @@ public class VehicleManagerOnlineDecodingTest {
 
         vm.onAdapterState(ConnectionState.CONNECTING);
         assertFalse(vm.isMissingOnlineDecoding());
+    }
+
+    /** obd-foih: for example when the VIN database was not ready in time. */
+    @Test
+    public void theSameVinIsDecodedAgainOnlyAfterItsDecodeFailed() throws Exception {
+        connectTo(CAR_A);
+        vm.setVIN(CAR_A);
+        assertEquals("while it is being decoded", 1, started);
+
+        vm.handleDecodingError(CAR_A, "the VIN database is not ready yet");
+        vm.setVIN(CAR_A);
+        web.awaitDecode();
+        assertEquals(2, started);
+        assertEquals("still the same car", Collections.singletonList(CAR_A), changes);
+
+        vm.handleDecodedVehicle(CAR_A, new VehicleData());
+        vm.setVIN(CAR_A);
+        assertEquals("once it is decoded", 2, started);
     }
 
     @Test

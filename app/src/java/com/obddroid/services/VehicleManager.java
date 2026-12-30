@@ -200,20 +200,23 @@ public class VehicleManager {
         vinRetrievalAttempted = true;
         vinRetrievalFailed = false;
 
-        // Check if VIN actually changed
-        if (vin.equals(currentVIN)) {
+        // The same VIN again is only worth a new try when its decode failed
+        boolean sameCar = vin.equals(currentVIN);
+        if (sameCar && !isVehicleInfoUnavailable()) {
             DebugLog.d(TAG, "VIN unchanged: " + vin);
             return;
         }
 
-        DebugLog.d(TAG, "New VIN detected: " + vin);
+        DebugLog.d(TAG, (sameCar ? "Decoding once more: " : "New VIN detected: ") + vin);
         currentVIN = vin;
         currentVehicleData = null; // of the car before this one
         isDecoding = true;
 
         // Notify listeners of VIN change
         for (VehicleChangeListener listener : listeners) {
-            listener.onVINChanged(vin);
+            if (!sameCar) {
+                listener.onVINChanged(vin);
+            }
             listener.onDecodingStarted();
         }
 

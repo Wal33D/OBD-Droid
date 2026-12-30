@@ -1611,17 +1611,7 @@ public class MainActivity extends AppCompatActivity
                                         // Schedule backup VIN retrieval trigger
                                         // This ensures VIN retrieval happens even if MESSAGE_OBD_ECUS is missed
                                         // due to activity lifecycle timing when coming from adapter selection
-                                        new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                                            log.info("Backup VIN retrieval trigger from adapter selection");
-                                            VehicleManager vm = VehicleManager.getInstance();
-                                            // Only trigger if ECU is connected but VIN retrieval hasn't started yet
-                                            if (vm.isECUConnected() && !vm.isDecoding() && vm.getCurrentVIN() == null) {
-                                                log.info("Triggering VIN retrieval (backup from adapter selection)");
-                                                VinDataHelper.triggerVinRetrieval();
-                                            } else {
-                                                log.info("Backup trigger not needed - VIN retrieval already in progress or complete");
-                                            }
-                                        }, 3000); // 3 second delay to allow ECU detection to complete
+                                        scheduleBackupVinRequest("adapter selection");
                                     } else {
                                         setMode(MODE.OFFLINE);
                                     }
@@ -1638,16 +1628,7 @@ public class MainActivity extends AppCompatActivity
                                         link().connectUsb(UnifiedAdapterSelectionActivity.selectedUsbPort);
 
                                         // Schedule backup VIN retrieval trigger for USB
-                                        new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                                            log.info("Backup VIN retrieval trigger from USB adapter selection");
-                                            VehicleManager vm = VehicleManager.getInstance();
-                                            if (vm.isECUConnected() && !vm.isDecoding() && vm.getCurrentVIN() == null) {
-                                                log.info("Triggering VIN retrieval (backup from USB adapter selection)");
-                                                VinDataHelper.triggerVinRetrieval();
-                                            } else {
-                                                log.info("Backup trigger not needed - VIN retrieval already in progress or complete");
-                                            }
-                                        }, 3000);
+                                        scheduleBackupVinRequest("USB adapter selection");
                                     } else {
                                         setMode(MODE.OFFLINE);
                                     }
@@ -1668,16 +1649,7 @@ public class MainActivity extends AppCompatActivity
                                         connectNetworkDevice(networkIp, networkPort);
 
                                         // Schedule backup VIN retrieval trigger for Network
-                                        new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                                            log.info("Backup VIN retrieval trigger from network adapter selection");
-                                            VehicleManager vm = VehicleManager.getInstance();
-                                            if (vm.isECUConnected() && !vm.isDecoding() && vm.getCurrentVIN() == null) {
-                                                log.info("Triggering VIN retrieval (backup from network adapter selection)");
-                                                VinDataHelper.triggerVinRetrieval();
-                                            } else {
-                                                log.info("Backup trigger not needed - VIN retrieval already in progress or complete");
-                                            }
-                                        }, 3000);
+                                        scheduleBackupVinRequest("network adapter selection");
                                     } else {
                                         setMode(MODE.OFFLINE);
                                     }
@@ -2674,6 +2646,28 @@ public class MainActivity extends AppCompatActivity
                 connection.setManuallyReconnecting(false);
             }
         }, 5000);  // 5 seconds is enough for connection to succeed or fail
+    }
+
+    /**
+     * Ask for the VIN 3 s after an adapter was picked, if nothing else has asked by then. The user
+     * may have chosen the demo in the meantime: its VIN is not asked for.
+     *
+     * @param source where the adapter was picked, for the log
+     */
+    private void scheduleBackupVinRequest(String source)
+    {
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            log.info("Backup VIN retrieval trigger from " + source);
+            VehicleManager vm = VehicleManager.getInstance();
+            // Only trigger if ECU is connected but VIN retrieval hasn't started yet
+            if (connection.getMode() != MODE.DEMO
+                    && vm.isECUConnected() && !vm.isDecoding() && vm.getCurrentVIN() == null) {
+                log.info("Triggering VIN retrieval (backup from " + source + ")");
+                VinDataHelper.triggerVinRetrieval();
+            } else {
+                log.info("Backup trigger not needed - demo mode, or VIN retrieval already in progress or complete");
+            }
+        }, 3000); // 3 second delay to allow ECU detection to complete
     }
 
     /**

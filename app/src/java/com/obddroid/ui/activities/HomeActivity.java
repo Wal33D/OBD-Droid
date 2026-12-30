@@ -432,7 +432,6 @@ public class HomeActivity extends AppCompatActivity {
             overlay.setState(ConnectionOverlayController.State.CONNECTING);
         } else if (picked == HomeConnector.Picked.DEMO) {
             overlay.setState(ConnectionOverlayController.State.READY);
-            requestVehicleInfo();
         } else {
             SnackbarHelper.showWarning(this, getString(R.string.home_picker_nothing));
         }
@@ -528,7 +527,7 @@ public class HomeActivity extends AppCompatActivity {
         refreshStatus();
     }
 
-    /** The VIN and Service 09 data, once per connection. */
+    /** The VIN and Service 09 data, once per connection to a vehicle; never in the demo. */
     private void requestVehicleInfo() {
         if (session.claimVehicleInfoRequest()) {
             VinDataHelper.triggerVinRetrieval();

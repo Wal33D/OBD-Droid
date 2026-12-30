@@ -139,12 +139,13 @@ final class HomeSession {
     }
 
     /**
-     * Claims the vehicle information request (VIN and Service 09) of this connection.
+     * Claims the vehicle information request (VIN and Service 09) of this connection. The demo is
+     * never asked: its answers would replace "Demo car" in the footer.
      *
-     * @return true the first time after {@link #startConnection}
+     * @return true the first time after {@link #startConnection}, except in the demo
      */
     boolean claimVehicleInfoRequest() {
-        if (vehicleInfoRequested) {
+        if (mode == OperatingMode.DEMO || vehicleInfoRequested) {
             return false;
         }
         vehicleInfoRequested = true;

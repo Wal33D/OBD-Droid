@@ -575,6 +575,41 @@ public class HomeConnectorTest {
         assertEquals(VehicleStatus.CONNECTED, missed.status);
     }
 
+    // ---- the VIN: asked of a car, never of the demo --------------------------------------------
+
+    @Test
+    public void thePickedDemoIsNotAskedForItsVin() {
+        connector.onPickerResult("DEMO", null, null, 0);
+        assertFalse("right after the pick", session.claimVehicleInfoRequest());
+
+        connector.onVehicleStatus(VehicleStatus.CONNECTED);
+        assertFalse("when the demo's vehicle reports in", session.claimVehicleInfoRequest());
+    }
+
+    @Test
+    public void aDemoFoundRunningIsNotAskedForItsVin() {
+        link.demo = true;
+
+        connector.onVehicleStatus(connector.catchUp(VehicleStatus.CONNECTED).status);
+
+        assertEquals(OperatingMode.DEMO, session.mode());
+        assertFalse(session.claimVehicleInfoRequest());
+    }
+
+    @Test
+    public void anAdapterAfterTheDemoIsAskedForItsVinOnce() {
+        connector.onPickerResult("DEMO", null, null, 0);
+        connector.onVehicleStatus(VehicleStatus.CONNECTED);
+        assertFalse("the demo", session.claimVehicleInfoRequest());
+
+        connector.dropConnection();
+        connector.onPickerResult("BLUETOOTH", "00:11:22:33:44:55", null, 0);
+        connector.onVehicleStatus(VehicleStatus.CONNECTED);
+
+        assertTrue("the car", session.claimVehicleInfoRequest());
+        assertFalse("once per connection", session.claimVehicleInfoRequest());
+    }
+
     @Test
     public void aStatusLeftByTheLastConnectionIsNotHandledAgain() {
         // The demo was just picked; the link still holds the status of the connection before.

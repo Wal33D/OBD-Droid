@@ -200,10 +200,19 @@ public class VehicleInfoFooter extends LinearLayout
 
             @Override
             public void onDecodingError(String error) {
-                Log.e(TAG, "VIN decoding error: " + error);
+                boolean vinNotGiven = VehicleManager.getInstance().isVinNotGiven();
+                if (vinNotGiven) {
+                    DebugLog.d(TAG, "The car does not give its VIN");
+                } else {
+                    Log.e(TAG, "VIN decoding error: " + error);
+                }
                 post(() -> {
                     isConnected = false;
                     currentVehicleData = null;
+                    if (vinNotGiven) {
+                        updateConnectionDisplay(); // says so at once; nothing went wrong
+                        return;
+                    }
                     // Show the error briefly, then what is known
                     header.showDecodingError(error);
                     postDelayed(() -> updateVehicleInfo(), 3000);

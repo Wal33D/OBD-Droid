@@ -15,6 +15,7 @@ import android.widget.TextView;
 import com.obddroid.R;
 import com.obddroid.connection.LinkService;
 import com.obddroid.connection.ProtocolEngine;
+import com.obddroid.ecu.EcuDataPv;
 import com.obddroid.link.OldCarAdapter;
 import com.obddroid.link.OldCarAdapter.Mode9;
 import com.obddroid.obd.ObdProt;
@@ -81,8 +82,6 @@ public class MainActivityVehicleInfoTest {
         web = new FakeVinWeb(folder.newFile());
         ReflectionHelpers.setField(VehicleManager.getInstance(), "vinDecoder", web.newDecoder());
 
-        // The old engine's placeholder, which only a first screen in a process can live with
-        ObdProt.PidPvs.clear();
         controller = Robolectric.buildActivity(MainActivity.class).setup();
         home = controller.get();
         idle();
@@ -178,6 +177,18 @@ public class MainActivityVehicleInfoTest {
         cover().performClick();
         idle();
         assertEquals("only a failure goes with a tap", View.VISIBLE, cover().getVisibility());
+    }
+
+    /** obd-uvuj: left with Back and opened again while the process lives. */
+    @Test
+    public void theScreenOpensAgainInTheSameProcess() {
+        controller.pause().stop().destroy();
+        // What the old engine leaves in the list as it is made, unless another test cleared it
+        ObdProt.PidPvs.put(0, new EcuDataPv());
+        controller = Robolectric.buildActivity(MainActivity.class).setup();
+        home = controller.get();
+        idle();
+        assertEquals(View.VISIBLE, cover().getVisibility());
     }
 
     // ---- what the user does --------------------------------------------------------------------

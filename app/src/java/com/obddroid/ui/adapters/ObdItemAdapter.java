@@ -19,14 +19,12 @@ import com.obddroid.common.ProcessVariables.IndexedProcessVar;
 import com.obddroid.common.ProcessVariables.PvChangeEvent;
 import com.obddroid.common.ProcessVariables.PvChangeListener;
 import com.obddroid.common.ProcessVariables.PvList;
-import com.obddroid.common.ProcessVariables.TypedPvList;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashSet;
-import java.util.Map;
 import java.util.Set;
 
 import com.obddroid.ui.activities.SettingsActivity;
@@ -113,18 +111,13 @@ public class ObdItemAdapter extends ArrayAdapter<Object>
 
         // If no preferences set, or preferences are empty, show all available PIDs
         if (pidsToShow == null || pidsToShow.isEmpty()) {
-            // Show all available PIDs by default
-            if (pvs instanceof TypedPvList) {
-                TypedPvList<String, ?> typed = (TypedPvList<String, ?>) pvs;
-                Set<String> allKeys = new HashSet<>();
-                for (Map.Entry<String, ?> entry : typed.entrySetTyped()) {
-                    allKeys.add(entry.getKey());
+            // Show all available PIDs by default. The old engine also stores entries under
+            // Integer keys (its placeholder, restored PIDs); those are not data items to show.
+            pidsToShow = new HashSet<>();
+            for (Object key : pvs.keySet()) {
+                if (key instanceof String) {
+                    pidsToShow.add((String) key);
                 }
-                pidsToShow = allKeys;
-            } else {
-                @SuppressWarnings("unchecked")
-                Set<String> rawKeys = (Set<String>) pvs.keySet();
-                pidsToShow = rawKeys;
             }
         }
 

@@ -66,6 +66,7 @@ final class MainConnectionState {
     private MainActivity.MODE mode = MainActivity.MODE.OFFLINE;
     private ElmProt.STAT ecuConnectionState = ElmProt.STAT.UNDEFINED;
     private boolean ecuUserSelected = false;
+    private boolean vehicleInfoRequested = false;
     private boolean manuallyReconnecting = false;
     private boolean autoReconnectChecked = false;
     private long lastReconnectTime = 0;
@@ -99,6 +100,22 @@ final class MainConnectionState {
     void resetEcu() {
         ecuConnectionState = ElmProt.STAT.UNDEFINED;
         ecuUserSelected = false;
+    }
+
+    /** A new connection begins: its vehicle has not been asked for its VIN yet. */
+    void expectVehicle() {
+        vehicleInfoRequested = false;
+    }
+
+    /**
+     * Claims the vehicle information request (VIN and Service 09) of this connection.
+     *
+     * @return true the first time after {@link #expectVehicle}
+     */
+    boolean claimVehicleInfoRequest() {
+        boolean first = !vehicleInfoRequested;
+        vehicleInfoRequested = true;
+        return first;
     }
 
     /** True once the ECU answered, which is when the per-service menu items may start a service. */

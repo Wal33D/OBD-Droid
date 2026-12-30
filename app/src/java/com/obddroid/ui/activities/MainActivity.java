@@ -484,6 +484,7 @@ public class MainActivity extends AppCompatActivity
                                 break;
 
                             case CONNECTING:
+                                connection.expectVehicle();
                                 setStatus(R.string.title_connecting);
                                 connectionOverlay.setState(ConnectionOverlayController.State.CONNECTING);
                                 break;
@@ -2535,7 +2536,15 @@ public class MainActivity extends AppCompatActivity
         {
             return;
         }
-        VehicleManager.getInstance().setECUConnectionState(VehicleStatus.of(status));
+        VehicleStatus vehicle = VehicleStatus.of(status);
+        VehicleManager.getInstance().setECUConnectionState(vehicle);
+        // The old engine asks when it reports the ECUs (MESSAGE_OBD_ECUS), which the new one does not.
+        // The demo's VIN is no real car's: nothing could decode it.
+        if (vehicle.isVehicleConnected() && connection.getMode() != MODE.DEMO
+                && connection.claimVehicleInfoRequest())
+        {
+            VinDataHelper.triggerVinRetrieval();
+        }
         LinkState state;
         try
         {
@@ -3005,8 +3014,25 @@ public class MainActivity extends AppCompatActivity
             log.warning("Could not find footer or overlay view");
         }
 
-        // Setup connection loading overlay
+        // Setup connection loading overlay. Binding starts it OFFLINE; an open connection is further.
+        ConnectionOverlayController.State reached = connectionOverlay.getState();
         connectionOverlay.bindViews();
+        if (connection.getMode() == MODE.ONLINE)
+        {
+            connectionOverlay.setState(VehicleManager.getInstance().getCurrentVehicleData() != null
+                    ? ConnectionOverlayController.State.READY : reached);
+        }
+        // A VIN that could not be decoded: the car works, so a tap takes the cover away
+        View cover = findViewById(R.id.connection_loading_overlay);
+        if (cover != null)
+        {
+            cover.setOnClickListener(v -> {
+                if (connectionOverlay.getState() == ConnectionOverlayController.State.FAILED)
+                {
+                    connectionOverlay.setState(ConnectionOverlayController.State.READY);
+                }
+            });
+        }
     }
 
     /**

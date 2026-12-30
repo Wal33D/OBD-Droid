@@ -162,6 +162,8 @@ android {
         // The protocol code logs through android.util.Log; in JVM unit tests the stub android.jar
         // returns defaults instead of throwing "Method ... not mocked".
         unitTests.returnDefaultValues = true
+        // Robolectric tests start real screens: they need the merged manifest and the layouts.
+        unitTests.includeAndroidResources = true
         // The gates run gradle with -q, which hides the "Class > test FAILED" lines: all that was
         // left of a failure was "806 tests completed, 1 failed" (obd-7aq). Name each failed test,
         // with its message and the stack down to the test method, at the quiet level too.
@@ -201,6 +203,9 @@ dependencies {
     testImplementation 'org.json:json:20240303'
     // An SQLite for JVM unit tests of the VIN tables: android.jar's is a stub
     testImplementation 'org.xerial:sqlite-jdbc:3.41.2.2'
+    // Starts a real activity on the JVM (MIT, tests only). MainActivityVehicleInfoTest needs it: the cover
+    // over the dashboard is decided by MainActivity's own order of events, which no plain class holds.
+    testImplementation 'org.robolectric:robolectric:4.16'
 
     // Gson for JSON serialization (used by AutoCheck and other features)
     implementation 'com.google.code.gson:gson:2.10.1'

@@ -63,6 +63,12 @@ public class DatabaseUpdateManager {
     private static final long RETRY_INTERVAL_MS = 24L * 60 * 60 * 1000;
     private static final String DB_NAME = "vpic.lite.db";
 
+    /**
+     * One update at a time in the whole app: they share their temporary files. The next one looks again
+     * whether an update is needed, so it does not repeat the download.
+     */
+    private static final Object UPDATE_LOCK = new Object();
+
     private final Context context;
     private final SharedPreferences prefs;
     private final ExecutorService executor;
@@ -87,37 +93,43 @@ public class DatabaseUpdateManager {
      */
     public void checkForUpdates(UpdateCallback callback) {
         executor.execute(() -> {
-            try {
-                DebugLog.d(TAG, "Checking for database updates...");
-
-                // Check if update is needed
-                if (!isUpdateNeeded()) {
-                    DebugLog.d(TAG, "Update not needed yet (last update was recent)");
-                    if (callback != null) {
-                        callback.onUpdateNotNeeded();
-                    }
-                    return;
-                }
-
-                // Check WiFi connection
-                if (!isWiFiConnected()) {
-                    DebugLog.d(TAG, "Not on WiFi - skipping update");
-                    if (callback != null) {
-                        callback.onUpdateNotNeeded();
-                    }
-                    return;
-                }
-
-                DebugLog.d(TAG, "✓ Update needed and WiFi available - starting download");
-                performUpdate(callback);
-
-            } catch (Exception e) {
-                Log.e(TAG, "Error checking for updates", e);
-                if (callback != null) {
-                    callback.onUpdateFailed(e.getMessage());
-                }
+            synchronized (UPDATE_LOCK) {
+                updateIfNeeded(callback);
             }
         });
+    }
+
+    private void updateIfNeeded(UpdateCallback callback) {
+        try {
+            DebugLog.d(TAG, "Checking for database updates...");
+
+            // Check if update is needed
+            if (!isUpdateNeeded()) {
+                DebugLog.d(TAG, "Update not needed yet (last update was recent)");
+                if (callback != null) {
+                    callback.onUpdateNotNeeded();
+                }
+                return;
+            }
+
+            // Check WiFi connection
+            if (!isWiFiConnected()) {
+                DebugLog.d(TAG, "Not on WiFi - skipping update");
+                if (callback != null) {
+                    callback.onUpdateNotNeeded();
+                }
+                return;
+            }
+
+            DebugLog.d(TAG, "✓ Update needed and WiFi available - starting download");
+            performUpdate(callback);
+
+        } catch (Exception e) {
+            Log.e(TAG, "Error checking for updates", e);
+            if (callback != null) {
+                callback.onUpdateFailed(e.getMessage());
+            }
+        }
     }
 
     /**
@@ -132,7 +144,9 @@ public class DatabaseUpdateManager {
                 }
                 return;
             }
-            performUpdate(callback);
+            synchronized (UPDATE_LOCK) {
+                performUpdate(callback);
+            }
         });
     }
 

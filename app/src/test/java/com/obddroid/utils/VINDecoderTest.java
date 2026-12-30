@@ -12,6 +12,10 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import java.io.File;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 /** obd-15s6: an online answer without a make must not win over the offline database. Invented answers. */
 public class VINDecoderTest {
@@ -52,20 +56,81 @@ public class VINDecoderTest {
         assertEquals("NHTSA API (Online)", data.dataSource);
     }
 
-    /** @param online NHTSA's answer, or null without a network; @param offlineMake null when not in the database */
-    private VehicleData decode(String online, String offlineMake) throws Exception {
-        File database = folder.newFile();
-        Context context = new ContextWrapper(null) {
+    /** obd-foih: the first start copies 68 MB; a VIN that comes meanwhile is decoded when that is done. */
+    @Test(timeout = 30_000)
+    public void aVinThatComesWhileTheDatabaseIsCopiedIsDecodedAfterwards() throws Exception {
+        CountDownLatch copied = new CountDownLatch(1);
+        VINDecoder decoder = whileCopying(copied);
+        ScheduledExecutorService copy = Executors.newSingleThreadScheduledExecutor();
+        copy.schedule(copied::countDown, 6, TimeUnit.SECONDS); // longer than the race of the two decoders
+        try {
+            VehicleData data = decoder.decode(VIN);
+            assertTrue(data.getErrorMessage(), data.isValid());
+            assertEquals("Testmake", data.getMake());
+        } finally {
+            copy.shutdownNow();
+        }
+    }
+
+    @Test(timeout = 15_000)
+    public void theWaitForTheDatabaseHasAnEnd() throws Exception {
+        CountDownLatch copied = new CountDownLatch(1);
+        VINDecoder decoder = whileCopying(copied);
+        decoder.databaseTimeoutMs = 200;
+        try {
+            VehicleData data = decoder.decode(VIN);
+            assertFalse(data.isValid());
+            assertEquals("VIN decode failed: the VIN database is not ready yet", data.getErrorMessage());
+        } finally {
+            copied.countDown();
+        }
+    }
+
+    /** The real offline decoder, on a phone where the copy cannot be written. */
+    @Test(timeout = 4000)
+    public void aCopyThatFailsEndsWithAPlainErrorAtOnce() throws Exception {
+        Context context = contextWith(new File(folder.newFile(), "vpic.lite.db")); // its folder is a file
+        VehicleData data = new VINDecoder(offline(context), new NhtsaOfflineVINDecoder(context)).decode(VIN);
+        assertFalse(data.isValid());
+        assertEquals("the VIN database on this phone cannot be read", data.getErrorMessage());
+    }
+
+    /** A decoder without a network whose database is open once {@code copied} is counted down. */
+    private VINDecoder whileCopying(CountDownLatch copied) throws Exception {
+        Context context = contextWith(folder.newFile());
+        return new VINDecoder(offline(context), new NhtsaOfflineVINDecoder(context) {
             @Override
-            public Context getApplicationContext() {
-                return this;
+            void open() {
+                try {
+                    copied.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
             }
 
             @Override
-            public File getDatabasePath(String name) {
-                return database;
+            public VehicleInfo decode(String vin) {
+                open();
+                VehicleInfo info = new VehicleInfo();
+                info.make = "Testmake";
+                info.valid = true;
+                return info;
+            }
+        });
+    }
+
+    private static NhtsaVINDecoder offline(Context context) {
+        return new NhtsaVINDecoder(context) {
+            @Override
+            public VehicleData decode(String vin) {
+                return null;
             }
         };
+    }
+
+    /** @param online NHTSA's answer, or null without a network; @param offlineMake null when not in the database */
+    private VehicleData decode(String online, String offlineMake) throws Exception {
+        Context context = contextWith(folder.newFile());
         return new VINDecoder(new NhtsaVINDecoder(context) {
             @Override
             public VehicleData decode(String vin) {
@@ -81,5 +146,19 @@ public class VINDecoderTest {
                 return info;
             }
         }).decode(VIN);
+    }
+
+    private static Context contextWith(File database) {
+        return new ContextWrapper(null) {
+            @Override
+            public Context getApplicationContext() {
+                return this;
+            }
+
+            @Override
+            public File getDatabasePath(String name) {
+                return database;
+            }
+        };
     }
 }

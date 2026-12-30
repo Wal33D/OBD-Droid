@@ -11,12 +11,15 @@ import androidx.preference.PreferenceManager;
 
 import com.obddroid.connection.LinkService;
 import com.obddroid.custompid.CustomPidLoader;
+import com.obddroid.ecu.DTCDatabaseCodeList;
+import com.obddroid.ecu.DtcDescriptions;
 import com.obddroid.legacybridge.LinkSettings;
 import com.obddroid.services.CutOffRecording;
 import com.obddroid.services.VehicleManager;
 import com.obddroid.services.discovery.DiscoveryManager;
 import com.obddroid.ui.activities.SettingsActivity;
 import com.obddroid.ui.settings.AppSettingsActivity;
+import com.obddroid.utils.DatabaseUpdateManager;
 import com.obddroid.utils.EdgeToEdgeInsets;
 
 /**
@@ -32,11 +35,45 @@ public class ObdDroidApplication extends Application {
         // The adapter connection lives here, not in an activity.
         LinkService.get().init(this);
         // First of the link's listeners, so a new connection forgets the last vehicle before a screen hears of it.
-        VehicleManager.getInstance().followAdapter(LinkService.get());
+        // With a context, so it has a VIN decoder whichever screen opens first. The VIN database is copied on a
+        // thread of the decoder.
+        VehicleManager.getInstance(this).followAdapter(LinkService.get());
+        DiscoveryManager.getInstance().initialize(this);
+        DtcDescriptions.install(new DTCDatabaseCodeList(this));
+        updateVinDatabase();
         // The custom PIDs belong in the value store whichever screen opens first.
         CustomPidLoader.getInstance(this).reload();
         DiscoveryManager.deleteLeftoverLogs(this);
         registerActivityLifecycleCallbacks(new ScreenCallbacks());
+    }
+
+    /** Looks for a newer VIN database, on a thread of its own that ends with the check. */
+    private void updateVinDatabase() {
+        DatabaseUpdateManager updates = new DatabaseUpdateManager(this);
+        updates.checkForUpdates(new DatabaseUpdateManager.UpdateCallback() {
+            @Override
+            public void onUpdateStarted() {
+            }
+
+            @Override
+            public void onUpdateProgress(int bytesDownloaded, int totalBytes) {
+            }
+
+            @Override
+            public void onUpdateSuccess(String newVersion) {
+                VehicleManager.getInstance().reloadVinDatabase();
+            }
+
+            @Override
+            public void onUpdateFailed(String error) {
+                // The update manager has logged it and tries again another day
+            }
+
+            @Override
+            public void onUpdateNotNeeded() {
+            }
+        });
+        updates.shutdown();
     }
 
     /**

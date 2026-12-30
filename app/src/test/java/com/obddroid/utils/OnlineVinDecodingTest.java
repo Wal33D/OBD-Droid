@@ -66,8 +66,10 @@ public class OnlineVinDecodingTest {
     @Test
     public void offAndTheDatabaseTooSlowTheReasonIsTheSwitchToo() {
         web.turn(false);
-        web.offlineMillis = 7000; // the decoder waits 5 seconds
-        assertEquals(OnlineVinDecoding.OFF_MESSAGE, web.newDecoder().decode(VIN).getErrorMessage());
+        web.offlineMillis = 7000; // longer than the decoder's 5 seconds and databaseTimeoutMs together
+        VINDecoder decoder = web.newDecoder();
+        decoder.databaseTimeoutMs = 200;
+        assertEquals(OnlineVinDecoding.OFF_MESSAGE, decoder.decode(VIN).getErrorMessage());
     }
 
     @Test

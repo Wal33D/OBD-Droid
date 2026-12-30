@@ -2363,7 +2363,17 @@ public class MainActivity extends AppCompatActivity
             }
             // remember previous mode
             // set new mode
+            boolean demoEnds = connection.getMode() == MODE.DEMO;
             connection.setMode(mode);
+            // The demo has nothing to connect, so no cover; what follows it starts without a connection
+            if (mode == MODE.DEMO)
+            {
+                connectionOverlay.setState(ConnectionOverlayController.State.READY);
+            }
+            else if (demoEnds)
+            {
+                connectionOverlay.setState(ConnectionOverlayController.State.OFFLINE);
+            }
             // Set appropriate status message based on mode
             switch (mode) {
                 case OFFLINE:

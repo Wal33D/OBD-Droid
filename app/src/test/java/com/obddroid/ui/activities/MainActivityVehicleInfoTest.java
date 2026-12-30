@@ -1,6 +1,7 @@
 package com.obddroid.ui.activities;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
@@ -34,6 +35,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.fakes.RoboMenuItem;
+import org.robolectric.shadows.ShadowDialog;
 import org.robolectric.util.ReflectionHelpers;
 
 import java.io.IOException;
@@ -179,6 +181,46 @@ public class MainActivityVehicleInfoTest {
         assertEquals("only a failure goes with a tap", View.VISIBLE, cover().getVisibility());
     }
 
+    /** obd-cn6m: the demo has nothing to connect, and its VIN is no real car's. */
+    @Test
+    public void theDemoHasNoCoverAndSaysItIsADemoCar() throws Exception {
+        startDemo();
+        assertDemoShown();
+        openAListAndGoBack();
+        assertDemoShown();
+    }
+
+    @Test
+    public void afterTheDemoAnAdapterIsConnectedAsBefore() throws Exception {
+        startDemo();
+        assertDemoShown();
+        disconnectByHand();
+        assertEquals("nothing is connected", View.VISIBLE, cover().getVisibility());
+        assertEquals(home.getString(R.string.connection_required_title), coverText());
+        assertTrue(footerText(), footerText().contains("No Vehicle Connected"));
+
+        home.onOptionsItemSelected(new RoboMenuItem(R.id.secure_connect_scan));
+        idle();
+        assertEquals("the picker is open", View.VISIBLE, cover().getVisibility());
+        adapter = new Adapter(Mode9.VIN);
+        pick(networkAdapter());
+        assertEquals("the adapter connects", View.VISIBLE, cover().getVisibility());
+        awaitVehicle(1);
+        assertVehicleShown();
+        assertEquals("the VIN is asked for once", ONCE, adapter.vinRequests());
+    }
+
+    /** The demo ends without the dashboard being loaded again. */
+    @Test
+    public void theCoverIsBackWhenTheDemoEnds() throws Exception {
+        startDemo();
+        assertDemoShown();
+        home.onActivityResult(requestCode(), Activity.RESULT_CANCELED, null);
+        idle();
+        assertEquals(View.VISIBLE, cover().getVisibility());
+        assertEquals(home.getString(R.string.connection_required_title), coverText());
+    }
+
     /** obd-uvuj: left with Back and opened again while the process lives. */
     @Test
     public void theScreenOpensAgainInTheSameProcess() {
@@ -196,16 +238,38 @@ public class MainActivityVehicleInfoTest {
     /** Picks the adapter by hand, and waits until the car answers and the VIN request was due. */
     private void connectTo(Mode9 mode9) throws Exception {
         adapter = new Adapter(mode9);
-        pick(new Intent()
-                .putExtra(UnifiedAdapterSelectionActivity.EXTRA_ADAPTER_TYPE, "NETWORK")
-                .putExtra(UnifiedAdapterSelectionActivity.EXTRA_NETWORK_IP, "127.0.0.1")
-                .putExtra(UnifiedAdapterSelectionActivity.EXTRA_NETWORK_PORT, adapter.port()));
+        pick(networkAdapter());
         awaitVehicle(1);
     }
 
+    private Intent networkAdapter() {
+        return new Intent()
+                .putExtra(UnifiedAdapterSelectionActivity.EXTRA_ADAPTER_TYPE, "NETWORK")
+                .putExtra(UnifiedAdapterSelectionActivity.EXTRA_NETWORK_IP, "127.0.0.1")
+                .putExtra(UnifiedAdapterSelectionActivity.EXTRA_NETWORK_PORT, adapter.port());
+    }
+
+    /** Picks the demo, and waits until its car answers and a VIN request would have been due. */
+    private void startDemo() throws Exception {
+        pick(new Intent().putExtra(UnifiedAdapterSelectionActivity.EXTRA_ADAPTER_TYPE, "DEMO"));
+        await("the demo car answers", () -> LinkService.get().vehicleStatus().isVehicleConnected());
+        pass(5_000);
+    }
+
+    /** The disconnect icon, and yes to its question. */
+    private void disconnectByHand() {
+        home.onOptionsItemSelected(new RoboMenuItem(R.id.disconnect));
+        idle();
+        ShadowDialog.getLatestDialog().findViewById(R.id.btn_confirm).performClick();
+        idle();
+    }
+
     private void pick(Intent picked) {
-        home.onActivityResult(ReflectionHelpers.<Integer>getStaticField(MainActivity.class,
-                "REQUEST_CONNECT_UNIFIED"), Activity.RESULT_OK, picked);
+        home.onActivityResult(requestCode(), Activity.RESULT_OK, picked);
+    }
+
+    private static int requestCode() {
+        return ReflectionHelpers.<Integer>getStaticField(MainActivity.class, "REQUEST_CONNECT_UNIFIED");
     }
 
     private void reconnect() throws Exception {
@@ -241,6 +305,12 @@ public class MainActivityVehicleInfoTest {
         await("the VIN request ends without a VIN", () -> VehicleManager.getInstance().isVehicleInfoUnavailable());
         assertCoverGone();
         assertTrue(footerText(), footerText().contains("ECU Connected") && footerText().contains(NO_VIN));
+    }
+
+    private void assertDemoShown() {
+        assertCoverGone();
+        assertTrue(footerText(), footerText().contains("ECU Connected") && footerText().contains("Demo car"));
+        assertNull("the demo's VIN is not asked for", VehicleManager.getInstance().getCurrentVIN());
     }
 
     /** Gone at once and still gone when every timeout has run out. */
@@ -292,7 +362,7 @@ public class MainActivityVehicleInfoTest {
         idle();
         while (!done.getAsBoolean()) {
             assertTrue(what + "; footer: " + footerText() + " cover " + (cover().getVisibility() == View.VISIBLE
-                    ? "shown: " + coverText() : "gone") + "; commands: " + adapter.commands,
+                    ? "shown: " + coverText() : "gone") + "; commands: " + (adapter != null ? adapter.commands : "no adapter"),
                     System.nanoTime() < end);
             Thread.sleep(5);
             idle();

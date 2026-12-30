@@ -113,12 +113,13 @@ public class ObdItemAdapter extends ArrayAdapter<Object>
         if (pidsToShow == null || pidsToShow.isEmpty()) {
             // Show all available PIDs by default. The old engine also stores entries under
             // Integer keys (its placeholder, restored PIDs); those are not data items to show.
-            pidsToShow = new HashSet<>();
+            Set<String> allPids = new HashSet<>();
             for (Object key : pvs.keySet()) {
                 if (key instanceof String) {
-                    pidsToShow.add((String) key);
+                    allPids.add((String) key);
                 }
             }
+            pidsToShow = allPids;
         }
 
         return getMatchingItems(pvs, pidsToShow);

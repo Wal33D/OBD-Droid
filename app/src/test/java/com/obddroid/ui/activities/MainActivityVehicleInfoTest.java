@@ -210,6 +210,25 @@ public class MainActivityVehicleInfoTest {
         assertEquals("the VIN is asked for once", ONCE, adapter.vinRequests());
     }
 
+    /**
+     * obd-hs4x: the backup VIN request, 3 s after an adapter was picked, comes when the demo runs.
+     * It asks only when an ECU counts as selected. Only the old engine reports that, so it is set by
+     * hand here.
+     */
+    @Test
+    public void theDemoPickedRightAfterAnAdapterIsNotAskedForItsVin() throws Exception {
+        try (ServerSocket silent = new ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"))) {
+            pick(networkAdapter(silent.getLocalPort()));
+            pass(1_000);
+            home.onOptionsItemSelected(new RoboMenuItem(R.id.secure_connect_scan)); // gives up on it
+            idle();
+            pickDemo();
+            VehicleManager.getInstance().setECUSelected(true);
+            pass(5_000);
+            assertDemoShown();
+        }
+    }
+
     /** The demo ends without the dashboard being loaded again. */
     @Test
     public void theCoverIsBackWhenTheDemoEnds() throws Exception {
@@ -243,17 +262,25 @@ public class MainActivityVehicleInfoTest {
     }
 
     private Intent networkAdapter() {
+        return networkAdapter(adapter.port());
+    }
+
+    private static Intent networkAdapter(int port) {
         return new Intent()
                 .putExtra(UnifiedAdapterSelectionActivity.EXTRA_ADAPTER_TYPE, "NETWORK")
                 .putExtra(UnifiedAdapterSelectionActivity.EXTRA_NETWORK_IP, "127.0.0.1")
-                .putExtra(UnifiedAdapterSelectionActivity.EXTRA_NETWORK_PORT, adapter.port());
+                .putExtra(UnifiedAdapterSelectionActivity.EXTRA_NETWORK_PORT, port);
     }
 
     /** Picks the demo, and waits until its car answers and a VIN request would have been due. */
     private void startDemo() throws Exception {
+        pickDemo();
+        pass(5_000);
+    }
+
+    private void pickDemo() throws Exception {
         pick(new Intent().putExtra(UnifiedAdapterSelectionActivity.EXTRA_ADAPTER_TYPE, "DEMO"));
         await("the demo car answers", () -> LinkService.get().vehicleStatus().isVehicleConnected());
-        pass(5_000);
     }
 
     /** The disconnect icon, and yes to its question. */

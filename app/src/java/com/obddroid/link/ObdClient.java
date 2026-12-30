@@ -53,6 +53,11 @@ public final class ObdClient {
     public static final long DEFAULT_ADAPTER_TIMEOUT_MILLIS = 200;
     /** Extra app-side wait beyond the adapter's own timeout (spec 4.4). */
     public static final long APP_MARGIN_MILLIS = 1_000;
+    /**
+     * The app-side wait for a Service 09 request, which is not sent a second time (spec 8). On a
+     * K-line a VIN comes in five messages, up to 300 ms apart from a slow ECU.
+     */
+    static final long VEHICLE_INFO_TIMEOUT_MILLIS = 3_000;
     static final long AT_TIMEOUT_MILLIS = 1_000;
     static final long RESET_TIMEOUT_MILLIS = 2_000;
     static final long CUSTOM_TIMEOUT_MILLIS = 2_000;
@@ -112,6 +117,10 @@ public final class ObdClient {
     private boolean ecuAddressesAsked;
     private FreezeFrame lastFreezeFrame;
     private List<VehicleInfo> vin;
+    /** An ECU answered the last request that went out. */
+    private boolean lastRequestAnswered;
+    /** How Service 09 as a whole failed on this connection; null while it may still answer (spec 8). */
+    private Classified noVehicleInfo;
     private int selectedEcu = EcuMessage.UNKNOWN_ECU;
     /** True while a reply filter ({@code ATCRA} with an address) may be set in the adapter. */
     private boolean replyFilterSet;
@@ -811,11 +820,17 @@ public final class ObdClient {
         }
         SupportedPids sp = new SupportedPids();
         List<EcuFailure> failures = new ArrayList<>();
+        if (service == 0x09 && isVehicleInfoKnownMissing()) {
+            return ObdResult.failure(noVehicleInfo.error, noVehicleInfo.nrc, noVehicleInfo.failures);
+        }
         ObdResponse r = service == 0x01
                 ? askSupported01() : exchange(rangeRequest(service, 0x00, frame), normalTimeout(), true);
         Classified c = classify(r, service);
         failures.addAll(c.failures);
         if (c.error != null) {
+            if (service == 0x09) {
+                noteVehicleInfoRefused(c);
+            }
             countFailure(c);
             return ObdResult.failure(c.error, c.nrc, failures);
         }
@@ -1248,10 +1263,14 @@ public final class ObdClient {
      * so each answer carries its ECU address (spec C13), and off again afterwards.
      */
     public synchronized ObdResult<List<VehicleInfo>> readVehicleInfo(int infoType, boolean identifyEcus) {
+        if (isVehicleInfoKnownMissing()) {
+            return ObdResult.failure(noVehicleInfo.error, noVehicleInfo.nrc, noVehicleInfo.failures);
+        }
         String request = "09" + Hex.byteHex(infoType);
         ObdResponse r = identifyEcus ? withHeaders(request) : exchange(request, normalTimeout(), true);
         Classified c = classify(r, 0x09);
         if (c.error != null) {
+            noteVehicleInfoRefused(c);
             countFailure(c);
             return ObdResult.failure(c.error, c.nrc, c.failures);
         }
@@ -1266,6 +1285,30 @@ public final class ObdClient {
         }
         countOutcome(null);
         return ObdResult.ok(infos, c.failures);
+    }
+
+    /**
+     * True when Service 09 already proved missing on this connection: the request is not sent again
+     * (spec 8). Not so for a call that ends as lost or cancelled anyway.
+     */
+    private boolean isVehicleInfoKnownMissing() {
+        return noVehicleInfo != null && !isLinkGone() && !cancelled();
+    }
+
+    /**
+     * Keeps "service not supported" as the answer of the vehicle, if every ECU that answered said so.
+     * With one ECU selected only that one was asked, so nothing is kept.
+     */
+    private void noteVehicleInfoRefused(Classified c) {
+        if (selectedEcu != EcuMessage.UNKNOWN_ECU || c.error != ObdError.NEGATIVE_RESPONSE) {
+            return;
+        }
+        for (EcuFailure f : c.failures) {
+            if (f.nrc() != ObdError.NRC_SERVICE_NOT_SUPPORTED) {
+                return;
+            }
+        }
+        noVehicleInfo = c;
     }
 
     // ---- multiple ECUs, raw access -----------------------------------------------------------
@@ -1508,6 +1551,10 @@ public final class ObdClient {
      * protocol detection once more after CAN ERROR. {@code data_disable_max} replies in a row that
      * the vehicle bus cannot be reached mean {@link LinkState#NO_VEHICLE_DATA} (spec 10); a CAN ERROR
      * is one of them when the new detection fails too.
+     *
+     * <p>A Service 09 request is the exception: if it gets no reply at all right after a request that
+     * an ECU answered, it is not resent, does not count as a timeout, and ends Service 09 for this
+     * connection (spec 8).
      */
     private ObdResponse exchange(String request, long timeoutMillis, boolean redetectOnCanError) {
         if (isLinkGone()) {
@@ -1524,10 +1571,23 @@ public final class ObdClient {
         if (applyTiming() == ElmStatus.ADAPTER_RESET && !readyAfterRestart()) {
             return restartedResponse(request);
         }
-        ElmReply reply = send(request, timeoutMillis);
+        boolean vehicleInfo = request.startsWith("09");
+        // The link and the vehicle worked just now, so a silence is about Service 09 alone (spec 8).
+        boolean answering = lastRequestAnswered;
+        lastRequestAnswered = false;
+        ElmReply reply = send(request,
+                vehicleInfo ? Math.max(timeoutMillis, VEHICLE_INFO_TIMEOUT_MILLIS) : timeoutMillis);
         if (reply.status() == ElmStatus.STOPPED || reply.status() == ElmStatus.TIMEOUT) {
+            boolean silent = reply.status() == ElmStatus.TIMEOUT && reply.lines().isEmpty() && session.isPromptOwed();
+            int restarts = adapterRestarts;
             if (!readyAfterRestart()) { // the banner may come after the timeout
                 return restartedResponse(request);
+            }
+            if (vehicleInfo && answering && silent && adapterRestarts == restarts) {
+                log.debug("no reply to " + request + ": Service 09 is not asked again on this connection");
+                noVehicleInfo = new Classified();
+                noVehicleInfo.error = ObdError.TIMEOUT;
+                return new ObdResponse(ObdError.TIMEOUT, ElmStatus.TIMEOUT, Collections.<EcuMessage>emptyList(), reply);
             }
             log.debug("resending " + request + " after " + reply.status());
             reply = send(request, timeoutMillis);
@@ -1573,6 +1633,7 @@ public final class ObdClient {
         } else {
             for (EcuMessage m : messages) {
                 if (!m.isMalformed()) {
+                    lastRequestAnswered = true;
                     vehicleAnswered();
                     break;
                 }

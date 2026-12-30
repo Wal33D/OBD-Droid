@@ -8,6 +8,14 @@ import android.app.Activity;
 import android.view.View;
 
 import com.obddroid.R;
+import com.obddroid.link.LinkLogger;
+import com.obddroid.link.LinkOptions;
+import com.obddroid.link.LinkState;
+import com.obddroid.link.ObdClient;
+import com.obddroid.link.OldCarAdapter;
+import com.obddroid.link.OldCarAdapter.Mode9;
+import com.obddroid.link.decode.PidTable;
+import com.obddroid.link.decode.VehicleInfo;
 import com.obddroid.services.VehicleManager;
 import com.obddroid.ui.activities.ConnectionOverlayController.State;
 import com.obddroid.ui.activities.ConnectionOverlayController.Step;
@@ -54,6 +62,9 @@ public class ConnectionOverlayControllerTest {
             return id == R.id.connection_loading_overlay ? (T) overlay : null;
         }
     }
+
+    /** Not a real vehicle's. */
+    private static final String MADE_UP_VIN = "TESTTESTTESTTESTA";
 
     private final List<LogRecord> records = new ArrayList<>();
     private final OverlayView overlayView = new OverlayView();
@@ -213,7 +224,7 @@ public class ConnectionOverlayControllerTest {
         ConnectionOverlayController overlay = controller(true, VehicleManager::getInstance);
         overlay.bindViews();
 
-        vehicles.handleVINTimeout();
+        vehicles.setVIN(MADE_UP_VIN); // without a decoder this fails at once
         assertEquals("a decoding error fails the overlay", State.FAILED, overlay.getState());
         vehicles.clearVehicle();
         assertEquals("a disconnect goes back to the connect prompt", State.OFFLINE, overlay.getState());
@@ -223,8 +234,65 @@ public class ConnectionOverlayControllerTest {
         assertEquals("no events after release", State.OFFLINE, overlay.getState());
     }
 
+    /**
+     * obd-ymbi: an old car without Service 09, over the real link layer. It has no VIN to give, and the
+     * dashboard is free all the same.
+     */
+    private void assertDashboardWithoutAVin(Mode9 mode9) {
+        OldCarAdapter car = new OldCarAdapter('3', mode9, 300);
+        ObdClient client = new ObdClient(car, car.clock(), LinkOptions.defaults(), PidTable.standard(),
+                LinkLogger.NONE);
+        ConnectionOverlayController overlay = controller(true, VehicleManager::getInstance);
+        overlay.bindViews();
+        assertTrue(client.initialize().vehicleConnected());
+        overlay.setState(State.DECODING);
+        assertEquals(View.VISIBLE, overlayView.visibility);
+
+        assertFalse(client.readVehicleInfo(VehicleInfo.VIN, true).isOk());
+        VehicleManager.getInstance().handleVINTimeout(); // what the app does with that answer
+
+        assertEquals(State.READY, overlay.getState());
+        assertEquals(View.GONE, overlayView.visibility);
+        assertEquals(LinkState.VEHICLE_CONNECTED, client.state());
+        overlay.release();
+    }
+
     @Test
-    public void theTimeoutFailsAWaitThatIsStillRunning() {
+    public void aCarThatAnswersNoDataForItsVinGetsItsDashboard() {
+        assertDashboardWithoutAVin(Mode9.NO_DATA);
+    }
+
+    @Test
+    public void aCarThatAnswersAQuestionMarkForItsVinGetsItsDashboard() {
+        assertDashboardWithoutAVin(Mode9.QUESTION_MARK);
+    }
+
+    @Test
+    public void aCarThatRefusesServiceNineGetsItsDashboard() {
+        assertDashboardWithoutAVin(Mode9.REFUSED);
+    }
+
+    @Test
+    public void aCarThatIsSilentAboutItsVinGetsItsDashboard() {
+        assertDashboardWithoutAVin(Mode9.SILENT);
+    }
+
+    @Test
+    public void theTimeoutWithoutAVinEndsTheWaitQuietly() {
+        ConnectionOverlayController overlay = controller(true, VehicleManager::getInstance);
+        overlay.bindViews();
+        overlay.setState(State.DECODING);
+
+        overlay.onVehicleInfoTimeout();
+
+        assertEquals(State.READY, overlay.getState());
+        assertEquals(View.GONE, overlayView.visibility);
+        overlay.release();
+    }
+
+    @Test
+    public void theTimeoutFailsADecodeThatIsStillRunning() {
+        VehicleManager.getInstance().setVIN(MADE_UP_VIN);
         ConnectionOverlayController overlay = controller(true, VehicleManager::getInstance);
         overlay.setState(State.DECODING);
 
@@ -260,8 +328,8 @@ public class ConnectionOverlayControllerTest {
         overlay.setState(State.DECODING);
         vehicles.handleVINTimeout();
 
-        assertEquals(List.of(State.OFFLINE, State.DECODING, State.FAILED, State.READY, State.DECODING,
-                State.FAILED), heard);
+        assertEquals(List.of(State.OFFLINE, State.DECODING, State.READY, State.READY, State.DECODING,
+                State.READY), heard);
 
         overlay.setStateListener(null);
         overlay.setState(State.READY);

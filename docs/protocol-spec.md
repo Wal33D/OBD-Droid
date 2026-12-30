@@ -264,7 +264,8 @@ name for display.
     A new connection starts from the default.
   - **off**: `ATAT0`, default `ATST`.
 - **App-side timeouts.** The app-side wait for the `>` prompt is always longer than the
-  adapter timeout: adapter timeout + 1 s for normal requests, 15 s during protocol search.
+  adapter timeout: adapter timeout + 1 s for normal requests, 3 s for Service 09
+  (section 8), 15 s during protocol search.
 - **Response pending.** A `7F xx 78` (response pending [14229]) resets the app-side wait.
   After 5 consecutive `78` replies, give up with **timeout**. Precisely: the first 4
   pending replies each extend the wait; from the 5th on the wait is no longer extended.
@@ -734,6 +735,21 @@ state comes from PID 01 A7.
 | 08 / 0B | In-use performance tracking (spark / compression) | 16-bit counters, pairs of numerator/denominator |
 | 0A | ECU name | 20 bytes: 4-char acronym (NUL-padded) + `-` + 15-char name |
 
+**A vehicle without Service 09.** Many cars made before about 2008 have no Service 09, most of them
+on ISO 9141-2 or KWP. They, or the adapter, answer `NO DATA`, `?`, `7F 09 11` or nothing at all, not
+even a prompt. None of these is a fault of the connection:
+
+- **`7F 09 11`** from every ECU that answered: no Service 09 request is sent any more.
+- **No reply at all**, right after a request that an ECU answered: the same. The request is not
+  resent and does not count as a timeout (section 9). The app-side wait for a Service 09 request is
+  3 s, so that a slow K-line ECU can finish the five messages of its VIN.
+- **`NO DATA`**: as for any request. It comes at once and may also mean that the ignition is off, so
+  a later call sends the request again.
+- **`?`**: as for any command (4.2).
+
+After the first two, a later call gets the same failure back at once, until the next connection. A
+refusal by one selected ECU (4.5) is not kept.
+
 VIN validation [CFR565]:
 
 - **Check digit.** Transliterate letters (A=1 … H=8, J=1 … N=5, P=7, R=9, S=2 … Z=9),
@@ -747,7 +763,7 @@ VIN validation [CFR565]:
 
 | Adapter or ECU reply | Meaning | Layer behaviour |
 |---|---|---|
-| no prompt within app timeout | adapter hung or link half-dead | one resend; then **timeout**. After 3 timeouts in a row, **link lost** |
+| no prompt within app timeout | adapter hung or link half-dead | one resend; then **timeout**. After 3 timeouts in a row, **link lost**. Service 09: see section 8 |
 | `?` | command not understood | mark command unsupported (4.2); return **unsupported command** |
 | `NO DATA` | no ECU answered within the adapter timeout | **no data** for that request. Counts toward `data_disable_max` (5.2). Not a link error |
 | `SEARCHING...` | protocol search in progress | informational; keep waiting (up to 15 s) |

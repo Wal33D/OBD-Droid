@@ -47,6 +47,7 @@ import com.obddroid.link.ObdError;
 import com.obddroid.services.VehicleManager;
 import com.obddroid.ui.adapters.RowUpdates;
 import com.obddroid.ui.components.VehicleInfoFooter;
+import com.obddroid.ui.helpers.SafetyNotices;
 import com.obddroid.ui.helpers.StateCleanupDialog;
 import com.obddroid.ui.model.OperatingMode;
 import com.obddroid.ui.model.UiPreferences;
@@ -333,6 +334,9 @@ public class HomeActivity extends AppCompatActivity {
         Intent first = getIntent();
         handleIntent(first, HomeIntents.isSeenBefore(savedInstanceState != null,
                 first != null ? first.getFlags() : 0));
+        // Here and not in onResume, or every return to the screen would add another one. Last, so it
+        // lies over the USB question.
+        SafetyNotices.showDiagnosticsNoticeIfNeeded(this);
     }
 
     @Override
